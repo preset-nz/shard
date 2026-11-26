@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "23ec4346b0272f8a930970dc11ccdd593c8d6a99e904b31746df97d4f46f5324"
+sha256 = "6bfb29a1eac04d5810c84be74580b6aeb5d83a3402d3cbbcfb45ccd1b79de5c7"
 
 [[inputs]]
 path = "Cargo.toml"
@@ -508,7 +508,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "cookie"
-version = "0.18.2"
+version = "0.18.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -1012,7 +1012,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -3500,7 +3500,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
