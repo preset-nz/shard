@@ -4,6 +4,8 @@
 pre-commit:
   parallel: true
   commands:
+    arborist-guard:
+      run: if command -v arborist >/dev/null; then arborist guard; fi
     biome:
       glob: "*.{ts,tsx,json}"
       run: ./node_modules/.bin/biome check --no-errors-on-unmatched {staged_files}
