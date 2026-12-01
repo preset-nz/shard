@@ -199,6 +199,8 @@ fn the_trip_hop_drums_are_its_first_drums_track() {
 }
 
 #[test]
+// `k` indexes every voice's row and the step grid, not one slice.
+#[allow(clippy::needless_range_loop)]
 fn the_drums_land_on_their_steps() {
     // The kit alone, against the same document with the kit muted: what
     // the kit adds starts on the swung grid, not before it.
