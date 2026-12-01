@@ -216,8 +216,8 @@ importers:
         specifier: ^0.1.5
         version: 0.1.5(@preset.nz/ux-kit@0.1.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@tauri-apps/api@2.13.0)(react@19.3.1)
       '@preset.nz/facets':
-        specifier: ^0.3.1
-        version: 0.3.1(react@19.3.1)
+        specifier: ^0.3.2
+        version: 0.3.2(react@19.3.1)
       '@preset.nz/math':
         specifier: ^0.1.0
         version: 0.1.0
@@ -447,8 +447,8 @@ packages:
       '@preset.nz/ux-kit':
         optional: true
 
-  '@preset.nz/facets@0.3.1':
-    resolution: {integrity: sha512-IIzt/MPhu26WmeQw0yGT6cqr16X15NQay3Cc0pmB3NjXUGg1XREeK405vj+yX1HVjJ/7LIk5uVyMhYMcPm+S/w==}
+  '@preset.nz/facets@0.3.2':
+    resolution: {integrity: sha512-DorM0Stc45NT92c3NnfqkO/8v/NF0Pm084OclL0lPA7BeFg+4yLz1gmKxdY1zkXGQICdAlU8kYj+1XNgJuKVig==}
     peerDependencies:
       react: ^19
 
@@ -1752,7 +1752,7 @@ snapshots:
     optionalDependencies:
       '@preset.nz/ux-kit': 0.1.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
-  '@preset.nz/facets@0.3.1(react@19.3.1)':
+  '@preset.nz/facets@0.3.2(react@19.3.1)':
     dependencies:
       react: 19.3.1
 
