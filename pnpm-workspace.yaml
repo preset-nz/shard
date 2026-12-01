@@ -1,2 +1,7 @@
 allowBuilds:
   esbuild: true
+
+# Cargo takes Tauri crates the day they publish; their npm halves must follow
+# at once or `tauri dev` refuses a minor mismatch.
+minimumReleaseAgeExclude:
+  - '@tauri-apps/*'
