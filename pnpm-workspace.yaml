@@ -5,3 +5,5 @@ allowBuilds:
 # at once or `tauri dev` refuses a minor mismatch.
 minimumReleaseAgeExclude:
   - '@tauri-apps/*'
+  # Ours: we publish them, so the hold guards nothing.
+  - '@preset.nz/*'
