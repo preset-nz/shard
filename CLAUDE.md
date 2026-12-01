@@ -191,4 +191,4 @@ real regressions; a golden sample buffer does not.
   licence gate.
 - Licensing is permissive-only, no copyleft in the tree. `just licences`
   enforces it. Symphonia is excluded deliberately, being MPL-2.0.
-- Family rules are in `../CLAUDE.md`.
+- Family rules are in `../../CLAUDE.md`.
