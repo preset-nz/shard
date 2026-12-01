@@ -2575,7 +2575,7 @@ fn build_audio() -> Result<Audio, String> {
                 let config = device
                     .default_output_config()
                     .map_err(|e| format!("no output config: {e}"))?;
-                let sample_rate = config.sample_rate().0 as f32;
+                let sample_rate = config.sample_rate() as f32;
                 let channels = config.channels().max(1) as usize;
 
                 // Every voice starts idle; the session switches in one per
@@ -2593,7 +2593,7 @@ fn build_audio() -> Result<Audio, String> {
 
                 let stream = device
                     .build_output_stream(
-                        &config.into(),
+                        config.into(),
                         move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
                             let started = Instant::now();
                             let frames = out.len() / channels;

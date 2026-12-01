@@ -183,7 +183,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .default_output_device()
         .ok_or("no default output device")?;
     let config = device.default_output_config()?;
-    let sample_rate = config.sample_rate().0 as f32;
+    let sample_rate = config.sample_rate() as f32;
     let channels = config.channels() as usize;
 
     let source = match path {
@@ -224,7 +224,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let audio_timer = Arc::clone(&timer);
 
     let stream = device.build_output_stream(
-        &config.clone().into(),
+        config.into(),
         move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
             let started = Instant::now();
             let frames = out.len() / channels;
