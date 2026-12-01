@@ -1,7 +1,7 @@
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, searchForWorkspaceRoot } from 'vite';
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -26,6 +26,13 @@ export default defineConfig(async () => ({
     ],
   },
 
+  // The launch splash is its own page beside the app's.
+  build: {
+    rollupOptions: {
+      input: { main: 'index.html', splash: 'splash.html' },
+    },
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors
@@ -42,6 +49,13 @@ export default defineConfig(async () => ({
           port: 1461,
         }
       : undefined,
+    // The path-linked packages sit outside this project's root. Goes with the link.
+    fs: {
+      allow: [
+        searchForWorkspaceRoot(process.cwd()),
+        path.resolve(import.meta.dirname, '../../packages/main'),
+      ],
+    },
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
       ignored: ['**/src-tauri/**'],

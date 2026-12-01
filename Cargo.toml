@@ -27,6 +27,11 @@ shard-dsp = { path = "crates/shard-dsp" }
 [profile.dev.package.shard]
 opt-level = 1
 
+# app-kit by path while its splash is unreleased (family-alignment: "Path dependencies are allowed").
+# Listed in runbooks/pending-releases.md. Back to registry versions after the release.
+[patch.crates-io]
+preset-app-kit = { path = "../../packages/main/app-kit" }
+
 [profile.release]
 lto = true
 codegen-units = 1

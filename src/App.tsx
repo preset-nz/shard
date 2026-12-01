@@ -1,6 +1,7 @@
 import {
   isTextField,
   redo,
+  splashReady,
   undo,
   useCommands,
   useCommandTable,
@@ -425,6 +426,10 @@ export default function App() {
       } catch (e) {
         setError(String(e));
       }
+      // The launch splash waits for this: the session view (or the error) has been
+      // rendered; splashReady waits for a frame itself (racing a timer, since a hidden
+      // webview may run none). Every path ends here.
+      splashReady();
     })();
     return () => {
       cancelled = true;
