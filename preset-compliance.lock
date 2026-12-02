@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "39fdbb4c59f7691f77a6be77a18fb970904df99bf55f863df2e55471835ea06a"
+sha256 = "998de8c1eb01788e5a13cb82b378906f3ee9a67946bcb96bfe5f30dfb9f662e8"
 
 [[inputs]]
 path = "Cargo.toml"
@@ -27,11 +27,11 @@ sha256 = "f3a33563a6f00ac348fee5597eb34274d3b9f469dfa19d3184da0913ad78a9d1"
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "ef06f501cc8a894d53c3bc4b8b35d6ff49411a4f4ef3e9939ee9883c59bd4ac1"
+sha256 = "096666f2dc6dbd85710e76a0eff946f35e553af7654cc8bb4cec0a04a9288a74"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "0822dac34dd839421b8762af520ecdfc247cc55938f80ece5ac3c77160549553"
+sha256 = "3ff5098fc31c2e5658555b31d85a30685e26ddf92453b6b83549162a77729f7b"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2276,7 +2276,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "preset-app-kit"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -3108,23 +3108,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "toml"
-version = "0.9.12+spec-1.1.0"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml"
 version = "1.2.3+spec-1.1.0"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml_datetime"
-version = "0.7.5+spec-1.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -3836,14 +3820,6 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "winnow"
-version = "0.7.15"
-source = "registry"
-declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "winnow"
 version = "1.0.5"
 source = "registry"
 declared = "MIT"
@@ -4203,6 +4179,22 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "@fontsource/anton"
+version = "5.3.0"
+source = "registry"
+declared = "OFL-1.1"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@fontsource/ibm-plex-mono"
+version = "5.3.0"
+source = "registry"
+declared = "OFL-1.1"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "@jridgewell/gen-mapping"
 version = "0.3.13"
 source = "registry"
@@ -4260,7 +4252,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@preset.nz/app-kit"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4284,7 +4276,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@preset.nz/ux-kit"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4556,7 +4548,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tanstack/react-virtual"
-version = "3.14.29"
+version = "3.14.31"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4564,7 +4556,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tanstack/virtual-core"
-version = "3.19.14"
+version = "3.19.16"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -5476,7 +5468,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "marked"
-version = "18.3.0"
+version = "18.4.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -6069,6 +6061,14 @@ scope = "shipped"
 ecosystem = "pnpm"
 name = "tailwind-merge"
 version = "3.7.1"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "tailwind-merge"
+version = "3.7.2"
 source = "registry"
 declared = "MIT"
 scope = "shipped"

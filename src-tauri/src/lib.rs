@@ -2870,9 +2870,13 @@ pub fn run() {
                 }
                 Err(e) => eprintln!("shard: could not build the menu bar: {e}"),
             }
+            // The launch splash, after window-state has placed the (hidden) main window.
+            preset_app_kit::splash::open(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            preset_app_kit::app_kit_splash_painted,
+            preset_app_kit::app_kit_splash_ready,
             preset_app_kit::app_kit_commands,
             preset_app_kit::app_kit_menu_state,
             preset_app_kit::app_kit_history,
