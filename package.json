@@ -12,10 +12,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@preset.nz/app-kit": "link:../../packages/main/app-kit",
+    "@preset.nz/app-kit": "^0.1.6",
     "@preset.nz/facets": "^0.3.2",
     "@preset.nz/math": "^0.1.0",
-    "@preset.nz/ux-kit": "link:../../packages/main/ux-kit",
+    "@preset.nz/ux-kit": "^0.1.5",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-fs": "^2",

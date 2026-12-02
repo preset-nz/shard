@@ -27,7 +27,7 @@ serde_json = "1"
 rhizome-core = "0.1.8"
 rhizome-pom = "0.1.8"
 # Menus, undo titles, files and relaunch, shared with the family (epic 32, story 4).
-preset-app-kit = "0.1.5"
+preset-app-kit = "0.1.6"
 shard-dsp.workspace = true
 # A mod envelope is a curve, and the document holds it as JSON.
 preset-math = { version = "0.1", features = ["serde"] }

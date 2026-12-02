@@ -2886,7 +2886,9 @@ dependencies = [
 
 [[package]]
 name = "preset-app-kit"
-version = "0.1.5"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bb3353730a46f27ebe1b5053c0de0d20adf4fe45049a8564f88e5b94bb59fa0c"
 dependencies = [
  "objc2",
  "objc2-app-kit",
