@@ -1,0 +1,1277 @@
+{
+  "tracker": {
+    "tempo": 60,
+    "swing": 0,
+    "tracks": [
+      {
+        "label": "Sub",
+        "length": 64,
+        "gain": 0.9,
+        "steps": [
+          {
+            "on": true,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          }
+        ]
+      },
+      {
+        "label": "Body",
+        "length": 64,
+        "gain": 0.6,
+        "steps": [
+          {
+            "on": true,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          }
+        ]
+      },
+      {
+        "label": "Air",
+        "length": 64,
+        "gain": 0.45,
+        "steps": [
+          {
+            "on": true,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 0,
+            "velocity": 110
+          }
+        ]
+      }
+    ]
+  },
+  "patches": [
+    {
+      "name": "Sub",
+      "tracks": [
+        0
+      ],
+      "rows": {
+        "material.on": 0,
+        "fm.on": 1,
+        "patch.length": 0,
+        "env.on": 1,
+        "fm.freq": 55,
+        "fm.ratio": 1,
+        "fm.index": 0.4,
+        "env.attack": 2500,
+        "env.release": 3000,
+        "filter.on": 1,
+        "filter.cutoff": 300
+      },
+      "effects": [
+        {
+          "kind": "drive",
+          "mix": 0.3,
+          "amount": 8,
+          "type": 0
+        }
+      ]
+    },
+    {
+      "name": "Body",
+      "tracks": [
+        1
+      ],
+      "rows": {
+        "material.on": 0,
+        "fm.on": 1,
+        "patch.length": 0,
+        "env.on": 1,
+        "fm.freq": 110,
+        "fm.ratio": 1.5,
+        "fm.index": 2.5,
+        "fm.feedback": 0.2,
+        "fm.drift": 0.4,
+        "env.attack": 3500,
+        "env.release": 3500
+      },
+      "effects": [
+        {
+          "kind": "chorus",
+          "mix": 0.6,
+          "rate": 0.1,
+          "depth": 0.7,
+          "voices": 6
+        },
+        {
+          "kind": "reverb",
+          "mix": 0.4,
+          "type": 1,
+          "decay": 8
+        }
+      ]
+    },
+    {
+      "name": "Air",
+      "tracks": [
+        2
+      ],
+      "rows": {
+        "material.on": 0,
+        "grain.on": 1,
+        "patch.length": 0,
+        "grain.size": 400,
+        "grain.density": 20,
+        "grain.jitter": 0.6,
+        "grain.spread": 12,
+        "grain.pitch": 12,
+        "env.on": 1,
+        "env.attack": 4000,
+        "env.release": 4000
+      },
+      "effects": [
+        {
+          "kind": "wear",
+          "mix": 0.5
+        },
+        {
+          "kind": "reverb",
+          "mix": 0.7,
+          "type": 1,
+          "decay": 15,
+          "size": 0.9,
+          "tone": 3000
+        }
+      ]
+    }
+  ]
+}
