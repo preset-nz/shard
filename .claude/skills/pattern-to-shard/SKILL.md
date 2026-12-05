@@ -55,6 +55,8 @@ What it does:
   `.shard` through the app's own session (`src-tauri/src/sketch.rs`). The file is rhizome's format, what
   the app saves. An unknown id or kind fails with its name, and nothing is written. Ids left out keep
   their defaults.
+- **Several patches, one a track**, and drums lanes that play a WAV: the sketch's `patches` and `lanes`
+  (`src-tauri/src/sketch.rs`). Examples: `sketches/layering/`.
 - The first run compiles the tests, so it takes a minute; later runs take seconds.
 
 ## Check

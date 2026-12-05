@@ -1,0 +1,2020 @@
+{
+  "rhizome": 1,
+  "nodes": [
+    {
+      "path": "/",
+      "id": "01M921H3GG4YSWYAQ34J4XRD5F",
+      "type": "root"
+    },
+    {
+      "path": "/arrangements",
+      "id": "01M921H3GGK2X3TZC1NVBVG4DR",
+      "type": "category"
+    },
+    {
+      "path": "/arrangements/arrangement",
+      "id": "01M921H3GG0QW2JN7J7VPAMVP7",
+      "type": "arrangement",
+      "values": {
+        "arrangement.tempo": 60.0
+      },
+      "orders": {
+        "tracks": [
+          "01M921H3GG5K4GR1RJJ9AQHHSM",
+          "01M921H3GJMKVRX5EA1Y86Z7TS",
+          "01M921H3GJ3DWPQ2E0ZXRTD7X2",
+          "01M921H3GK5ND4P1RH7DNGPHZM"
+        ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/amp",
+      "id": "01M921H3GGVA7H3TWMXTEX4N3F",
+      "type": "master"
+    },
+    {
+      "path": "/arrangements/arrangement/drums",
+      "id": "01M921H3GK5ND4P1RH7DNGPHZM",
+      "type": "drums",
+      "values": {
+        "drums.mute": false,
+        "drums.solo": false
+      },
+      "orders": {
+        "lanes": [
+          "01M921H3GKXMTSFJE47C8VW69J",
+          "01M921H3GK62B8Z28E8GGMK2AV",
+          "01M921H3GK0ZMDGPT184N00HKW",
+          "01M921H3GKQ85FCZQZWXJ1NMFD"
+        ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane",
+      "id": "01M921H3GKXMTSFJE47C8VW69J",
+      "type": "lane",
+      "values": {
+        "lane.kind": "kick",
+        "lane.label": "Kick"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane/1",
+      "id": "01M921H3GN0E49NQCVXMR7EMA0",
+      "type": "beat"
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane/11",
+      "id": "01M921H3GNC1D8MA244H1Q09GZ",
+      "type": "beat"
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-2",
+      "id": "01M921H3GK62B8Z28E8GGMK2AV",
+      "type": "lane",
+      "values": {
+        "lane.kind": "snare",
+        "lane.label": "Snare"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-2/13",
+      "id": "01M921H3GPFA82W8RHMAJN7XZ8",
+      "type": "beat"
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-2/5",
+      "id": "01M921H3GPF8SZRZTBD9VA7M5C",
+      "type": "beat"
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3",
+      "id": "01M921H3GK0ZMDGPT184N00HKW",
+      "type": "lane",
+      "values": {
+        "lane.kind": "hat",
+        "lane.label": "Hat closed"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3/1",
+      "id": "01M921H3GPTHYTAA5KG0AKB5GS",
+      "type": "beat"
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3/11",
+      "id": "01M921H3GP0BD191A86HCSY971",
+      "type": "beat",
+      "values": {
+        "beat.velocity": 80
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3/13",
+      "id": "01M921H3GPBP5QM79D8J6WEPSP",
+      "type": "beat"
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3/15",
+      "id": "01M921H3GPX5RZR2ZHHHSKPT0F",
+      "type": "beat",
+      "values": {
+        "beat.velocity": 80
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3/3",
+      "id": "01M921H3GPFAEGJ4VX11H16QNS",
+      "type": "beat",
+      "values": {
+        "beat.velocity": 80
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3/5",
+      "id": "01M921H3GPNQ9EKY12CHBHBJ82",
+      "type": "beat"
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3/7",
+      "id": "01M921H3GP8BYG90FPE699FC85",
+      "type": "beat",
+      "values": {
+        "beat.velocity": 80
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3/9",
+      "id": "01M921H3GP0EVDAJW2490T5RGP",
+      "type": "beat"
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-4",
+      "id": "01M921H3GKQ85FCZQZWXJ1NMFD",
+      "type": "lane",
+      "values": {
+        "lane.kind": "hat",
+        "lane.label": "Hat open"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/filter",
+      "id": "01M921H3GGYJT0BGYD7CFK01DX",
+      "type": "filter"
+    },
+    {
+      "path": "/arrangements/arrangement/track",
+      "id": "01M921H3GG5K4GR1RJJ9AQHHSM",
+      "type": "track",
+      "values": {
+        "track.gain": 0.8,
+        "track.label": "Low",
+        "track.length": 64,
+        "track.mute": false,
+        "track.solo": false
+      },
+      "refs": {
+        "track.patch": {
+          "node": "01M921H3GG8XH4XRN4VX46Q5VV",
+          "path": "/patches/patch"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/1",
+      "id": "01M921H3GGNFQB3PS6321Q4DJ6",
+      "type": "step",
+      "values": {
+        "step.on": true,
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/10",
+      "id": "01M921H3GKFMWZT5KGF8DQY9CE",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/11",
+      "id": "01M921H3GK7YB234S7FR0R7YZG",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/12",
+      "id": "01M921H3GKKRED2J79JE9X344Q",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/13",
+      "id": "01M921H3GG4Q2RF07AET7WZ621",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/14",
+      "id": "01M921H3GKNC31VN3N61ZZ1VRR",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/15",
+      "id": "01M921H3GKNP82S4ESXFTWDVXM",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/16",
+      "id": "01M921H3GKC14S22TCP2V2JD8E",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/17",
+      "id": "01M921H3GKGK314N60V4ADMM88",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/18",
+      "id": "01M921H3GKWM66C1J6AT98SZ20",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/19",
+      "id": "01M921H3GKGJJ73122HPK3BG74",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/2",
+      "id": "01M921H3GK4R0R45GXCQWXENBJ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/20",
+      "id": "01M921H3GK25VG0445WV3NB8Z7",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/21",
+      "id": "01M921H3GKJ1141C8BXZYTBQQR",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/22",
+      "id": "01M921H3GKJ6CG3MN0FEQZVH74",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/23",
+      "id": "01M921H3GKQD7T6KXJZTWECTFH",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/24",
+      "id": "01M921H3GK79E7YNFC07PFAFZS",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/25",
+      "id": "01M921H3GK5DFSAKAR7Q8Y36KH",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/26",
+      "id": "01M921H3GKMN7A4DXXWRCHB9G4",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/27",
+      "id": "01M921H3GKVTT0X62WSZVCRS4V",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/28",
+      "id": "01M921H3GKNQBPXWB75PW9PRWB",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/29",
+      "id": "01M921H3GKPVA01BAET4C0SDBG",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/3",
+      "id": "01M921H3GKKDH7ZRFBV9WRV4WJ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/30",
+      "id": "01M921H3GKCB67VM40XYH6S3GC",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/31",
+      "id": "01M921H3GK2SXRMBXSYRDARDA4",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/32",
+      "id": "01M921H3GK16VS6JM3BEZXMQJC",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/33",
+      "id": "01M921H3GKB9KMWPF8QYD6ZWFV",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/34",
+      "id": "01M921H3GKW3SD0477HRAV26DZ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/35",
+      "id": "01M921H3GKF8RWXT547ZPAN4VX",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/36",
+      "id": "01M921H3GM3B2MKZXWY758XXBD",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/37",
+      "id": "01M921H3GMP9ZDQ0KQ8R2YH05G",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/38",
+      "id": "01M921H3GM5GYX8VG5M9D8H6W0",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/39",
+      "id": "01M921H3GMXTHZCR9QS1XVEBX9",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/4",
+      "id": "01M921H3GKGD0EYX8YFGMKDJ4P",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/40",
+      "id": "01M921H3GM3QR2GPDR5XNJ0V2C",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/41",
+      "id": "01M921H3GMMW1YV5810AXPC7MA",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/42",
+      "id": "01M921H3GM4MXHFW1Y3QHJT83J",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/43",
+      "id": "01M921H3GM0X4MHRNY5GYY1V9A",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/44",
+      "id": "01M921H3GM89T4JH0P15M3QPBD",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/45",
+      "id": "01M921H3GM0HSKXER6BCJQAKVR",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/46",
+      "id": "01M921H3GMG8J79G0GZPC3T9PB",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/47",
+      "id": "01M921H3GMT5JDXRXJG4VF0R7D",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/48",
+      "id": "01M921H3GMX3Y8JDYHHC9B5QN5",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/49",
+      "id": "01M921H3GMS00F5959V1Y3EXE7",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/5",
+      "id": "01M921H3GG7YA1PD3K41QJR85M",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/50",
+      "id": "01M921H3GM7FVP98S9J430B4NE",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/51",
+      "id": "01M921H3GM01N64K4HWVD96P2N",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/52",
+      "id": "01M921H3GMJ515WKFM1R2DD326",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/53",
+      "id": "01M921H3GM4DM02YTPXYBF0Y8N",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/54",
+      "id": "01M921H3GMBKJ78JH6ZZ4A07NC",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/55",
+      "id": "01M921H3GMFDWJ8MVJRA2NPSBN",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/56",
+      "id": "01M921H3GMW5N6G3TKK812T8G9",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/57",
+      "id": "01M921H3GMDEYGWVK1968715GR",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/58",
+      "id": "01M921H3GMTBHHRYVAMN4C701H",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/59",
+      "id": "01M921H3GMQX9YNZ12RV7753QJ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/6",
+      "id": "01M921H3GKY5SRD2A0MEKHVNV7",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/60",
+      "id": "01M921H3GM14B4QZGY6Q6ENEGH",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/61",
+      "id": "01M921H3GM6SM73FE7Z9F902N1",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/62",
+      "id": "01M921H3GMB8ZP5NWRDBR9GWAD",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/63",
+      "id": "01M921H3GM54S3RTQVTPHH3RQG",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/64",
+      "id": "01M921H3GMKMS2DYGQE9V64J33",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/7",
+      "id": "01M921H3GKTZ8VV0JQBN3JM3FM",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/8",
+      "id": "01M921H3GKFGHQF6XY5N799FXE",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/9",
+      "id": "01M921H3GGPRJ63PB7XBNRKH54",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2",
+      "id": "01M921H3GJMKVRX5EA1Y86Z7TS",
+      "type": "track",
+      "values": {
+        "track.gain": 0.5,
+        "track.label": "Beat",
+        "track.length": 64,
+        "track.mute": false,
+        "track.solo": false
+      },
+      "refs": {
+        "track.patch": {
+          "node": "01M921H3HPY7PF7346179W2JKQ",
+          "path": "/patches/patch-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/1",
+      "id": "01M921H3GMEA2QVW09Y9FV5SAZ",
+      "type": "step",
+      "values": {
+        "step.on": true,
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/10",
+      "id": "01M921H3GM2D4F5ERY5A1FG01E",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/11",
+      "id": "01M921H3GM4D8YZEAGD32Q3MGJ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/12",
+      "id": "01M921H3GMHX0YHZAB16M050C9",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/13",
+      "id": "01M921H3GMKBKBRN7379GTASBE",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/14",
+      "id": "01M921H3GMHEYFMGJ3BZ6G9CG5",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/15",
+      "id": "01M921H3GM851W2Y6HFENFQQH6",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/16",
+      "id": "01M921H3GM4FRV47J7QRDEMFR5",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/17",
+      "id": "01M921H3GM2N52PJ8PE184XSXX",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/18",
+      "id": "01M921H3GMA6NCXE7FP62DFF0T",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/19",
+      "id": "01M921H3GMEMZGC4Y8V78W2PAE",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/2",
+      "id": "01M921H3GMJDXY4VTR8TDGZK0V",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/20",
+      "id": "01M921H3GM1Y8SDZRVZH93AX99",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/21",
+      "id": "01M921H3GMPW8ZDVMH4HSPS9WB",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/22",
+      "id": "01M921H3GM6X11HMJJTB2BGKF3",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/23",
+      "id": "01M921H3GMXDX3R9K8ZXA7FMP7",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/24",
+      "id": "01M921H3GM46GSM2WY53HHBMRN",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/25",
+      "id": "01M921H3GM328E47NC9HHBRHNR",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/26",
+      "id": "01M921H3GMFJKG5JFNJNAXMT9J",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/27",
+      "id": "01M921H3GMZDA12JQYPSR5H8F6",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/28",
+      "id": "01M921H3GMXV8WHN89C1X0F3AY",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/29",
+      "id": "01M921H3GMS7SFTGDD4XJNBVWP",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/3",
+      "id": "01M921H3GMQZKWJFB946KN5VQM",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/30",
+      "id": "01M921H3GM84FRZ60XQ4QWGF0R",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/31",
+      "id": "01M921H3GM2NJ62K0HRCJ1B0GQ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/32",
+      "id": "01M921H3GM1CS3W8HRNVABCAVM",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/33",
+      "id": "01M921H3GMVN5A7H1J50VGNCFF",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/34",
+      "id": "01M921H3GMQRZYB1WXRRPJTRX2",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/35",
+      "id": "01M921H3GM6CC6TT636V4XMXDB",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/36",
+      "id": "01M921H3GMWTR2W3D8G2FYQ4ZW",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/37",
+      "id": "01M921H3GMF15KK7W0JX319JVZ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/38",
+      "id": "01M921H3GMXW9222W0N7CSG37H",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/39",
+      "id": "01M921H3GMW5RACJJPWYZCR2CV",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/4",
+      "id": "01M921H3GM8R0GKZZQYG2XT3AD",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/40",
+      "id": "01M921H3GMT2XH74DKVEASTWPM",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/41",
+      "id": "01M921H3GMBWCC2C83B95BRE3H",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/42",
+      "id": "01M921H3GMVMKQZKHZJ12C7YNZ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/43",
+      "id": "01M921H3GMMGCHZQDMMTSH4YRR",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/44",
+      "id": "01M921H3GM99KYFK90V7GMR9JM",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/45",
+      "id": "01M921H3GMXN3R7E7QYZ44YTKG",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/46",
+      "id": "01M921H3GM0DSDWDC5ZT2CBSJW",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/47",
+      "id": "01M921H3GM8X6N4YJ7AR85KGEP",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/48",
+      "id": "01M921H3GMVDZY9T3CQ1YJER3X",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/49",
+      "id": "01M921H3GM2DTFQ7PC112VK7SQ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/5",
+      "id": "01M921H3GMCJ0RDDKMV9GR1WKS",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/50",
+      "id": "01M921H3GMQDJ5C4C0RYJBV7S4",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/51",
+      "id": "01M921H3GMXGNZYDWR55XDB42Y",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/52",
+      "id": "01M921H3GMRVDQT54P4FBA7TXK",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/53",
+      "id": "01M921H3GM15T5SQXN0ANTA9BS",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/54",
+      "id": "01M921H3GME6Y9P4EDDVG4G7SV",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/55",
+      "id": "01M921H3GMZMBDRNDWQJ8Q5BE9",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/56",
+      "id": "01M921H3GMN6CD9NZF8B8NXCGQ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/57",
+      "id": "01M921H3GMQX80JR9CM89X73NC",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/58",
+      "id": "01M921H3GMJZNHJB5P39EJH3D9",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/59",
+      "id": "01M921H3GMDYBX3Z9ZFZQ4QE3S",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/6",
+      "id": "01M921H3GMZX5MJ5ZEG6VH872J",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/60",
+      "id": "01M921H3GM8GBK4NMWY825ZEAW",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/61",
+      "id": "01M921H3GMY5RS20CH7N5YDJAX",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/62",
+      "id": "01M921H3GMBPGPD7GMFA9ZQP7R",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/63",
+      "id": "01M921H3GMYGV92M51ERKY5VHD",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/64",
+      "id": "01M921H3GMYZC9Z9D653JCN56M",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/7",
+      "id": "01M921H3GM7C247CGGZCEF6JXK",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/8",
+      "id": "01M921H3GMHPBDR0MBCFMNN3SB",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/9",
+      "id": "01M921H3GM8FZ4NTN7KNN5X970",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3",
+      "id": "01M921H3GJ3DWPQ2E0ZXRTD7X2",
+      "type": "track",
+      "values": {
+        "track.gain": 0.35,
+        "track.label": "Grit",
+        "track.length": 64,
+        "track.mute": false,
+        "track.solo": false
+      },
+      "refs": {
+        "track.patch": {
+          "node": "01M921H3JQ5YN50N2FP8MRCVB5",
+          "path": "/patches/patch-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/1",
+      "id": "01M921H3GN3E8Y7YJ5DAT2GFV0",
+      "type": "step",
+      "values": {
+        "step.on": true,
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/10",
+      "id": "01M921H3GNHC0KMT9BD9PEC0VG",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/11",
+      "id": "01M921H3GN5QHB68K1TV0234GE",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/12",
+      "id": "01M921H3GN0GQHMBXGW9SFHM4D",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/13",
+      "id": "01M921H3GN2AC26DD4C117CHXS",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/14",
+      "id": "01M921H3GNCSQC0VH7S57P2MWZ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/15",
+      "id": "01M921H3GNYCKJNRQ7WXRDKE8E",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/16",
+      "id": "01M921H3GNJBJ2ZR7EETF1VQ7X",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/17",
+      "id": "01M921H3GNRYBQC2Z3Q6W9ZYB2",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/18",
+      "id": "01M921H3GN0XKQSVYZ6QV9KH55",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/19",
+      "id": "01M921H3GNW8MGYFNN8EPERS4Z",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/2",
+      "id": "01M921H3GNBADTVWY2GYFYM7BP",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/20",
+      "id": "01M921H3GNVRSAWB9BE2FF3HJ1",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/21",
+      "id": "01M921H3GN7D43VR80FN7PGC7X",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/22",
+      "id": "01M921H3GNYCN0N1DS00SW7XHJ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/23",
+      "id": "01M921H3GNGTWSHYW6V68EZZ0G",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/24",
+      "id": "01M921H3GN61JBYHRZD01ZGSQV",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/25",
+      "id": "01M921H3GNVCRC95163DP4QQZ1",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/26",
+      "id": "01M921H3GNMYJSMF7Z35B5E79Z",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/27",
+      "id": "01M921H3GNP4WNX4DEFF3HG0G2",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/28",
+      "id": "01M921H3GNNB19PD3FYBWAC081",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/29",
+      "id": "01M921H3GN9R4DAT2RZ82N4900",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/3",
+      "id": "01M921H3GNSWH1PCSWCFP4T6NV",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/30",
+      "id": "01M921H3GNKW8NF05X6R0S87VC",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/31",
+      "id": "01M921H3GNKD6D5D301R8QNTH5",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/32",
+      "id": "01M921H3GNKWM5RTV75DWTWNW7",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/33",
+      "id": "01M921H3GNP71G26S3RZ7NFEH8",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/34",
+      "id": "01M921H3GN1VVHV4CKBN6D7RAV",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/35",
+      "id": "01M921H3GNXT1158VNMMKEHQBG",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/36",
+      "id": "01M921H3GNGQM44GP8YP2DRV0E",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/37",
+      "id": "01M921H3GNM9A9BVRFB8SCTJ4N",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/38",
+      "id": "01M921H3GNE5VF68S59F6JED6E",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/39",
+      "id": "01M921H3GNT3E38YJ9M46MXPE5",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/4",
+      "id": "01M921H3GNBRDXNA2W00D67CHD",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/40",
+      "id": "01M921H3GNP4G10K89AHXTJTW7",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/41",
+      "id": "01M921H3GNBBZ585Z93Q6VXK2K",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/42",
+      "id": "01M921H3GNQBTDK9TKMF4JK0XT",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/43",
+      "id": "01M921H3GNH8563YM52BV15C8Q",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/44",
+      "id": "01M921H3GNSH15QDEYANJ8SBV3",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/45",
+      "id": "01M921H3GNKYBTEGGGB6SV4JKC",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/46",
+      "id": "01M921H3GNPPB3YHWH1J08JNNB",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/47",
+      "id": "01M921H3GNPA5B2X3GR000XM67",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/48",
+      "id": "01M921H3GN056MD6VK45MVH0Y2",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/49",
+      "id": "01M921H3GNBK7RADYZ8422H82N",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/5",
+      "id": "01M921H3GNXG385MHECWAE1JS5",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/50",
+      "id": "01M921H3GN4EQRQ6PGVP62BWA0",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/51",
+      "id": "01M921H3GNEFTR2B13QC5X3629",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/52",
+      "id": "01M921H3GN69HZAWY21GQDFT11",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/53",
+      "id": "01M921H3GNAV9E4MNFX1ER3QBY",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/54",
+      "id": "01M921H3GNBF9FNFW1XF6Z5XS8",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/55",
+      "id": "01M921H3GNEV7VP39GMGMDNYBV",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/56",
+      "id": "01M921H3GNTSZ73M25XPJNZ58X",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/57",
+      "id": "01M921H3GNMKFK526ZG0K7FV8B",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/58",
+      "id": "01M921H3GN8A0B0A8W3ZVG902V",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/59",
+      "id": "01M921H3GNRWRT0BKNV9QQ5XY8",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/6",
+      "id": "01M921H3GNMN9FK5GXR7061VEH",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/60",
+      "id": "01M921H3GNVN39ZMPAA8X7YZKN",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/61",
+      "id": "01M921H3GNFG6J43K8TCEAW9BS",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/62",
+      "id": "01M921H3GNNEWC8S1614TD34DQ",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/63",
+      "id": "01M921H3GNE2GBWR79GA2QHP3J",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/64",
+      "id": "01M921H3GNM5H4MM53Y3G9R0AX",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/7",
+      "id": "01M921H3GNZF8Q0ZWCZV1S3WFF",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/8",
+      "id": "01M921H3GN0WXETH818SMW702D",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-3/9",
+      "id": "01M921H3GN46KE194K5B5KKQ1Y",
+      "type": "step",
+      "values": {
+        "step.velocity": 110
+      }
+    },
+    {
+      "path": "/globals",
+      "id": "01M921H3GGSJN07C079JCDXT88",
+      "type": "category"
+    },
+    {
+      "path": "/materials",
+      "id": "01M921H3GG2HF4C9FEWXEXN26J",
+      "type": "category",
+      "orders": {
+        "pool": [
+          "01M921H3GGRT1XKTV42A1ESYC6"
+        ]
+      }
+    },
+    {
+      "path": "/materials/Built-in-drone",
+      "id": "01M921H3GGRT1XKTV42A1ESYC6",
+      "type": "sample",
+      "values": {
+        "sample.label": "Built-in drone"
+      }
+    },
+    {
+      "path": "/patches",
+      "id": "01M921H3GGMQSB454BC8DNKNA4",
+      "type": "category",
+      "orders": {
+        "order": [
+          "01M921H3GG8XH4XRN4VX46Q5VV",
+          "01M921H3HPY7PF7346179W2JKQ",
+          "01M921H3JQ5YN50N2FP8MRCVB5"
+        ]
+      }
+    },
+    {
+      "path": "/patches/patch",
+      "id": "01M921H3GG8XH4XRN4VX46Q5VV",
+      "type": "patch",
+      "values": {
+        "patch.label": "Low",
+        "patch.length": 0
+      },
+      "orders": {
+        "chain": [
+          "01M921H3HHFRQ0YWNH88ERAA0W"
+        ]
+      }
+    },
+    {
+      "path": "/patches/patch/drive",
+      "id": "01M921H3HHFRQ0YWNH88ERAA0W",
+      "type": "drive",
+      "values": {
+        "drive.amount": 20.0,
+        "drive.mix": 0.5,
+        "drive.type": 2
+      }
+    },
+    {
+      "path": "/patches/patch/env",
+      "id": "01M921H3GZ2J29Q9943MCJMR7G",
+      "type": "env",
+      "values": {
+        "env.attack": 1500.0,
+        "env.release": 3000.0
+      }
+    },
+    {
+      "path": "/patches/patch/fm",
+      "id": "01M921H3H219R37R9R64766TPQ",
+      "type": "fm",
+      "values": {
+        "fm.feedback": 0.5,
+        "fm.freq": 41.2,
+        "fm.index": 3.0,
+        "fm.on": true
+      }
+    },
+    {
+      "path": "/patches/patch/ladder",
+      "id": "01M921H3H9XTZHN77F7BM3CH98",
+      "type": "ladder",
+      "values": {
+        "ladder.cutoff": 400.0,
+        "ladder.drive": 0.6,
+        "ladder.on": true
+      }
+    },
+    {
+      "path": "/patches/patch/material",
+      "id": "01M921H3GGEXM0M5ER3PJ1QNDN",
+      "type": "material",
+      "values": {
+        "material.on": false
+      },
+      "refs": {
+        "material.source": {
+          "node": "01M921H3GGRT1XKTV42A1ESYC6",
+          "path": "/materials/Built-in-drone"
+        }
+      }
+    },
+    {
+      "path": "/patches/patch-2",
+      "id": "01M921H3HPY7PF7346179W2JKQ",
+      "type": "patch",
+      "values": {
+        "patch.label": "Beat",
+        "patch.length": 0
+      },
+      "orders": {
+        "chain": [
+          "01M921H3JBQSSXMJ93RYJ501PC",
+          "01M921H3JFB1E88M22TXM9ZEYY"
+        ]
+      }
+    },
+    {
+      "path": "/patches/patch-2/echo",
+      "id": "01M921H3JFB1E88M22TXM9ZEYY",
+      "type": "echo",
+      "values": {
+        "echo.feedback": 0.5,
+        "echo.mix": 0.3,
+        "echo.time": 750.0
+      }
+    },
+    {
+      "path": "/patches/patch-2/env",
+      "id": "01M921H3HVWZJT7672BP6Z88CP",
+      "type": "env",
+      "values": {
+        "env.attack": 3000.0,
+        "env.release": 3000.0
+      }
+    },
+    {
+      "path": "/patches/patch-2/flanger",
+      "id": "01M921H3JBQSSXMJ93RYJ501PC",
+      "type": "flanger",
+      "values": {
+        "flanger.mix": 0.4,
+        "flanger.rate": 0.05
+      }
+    },
+    {
+      "path": "/patches/patch-2/fm",
+      "id": "01M921H3J04TV60MTSHG095VPF",
+      "type": "fm",
+      "values": {
+        "fm.drift": 0.6,
+        "fm.freq": 41.4,
+        "fm.on": true,
+        "fm.ratio": 3.01
+      }
+    },
+    {
+      "path": "/patches/patch-2/material",
+      "id": "01M921H3HPTKB0W2DE2A3N4PP2",
+      "type": "material",
+      "values": {
+        "material.on": false
+      },
+      "refs": {
+        "material.source": {
+          "node": "01M921H3GGRT1XKTV42A1ESYC6",
+          "path": "/materials/Built-in-drone"
+        }
+      }
+    },
+    {
+      "path": "/patches/patch-3",
+      "id": "01M921H3JQ5YN50N2FP8MRCVB5",
+      "type": "patch",
+      "values": {
+        "patch.label": "Grit",
+        "patch.length": 0
+      },
+      "orders": {
+        "chain": [
+          "01M921H3KGSQM2NYC40B9NNFS8",
+          "01M921H3KMYF630DJK54QT858E"
+        ]
+      }
+    },
+    {
+      "path": "/patches/patch-3/crush",
+      "id": "01M921H3KGSQM2NYC40B9NNFS8",
+      "type": "crush",
+      "values": {
+        "crush.mix": 0.4
+      }
+    },
+    {
+      "path": "/patches/patch-3/dust",
+      "id": "01M921H3JTBDJDVGT5WWMYJ3ES",
+      "type": "dust",
+      "values": {
+        "dust.density": 6.0,
+        "dust.on": true
+      }
+    },
+    {
+      "path": "/patches/patch-3/env",
+      "id": "01M921H3JYYAMFHED93NKFKT7C",
+      "type": "env",
+      "values": {
+        "env.attack": 2000.0,
+        "env.release": 3000.0
+      }
+    },
+    {
+      "path": "/patches/patch-3/filter",
+      "id": "01M921H3K2T0Z7C8MXN6X51W7J",
+      "type": "filter",
+      "values": {
+        "filter.cutoff": 900.0,
+        "filter.on": true,
+        "filter.type": 2
+      }
+    },
+    {
+      "path": "/patches/patch-3/material",
+      "id": "01M921H3JQRB4S24Z0435F4MYS",
+      "type": "material",
+      "values": {
+        "material.on": false
+      },
+      "refs": {
+        "material.source": {
+          "node": "01M921H3GGRT1XKTV42A1ESYC6",
+          "path": "/materials/Built-in-drone"
+        }
+      }
+    },
+    {
+      "path": "/patches/patch-3/noise",
+      "id": "01M921H3K8C8J5HH3XSFNWJYMG",
+      "type": "noise",
+      "values": {
+        "noise.color": -0.6,
+        "noise.gain": 0.5,
+        "noise.on": true
+      }
+    },
+    {
+      "path": "/patches/patch-3/reverb",
+      "id": "01M921H3KMYF630DJK54QT858E",
+      "type": "reverb",
+      "values": {
+        "reverb.decay": 6.0,
+        "reverb.mix": 0.5,
+        "reverb.type": 2
+      }
+    },
+    {
+      "path": "/presets",
+      "id": "01M921H3GG2W1AW553ZRAXVEZ9",
+      "type": "category"
+    }
+  ]
+}

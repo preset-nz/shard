@@ -1,0 +1,364 @@
+{
+  "tracker": {
+    "tempo": 120,
+    "swing": 0,
+    "tracks": [
+      {
+        "label": "Thump",
+        "length": 16,
+        "gain": 0.7,
+        "steps": [
+          {
+            "on": true,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": true,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": true,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": true,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          }
+        ]
+      },
+      {
+        "label": "Clap",
+        "length": 16,
+        "gain": 0.5,
+        "steps": [
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": true,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": true,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          },
+          {
+            "on": false,
+            "pitch": 0,
+            "hold": 1,
+            "velocity": 110
+          }
+        ]
+      },
+      {
+        "label": "Boom",
+        "length": 16,
+        "gain": 0.9,
+        "drums": {
+          "on": true,
+          "tune": -5,
+          "decay": 2.0,
+          "lanes": [
+            {
+              "hits": [
+                110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0,
+                110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0,
+                110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0, 110, 0, 0, 0
+              ]
+            },
+            {
+              "hits": [
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0
+              ]
+            },
+            {
+              "hits": [
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0
+              ]
+            },
+            {
+              "hits": [
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0
+              ]
+            },
+            {
+              "hits": [
+                110, 0, 0, 0, 0, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0, 0, 110,
+                0, 0, 0, 0, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0, 0, 110, 0, 0,
+                0, 0, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0, 0
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "label": "Kit",
+        "length": 16,
+        "gain": 0.8,
+        "drums": {
+          "on": true,
+          "tune": 3,
+          "decay": 0.6,
+          "lanes": [
+            {
+              "hits": [
+                90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0,
+                0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0,
+                90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0
+              ]
+            },
+            {
+              "hits": [
+                0, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0, 0, 110, 0, 0, 0, 0, 0,
+                0, 0, 110, 0, 0, 0, 0, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0, 0, 110, 0, 0, 0, 0, 0, 0, 0,
+                110, 0, 0, 0, 0, 0, 0, 0, 110, 0, 0, 0
+              ]
+            },
+            {
+              "hits": [
+                0, 0, 80, 0, 0, 0, 80, 0, 0, 0, 80, 0, 0, 0, 80, 0, 0, 0, 80, 0, 0, 0, 80, 0, 0, 0,
+                80, 0, 0, 0, 80, 0, 0, 0, 80, 0, 0, 0, 80, 0, 0, 0, 80, 0, 0, 0, 80, 0, 0, 0, 80, 0,
+                0, 0, 80, 0, 0, 0, 80, 0, 0, 0, 80, 0
+              ]
+            },
+            {
+              "hits": [
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 60
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "patches": [
+    {
+      "name": "Thump",
+      "tracks": [0],
+      "rows": {
+        "material.on": 0,
+        "patch.length": 2,
+        "env.on": 1,
+        "env.attack": 0,
+        "env.sustain": 0,
+        "patch.hold": 150,
+        "fm.on": 1,
+        "fm.freq": 55,
+        "fm.ratio": 1,
+        "fm.index": 4,
+        "env.decay": 140,
+        "env.release": 40
+      },
+      "effects": [
+        {
+          "kind": "drive",
+          "mix": 0.6,
+          "amount": 18,
+          "tone": 3000
+        }
+      ]
+    },
+    {
+      "name": "Clap",
+      "tracks": [1],
+      "rows": {
+        "material.on": 0,
+        "patch.length": 2,
+        "env.on": 1,
+        "env.attack": 0,
+        "env.sustain": 0,
+        "patch.hold": 200,
+        "noise.on": 1,
+        "env.decay": 180,
+        "env.release": 60,
+        "filter.on": 1,
+        "filter.type": 2,
+        "filter.cutoff": 1500
+      },
+      "effects": [
+        {
+          "kind": "reverb",
+          "mix": 0.3,
+          "type": 2,
+          "decay": 1.2
+        }
+      ]
+    }
+  ],
+  "lanes": [
+    {
+      "track": 2,
+      "lane": 4,
+      "name": "Sample kick",
+      "plays": "material",
+      "material": "~/Music/Samples/kick.wav"
+    }
+  ]
+}
