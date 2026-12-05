@@ -1181,9 +1181,7 @@
   "patches": [
     {
       "name": "Sub",
-      "tracks": [
-        0
-      ],
+      "tracks": [0],
       "rows": {
         "material.on": 0,
         "fm.on": 1,
@@ -1208,9 +1206,7 @@
     },
     {
       "name": "Body",
-      "tracks": [
-        1
-      ],
+      "tracks": [1],
       "rows": {
         "material.on": 0,
         "fm.on": 1,
@@ -1242,9 +1238,7 @@
     },
     {
       "name": "Air",
-      "tracks": [
-        2
-      ],
+      "tracks": [2],
       "rows": {
         "material.on": 0,
         "grain.on": 1,

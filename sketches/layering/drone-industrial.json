@@ -1181,9 +1181,7 @@
   "patches": [
     {
       "name": "Low",
-      "tracks": [
-        0
-      ],
+      "tracks": [0],
       "rows": {
         "material.on": 0,
         "fm.on": 1,
@@ -1211,9 +1209,7 @@
     },
     {
       "name": "Beat",
-      "tracks": [
-        1
-      ],
+      "tracks": [1],
       "rows": {
         "material.on": 0,
         "fm.on": 1,
@@ -1242,9 +1238,7 @@
     },
     {
       "name": "Grit",
-      "tracks": [
-        2
-      ],
+      "tracks": [2],
       "rows": {
         "material.on": 0,
         "patch.length": 0,
