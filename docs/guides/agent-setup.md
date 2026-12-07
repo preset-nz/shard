@@ -6,7 +6,7 @@ order: 21
 
 # Set up the agent
 
-The agent runs on a model server on your Mac. Shard talks to oMLX or LM Studio, and the agent was tuned on Qwen3.6 35B A3B, which takes 20 GB of memory beside Shard and the server.
+The agent runs on the Mac only, on a model server beside Shard. Shard talks to oMLX or LM Studio, and the agent was tuned on Qwen3.6 35B A3B, which takes 20 GB of memory beside Shard and the server.
 
 ## To enable the agent
 
