@@ -929,6 +929,9 @@ struct AgentState {
     /// Labs: "Enable Shard agent". The one switch: every agent command asks
     /// it, and the webview only reads it. Off until ticked in Settings.
     enabled: AtomicBool,
+    /// Whether this platform has AI at all (`ai_available`). When false the
+    /// agent is off whatever `agent.json` says, and cannot be switched on.
+    ai: bool,
     /// Every event of every reply this run, for File > Save Agent Session.
     log: Arc<Mutex<agent::log::Log>>,
     /// `agent.json` in the app config directory: the model's address
@@ -948,6 +951,11 @@ struct AgentFile {
 
 impl AgentState {
     fn load(path: std::path::PathBuf) -> Self {
+        Self::load_for(path, preset_app_kit::Platform::current())
+    }
+
+    /// `load`, for any platform: the tests ask about Windows from anywhere.
+    fn load_for(path: std::path::PathBuf, platform: preset_app_kit::Platform) -> Self {
         let file: AgentFile = std::fs::read_to_string(&path)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
@@ -957,6 +965,7 @@ impl AgentState {
             cancel: Arc::new(AtomicBool::new(false)),
             settings: Mutex::new(file.settings),
             enabled: AtomicBool::new(file.enabled),
+            ai: preset_app_kit::ai_available(platform),
             log: Arc::new(Mutex::new(agent::log::Log::default())),
             path,
         }
@@ -965,7 +974,9 @@ impl AgentState {
     /// Refuses with a plain error while the agent is off: the first line of
     /// every command that would talk to a model server.
     fn require_enabled(&self) -> Result<(), String> {
-        if self.enabled.load(Ordering::Acquire) {
+        if !self.ai {
+            Err("the agent isn't available on this platform".into())
+        } else if self.enabled.load(Ordering::Acquire) {
             Ok(())
         } else {
             Err("the agent is off; tick Enable Shard agent in Settings".into())
@@ -1257,13 +1268,16 @@ fn set_agent_settings(
 /// for the menu and the panel; it never decides it.
 #[tauri::command]
 fn agent_enabled(agent: tauri::State<'_, AgentState>) -> bool {
-    agent.enabled.load(Ordering::Acquire)
+    agent.ai && agent.enabled.load(Ordering::Acquire)
 }
 
 /// Switches the agent on or off, and keeps it for the next launch. Off stops
 /// a running reply first, the way `agent_cancel` does. Answers the new state.
 #[tauri::command]
 fn set_agent_enabled(agent: tauri::State<'_, AgentState>, enabled: bool) -> Result<bool, String> {
+    if enabled && !agent.ai {
+        return Err("the agent isn't available on this platform".into());
+    }
     if !enabled {
         agent.cancel.store(true, Ordering::Release);
     }
@@ -2845,7 +2859,7 @@ pub fn run() {
             let installed = preset_app_kit::AppKit::<tauri::Wry>::new(menu::APP_NAME)
                 .menu_config(menu::MENU_CONFIG)
                 .file_type("Shard session", "shard")
-                .commands(menu::commands())
+                .commands(menu::commands(preset_app_kit::Platform::current()))
                 .install::<Audio>(app.handle());
             match installed {
                 // Undo's title follows every change, whoever made it: the
@@ -2885,6 +2899,7 @@ pub fn run() {
             preset_app_kit::app_kit_text_menu,
             preset_app_kit::app_kit_document,
             preset_app_kit::app_kit_document_note,
+            preset_app_kit::app_kit_platform_ai_available,
             param_defs,
             node_words,
             node_categories,

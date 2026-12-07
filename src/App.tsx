@@ -1,4 +1,5 @@
 import {
+  aiAvailable,
   isTextField,
   redo,
   splashReady,
@@ -277,12 +278,18 @@ export default function App() {
   const [showDebugger, setShowDebugger] = usePersistedState('shard.debugger', false);
   // View > Agent: the chat under the properties. Off until asked for.
   const [agentOn, setAgentOn] = useState(false);
+  // AI is macOS-only for now. Asked once; false until it answers, so the panel
+  // never mounts on a platform without it.
+  const [aiOk, setAiOk] = useState(false);
+  useEffect(() => {
+    aiAvailable().then(setAiOk, () => setAiOk(false));
+  }, []);
   useEffect(() => {
     agentEnabled().then(setAgentOn, () => setAgentOn(false));
   }, []);
   const [agentShown, setShowAgent] = usePersistedState('shard.agent.show', false);
   // A remembered open panel stays closed while the agent is off.
-  const showAgent = agentOn && agentShown;
+  const showAgent = aiOk && agentOn && agentShown;
   const [agentFolded, setAgentFolded] = usePersistedState('shard.agent.folded', false);
   // The chat's height in the right-hand column; the properties take the rest.
   const [agentHeight, setAgentHeight] = usePersistedState('shard.agent.height', 320);
@@ -1517,8 +1524,8 @@ export default function App() {
       'fx-earlier': !typing && fxSelected,
       'fx-later': !typing && fxSelected,
       // Rust holds the switch (Settings > Labs); this only mirrors it.
-      'view-agent': agentOn,
-      'file-save-agent-session': agentOn,
+      'view-agent': aiOk && agentOn,
+      'file-save-agent-session': aiOk && agentOn,
     };
     // Checked as the selected track is pressed.
     const pressed: Record<string, boolean> = {
@@ -1554,6 +1561,7 @@ export default function App() {
     selectedSolo,
     showAgent,
     agentOn,
+    aiOk,
     waveZoomable,
     canRepeatBar,
   ]);
@@ -2360,11 +2368,13 @@ export default function App() {
                   }}
                 />
               )}
-              <AgentPanel
-                onApplied={() => void refreshAfterAgent()}
-                collapsed={agentFolded}
-                onCollapsedChange={setAgentFolded}
-              />
+              {aiOk && (
+                <AgentPanel
+                  onApplied={() => void refreshAfterAgent()}
+                  collapsed={agentFolded}
+                  onCollapsedChange={setAgentFolded}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -2376,6 +2386,7 @@ export default function App() {
           ctx={panelCtx}
           midi={midi}
           onError={setError}
+          aiOk={aiOk}
           agentOn={agentOn}
           onAgentOn={(on) => {
             setAgentOn(on);
