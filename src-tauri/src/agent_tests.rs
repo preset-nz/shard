@@ -1592,12 +1592,17 @@ fn the_api_key_is_kept_in_agent_json_but_not_in_events() {
     assert_eq!(back.api_key, "sk-secret-123");
 }
 
+/// The agent as it is on macOS, whatever the machine running the tests.
+fn mac_state(path: std::path::PathBuf) -> crate::AgentState {
+    crate::AgentState::load_for(path, preset_app_kit::Platform::MacOs)
+}
+
 fn state_at(name: &str) -> (crate::AgentState, std::path::PathBuf) {
     let dir =
         std::env::temp_dir().join(format!("shard-agent-switch-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("agent.json");
-    (crate::AgentState::load(path.clone()), path)
+    (mac_state(path.clone()), path)
 }
 
 #[test]
@@ -1608,7 +1613,7 @@ fn the_agent_is_off_when_agent_json_has_no_enabled_key() {
         .load(std::sync::atomic::Ordering::Acquire));
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, r#"{"baseUrl":"http://x/v1","model":"m"}"#).unwrap();
-    let old = crate::AgentState::load(path);
+    let old = mac_state(path);
     assert!(!old.enabled.load(std::sync::atomic::Ordering::Acquire));
     assert_eq!(old.settings.lock().unwrap().base_url, "http://x/v1");
     assert!(old.require_enabled().is_err());
@@ -1626,7 +1631,7 @@ fn the_switch_round_trips_through_agent_json_beside_the_settings() {
     state.save(&settings, true).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"enabled\": true"), "{text}");
-    let back = crate::AgentState::load(path);
+    let back = mac_state(path);
     assert!(back.enabled.load(Ordering::Acquire));
     assert!(back.require_enabled().is_ok());
     assert_eq!(*back.settings.lock().unwrap(), settings);
@@ -1652,4 +1657,19 @@ fn the_server_list_is_the_kits() {
         assert_eq!(g.address, crate::agent::client::address(url));
     }
     assert_eq!(got[0].base_url, Settings::default().base_url);
+}
+
+#[test]
+fn the_agent_refuses_where_there_is_no_ai_even_when_agent_json_says_on() {
+    use preset_app_kit::Platform;
+    use std::sync::atomic::Ordering;
+    let (state, path) = state_at("windows");
+    state.save(&Settings::default(), true).unwrap();
+    for platform in [Platform::Windows, Platform::Linux] {
+        let there = crate::AgentState::load_for(path.clone(), platform);
+        assert!(there.enabled.load(Ordering::Acquire));
+        let err = there.require_enabled().unwrap_err();
+        assert!(err.contains("isn't available on this platform"), "{err}");
+    }
+    assert!(mac_state(path).require_enabled().is_ok());
 }

@@ -10,7 +10,7 @@
 //! webview,** so a command's shortcut is written here and nowhere else. The
 //! ids and accelerators are the ones Shard had before app-kit.
 
-use preset_app_kit::{shortcut, Command, MenuName};
+use preset_app_kit::{ai_available, shortcut, Command, MenuName, Platform};
 use shard_dsp::fx::Kind;
 
 /// `fx-add:chorus` adds a chorus; the part after the colon is `Kind::name`.
@@ -160,8 +160,11 @@ fn with_shortcut(c: Command) -> Command {
     }
 }
 
-/// Every command Shard adds to app-kit's.
-pub fn commands() -> Vec<Command> {
+/// Every command Shard adds to app-kit's, for `platform`: the Agent items are
+/// declared only where `ai_available` says so (never compiled out, so every
+/// branch is tested everywhere).
+pub fn commands(platform: Platform) -> Vec<Command> {
+    let ai = ai_available(platform);
     let file = |id, label, section| item(id, label).menu(MenuName::File).section(section);
     let edit = |id, label| item(id, label).menu(MenuName::Edit).section(1);
     let view = |id, label, section| item(id, label).menu(MenuName::View).section(section);
@@ -182,8 +185,6 @@ pub fn commands() -> Vec<Command> {
         // transients. Shift+Cmd+E is the menu standard's Export.
         file("file-extract-region", "Extract Region", 1),
         file("file-detect-regions", "Detect Regions", 1),
-        // The session and the agent's log, in a folder, for looking into a run.
-        file(SAVE_AGENT_SESSION, "Save Agent Session", 1),
         // The menu standard's Edit-level commands, ids reserved there (and
         // Rename beside them), on the selection. Delete has no key in the menu: a bare Backspace there
         // would be taken from every text field. The scene view's patch row
@@ -194,13 +195,17 @@ pub fn commands() -> Vec<Command> {
         view("view-tracker", "Track", 0),
         view("view-soundscape", "Patch", 0),
         view("view-inspector", "Grain Inspector", 1),
-        // Shows and hides the agent panel, checked while it shows.
-        toggle(VIEW_AGENT, "Agent").menu(MenuName::View).section(1),
         // Time zoom on the material waveform, greyed when none is shown.
         view("view-zoom-in", "Zoom In", 2),
         view("view-zoom-out", "Zoom Out", 2),
         view("view-zoom-fit", "Fit in Window", 2),
     ];
+    if ai {
+        // The session and the agent's log, in a folder, for looking into a run.
+        all.push(file(SAVE_AGENT_SESSION, "Save Agent Session", 1));
+        // Shows and hides the agent panel, checked while it shows.
+        all.push(toggle(VIEW_AGENT, "Agent").menu(MenuName::View).section(1));
+    }
     // The process lane's palette (`design/effect-palette.md`).
     for kind in Kind::ALL {
         all.push(
@@ -304,7 +309,7 @@ mod tests {
 
     #[test]
     fn no_two_commands_share_an_accelerator_or_an_id() {
-        let table = commands();
+        let table = commands(Platform::MacOs);
         let ids: Vec<&str> = table.iter().map(|c| c.id()).collect();
         for (n, id) in ids.iter().enumerate() {
             assert!(!ids[n + 1..].contains(id), "{id} twice");
@@ -318,5 +323,38 @@ mod tests {
             );
             taken.push(accelerator);
         }
+    }
+
+    fn ids(platform: Platform) -> Vec<String> {
+        commands(platform)
+            .iter()
+            .map(|c| c.id().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn windows_and_linux_menus_have_no_agent_items_and_keep_the_rest() {
+        let mac = ids(Platform::MacOs);
+        for platform in [Platform::Windows, Platform::Linux] {
+            let ids = ids(platform);
+            assert!(!ids.iter().any(|i| i == VIEW_AGENT));
+            assert!(!ids.iter().any(|i| i == SAVE_AGENT_SESSION));
+            // Everything else is still there, in the same order.
+            let rest: Vec<_> = mac
+                .iter()
+                .filter(|i| *i != VIEW_AGENT && *i != SAVE_AGENT_SESSION)
+                .cloned()
+                .collect();
+            assert_eq!(ids, rest);
+            assert!(ids.iter().any(|i| i == "file-new-patch"));
+            assert!(ids.iter().any(|i| i == "view-tracker"));
+        }
+    }
+
+    #[test]
+    fn the_macos_menu_has_the_agent_items() {
+        let ids = ids(Platform::MacOs);
+        assert!(ids.iter().any(|i| i == VIEW_AGENT));
+        assert!(ids.iter().any(|i| i == SAVE_AGENT_SESSION));
     }
 }

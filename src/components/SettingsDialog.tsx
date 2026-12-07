@@ -317,6 +317,7 @@ export function SettingsDialog({
   ctx,
   midi,
   onError,
+  aiOk,
   agentOn,
   onAgentOn,
 }: {
@@ -326,6 +327,8 @@ export function SettingsDialog({
   ctx: ParamRowContext;
   midi: MappingsView;
   onError: (message: string) => void;
+  /** Whether this platform has AI at all; without it there is no Labs section. */
+  aiOk: boolean;
   /** Labs: the agent switch, as Rust holds it. */
   agentOn: boolean;
   onAgentOn: (on: boolean) => void;
@@ -355,25 +358,29 @@ export function SettingsDialog({
           <div className="mt-1">
             <ControllersPanel open={open} midi={midi} onError={onError} />
           </div>
-          <div className="mt-4 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Labs
-          </div>
-          <div className="mt-1 flex items-start gap-2 px-3 text-xs">
-            <Checkbox
-              id={agentSwitchId}
-              className="mt-0.5"
-              checked={agentOn}
-              onCheckedChange={(v) => switchAgent(v === true)}
-            />
-            <div>
-              <label htmlFor={agentSwitchId}>Enable Shard agent</label>
-              <p className="text-muted-foreground">
-                A local model writes patterns into the session. Needs a model server such as oMLX or
-                LM Studio.
-              </p>
-            </div>
-          </div>
-          {agentOn && <AgentFields open={open} onError={onError} />}
+          {aiOk && (
+            <>
+              <div className="mt-4 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Labs
+              </div>
+              <div className="mt-1 flex items-start gap-2 px-3 text-xs">
+                <Checkbox
+                  id={agentSwitchId}
+                  className="mt-0.5"
+                  checked={agentOn}
+                  onCheckedChange={(v) => switchAgent(v === true)}
+                />
+                <div>
+                  <label htmlFor={agentSwitchId}>Enable Shard agent</label>
+                  <p className="text-muted-foreground">
+                    A local model writes patterns into the session. Needs a model server such as
+                    oMLX or LM Studio.
+                  </p>
+                </div>
+              </div>
+              {agentOn && <AgentFields open={open} onError={onError} />}
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>
