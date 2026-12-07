@@ -6,11 +6,11 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "2e7da5126546e6ee703bbc01a19b70bb85739c5346645a1d8b68977d9e804d6a"
+sha256 = "883a03eb70400fc39380b16948ba0388808fc4a60346f5e7388bea86ad7558b5"
 
 [[inputs]]
 path = "Cargo.toml"
-sha256 = "022f1cf243d9a6b51cecfee31409b42467b7402de3944cf11669102395905a23"
+sha256 = "9caeb674c89f86c964409e4f292a3a9ab020cb70c175a582674cb1fc4c4b45da"
 
 [[inputs]]
 path = "crates/shard-dsp/Cargo.toml"
