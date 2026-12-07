@@ -159,6 +159,39 @@ package: build
     (cd "$outdir" && shasum -a 256 "${product}-v${version}.zip" > SHA256SUMS)
     echo "Packaged: $outdir/${product}-v${version}.zip (sum in $outdir/SHA256SUMS)"
 
+# Wraps a setup.exe built on the Windows PC into the Windows release zip. Builds nothing.
+[group('build')]
+package-windows setup_exe:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    product=$(node -p "require('./src-tauri/tauri.conf.json').productName")
+    version=$(node -p "require('./package.json').version")
+    # GitHub turns spaces in an asset's name into dots, which breaks SHA256SUMS
+    # and Proforma's pattern: names use Map-and-Territory, not Map & Territory.
+    name=$(echo "$product" | sed 's/ & /-and-/g; s/ /-/g')
+    src="{{setup_exe}}"
+    [ -f "$src" ] || { echo "No such file: $src" >&2; exit 1; }
+    case "$(basename "$src")" in
+        *"_${version}_"*) ;;
+        *) echo "$(basename "$src") doesn't contain version ${version}: build the installer on the PC from the release tag." >&2; exit 1 ;;
+    esac
+    outdir="dist-windows"
+    zip="${name}-v${version}-windows-x64.zip"
+    rm -rf "$outdir"
+    mkdir -p "$outdir"
+    cp "$src" "$outdir/${name}-v${version}-windows-x64-setup.exe"
+    sed "s/{{"{{"}}PRODUCT_NAME{{"}}"}}/${product}/g" packaging/windows-README.txt > "$outdir/README.txt"
+    cp LICENSE "$outdir/"
+    # Every shipped package's licence text, from the licence lock.
+    preset-compliance notices --title "${product}: third-party notices" --out "$outdir/THIRD-PARTY-NOTICES.txt"
+    # The work adapted into Shard itself (free-midi-chords).
+    cp THIRD_PARTY_NOTICES.md "$outdir/"
+    (cd "$outdir" && zip -q "$zip" "${name}-v${version}-windows-x64-setup.exe" README.txt LICENSE THIRD-PARTY-NOTICES.txt THIRD_PARTY_NOTICES.md)
+    # A SHA-256 beside the zip, so a download can be checked against the
+    # sum published on the app page. Family requirement, 2026-11-03.
+    (cd "$outdir" && shasum -a 256 "$zip" > SHA256SUMS)
+    echo "Packaged: $outdir/$zip (sum in $outdir/SHA256SUMS)"
+
 # Example: just eval-agent run --model qwen/qwen3.6-35b-a3b --think off on
 # Local models writing tracker patterns, timed and checked (evals/agent)
 [group('eval')]
