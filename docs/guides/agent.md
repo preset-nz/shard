@@ -6,7 +6,7 @@ order: 20
 
 # Write tracks with the agent
 
-The agent panel writes tracks into the open session from what you type. Choose **View ▸ Agent** (⌥⌘A) to open it. It is off until it's set up: see [Set up the agent](agent-setup.md).
+The agent panel writes tracks into the open session from what you type. The agent is on the Mac only. Choose **View ▸ Agent** (⌥⌘A) to open it. It is off until it's set up: see [Set up the agent](agent-setup.md).
 
 ## Asking for tracks
 
