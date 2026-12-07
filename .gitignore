@@ -7,5 +7,6 @@ src-tauri/gen/
 .DS_Store
 assets/
 /dist-friends-build/
+/dist-windows/
 .idea/
 __pycache__/
