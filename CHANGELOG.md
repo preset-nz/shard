@@ -1,3 +1,16 @@
+## 0.2.3 (2026-12-07)
+
+### Features
+
+- open on the launch splash
+- several patches and sample lanes; layering sketches
+- leave the agent out where the platform has no AI
+
+### Fixes
+
+- facets 0.3.2, field labels keep their line height
+- app-kit 0.1.7, the splash shows after a full-screen quit
+
 ## 0.2.2 (2026-11-12)
 
 ### Features
