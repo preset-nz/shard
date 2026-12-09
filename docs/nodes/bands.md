@@ -25,7 +25,6 @@ Splits the sound into low, mid and high and gives each band its own echo, at tim
 
 Band Delay splits the sound into low, mid and high and gives each band its own echo. The echo times sit in a harmonic series, so the repeats come back at related times instead of together, and moving Time bends their pitch.
 
-- **Mix** starts at 0%, so raise it first.
 - **Time** is the low band's echo time, and the others are measured from it. Moving it bends the pitch of the repeats, as in the Bent by time example.
 - **Harmonic** is how far apart the bands' times sit. At 0% all three echo together. At 100% the mid comes back at half the low band's time and the high at a third, which gives a rolling, rhythmic echo.
 - **Feedback** is how long each band's echoes keep going.

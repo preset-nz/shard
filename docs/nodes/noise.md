@@ -24,7 +24,7 @@ A continuous noise generator, from low rumble to bright hiss, with an optional p
 
 ## Using it
 
-Both glitch techniques this was built from start the same way: take noise, put it through something unstable, record what happens, and harvest the takes. Noise is the raw material that has every frequency in it, so whatever comes after it decides what you hear.
+Noise is the raw material that has every frequency in it, so whatever comes after it decides what you hear.
 
 **Colour** is one slider so an LFO can sweep it. Left is brown, a dark rumble like distant surf. The centre is white, an even hiss. Right is violet, a thin fizz. The loudness holds as you sweep, so Colour changes the character, not the level.
 

@@ -25,8 +25,6 @@ A driven four-pole low-pass after the patch filter, modelled on the Moog ladder:
 
 The patch has two filters. The first is clean and exact. The Ladder comes after it and is neither: it is the second, analogue half of a digital-then-analogue pair, so an FM body and a sampled top can go through one dirty low-pass together.
 
-**The name.** Bob Moog's filter of the 1960s is built from four transistor pairs stacked like the rungs of a ladder, and "ladder filter" became the name for that kind of four-pole low-pass. Shard's is a digital model of it: four stages in a loop, with the saturation inside the loop where the transistors would be.
-
 **What it does as you turn it.**
 
 - **Drive** gains the sound by up to ten times into a soft saturator, then takes the level back down, so a hot setting is dirtier, not louder.

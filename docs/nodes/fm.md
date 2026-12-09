@@ -25,7 +25,7 @@ A two-operator FM voice: a pitched tone that one oscillator bends with another, 
 
 ## Using it
 
-FM is a generator: a pitched tone where one oscillator bends another. It runs from a soft bell to harsh metal. It plays from the tracker's steps, so a step's pitch moves it, and it sounds alongside the other generators. It starts off.
+FM is a generator: a pitched tone where one oscillator bends another. It runs from a soft bell to harsh metal. It plays from the tracker's steps, so a step's pitch moves it, and it sounds alongside the other generators.
 
 - **Gain** is how loud the tone is.
 - **Frequency** is the pitch. A step's pitch moves it.

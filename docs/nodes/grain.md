@@ -30,7 +30,7 @@ References: `grain.source`.
 
 ## Using it
 
-The grain generator cuts the sample into tiny grains and scatters them into a cloud. It ranges from a shimmer to a stuttering texture, and it sounds alongside the other generators. It starts off.
+The grain generator cuts the sample into tiny grains and scatters them into a cloud. It ranges from a shimmer to a stuttering texture, and it sounds alongside the other generators.
 
 - **Gain** is how loud the cloud is.
 - **Position** is where in the sample the grains come from, and **Jitter** is how far each strays from it. Without Jitter the cloud is a frozen moment; with a lot, it spreads across the sample.

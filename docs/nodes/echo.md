@@ -26,7 +26,6 @@ The worn counterpart of the delay: each repeat comes back darker, dirtier and sl
 
 Echo repeats the sound like a loop of tape: every repeat comes back darker, dirtier and slightly unsteady. Where Delay stays clean, Echo ages.
 
-- **Mix** starts at 0%, so raise it first.
 - **Time** is the gap between echoes.
 - **Feedback** is how long they go on. Towards the top each echo feeds the next hard and the trail runs away, as in the Runaway example below.
 - **Tone** darkens the echoes. Lower is darker, and each pass loses more.
