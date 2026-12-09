@@ -12,7 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@preset.nz/app-kit": "^0.1.8",
+    "@preset.nz/app-kit": "^0.1.9",
     "@preset.nz/facets": "^0.3.2",
     "@preset.nz/math": "^0.1.0",
     "@preset.nz/ux-kit": "^0.1.5",
