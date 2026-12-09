@@ -25,7 +25,6 @@ Clean, faithful repeats of the sound, darkened only by Tone.
 
 Delay repeats the sound faithfully, with only Tone darkening the repeats. It is the clean one of the two; Echo is the worn one.
 
-- **Mix** starts at 0%, so raise it first.
 - **Time** is the gap between repeats. Moving it while sound plays bends the pitch of the repeats.
 - **Feedback** is how long the repeats go on. At the top they build into a long trail.
 - **Tone** darkens every pass, a little more each time. Lower it for repeats that sink into the background, as in the Dark repeats example below.

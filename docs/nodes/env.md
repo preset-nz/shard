@@ -23,9 +23,9 @@ Shapes how each note swells in and dies away; at its neutral setting it passes t
 
 ## Using it
 
-The envelope is a section of the patch, not a chain effect. It shapes how each note swells in and dies away. At its neutral settings it leaves the sound untouched, so you only hear it once you move something.
+The envelope is a section of the patch, not a chain effect. It shapes how each note swells in and dies away.
 
-- **Mix** is how much of the shaped sound replaces the unshaped one. Zero leaves the sound as it is.
+- **Mix** is how much of the shaped sound replaces the unshaped one.
 - **Attack** is how long the sound takes to rise to full level. A long Attack is a slow swell, as in the Slow swell example.
 - **Decay** is how long it takes to fall from full level to Sustain.
 - **Sustain** is the level held until the note ends. At 0% the note dies after the Decay, giving plucks, as in Plucked words.

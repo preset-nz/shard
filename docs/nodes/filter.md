@@ -24,9 +24,9 @@ A resonant filter that takes away the highs, the lows or everything outside a ba
 
 ## Using it
 
-The filter is a section of the patch, not a chain effect. It comes after the envelope and before the ladder and the effects, so a drive or a crusher after it is heard in full. It takes away the highs, the lows, or everything outside a band. It starts off.
+The filter is a section of the patch, not a chain effect. It comes after the envelope and before the ladder and the effects, so a drive or a crusher after it is heard in full. It takes away the highs, the lows, or everything outside a band.
 
-- **Mix** is how much filtered sound is blended with the unfiltered. It starts at 100%, so it is all filtered once the filter is switched on.
+- **Mix** is how much filtered sound is blended with the unfiltered.
 - **Cutoff** is where the filter starts to cut. Sweeping it is the main use.
 - **Resonance** emphasises the sound around the cutoff: a gentle bump at low settings, a ringing whistle at high ones.
 - **Type** sets what is kept: Low-pass keeps the lows, High-pass the highs, Band-pass a band around the cutoff.

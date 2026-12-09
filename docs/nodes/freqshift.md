@@ -24,8 +24,7 @@ Moves every frequency by the same number of hertz, so the sound turns inharmonic
 
 The shifter moves every frequency by the same number of hertz. That breaks the harmonic relationships, so the sound goes inharmonic instead of changing pitch: clangs, spirals and detuned shimmer.
 
-- **Mix** starts at 0%, so raise it first.
-- **Shift** is the amount in hertz, up or down. A few hertz is a slow shimmer against the original. Hundreds of hertz is a clang, and the sound stops being pitched in a familiar way. It is at 0 Hz until you move it.
+- **Shift** is the amount in hertz, up or down. A few hertz is a slow shimmer against the original. Hundreds of hertz is a clang, and the sound stops being pitched in a familiar way.
 - **Feedback** sends the shifted sound round again, so each pass moves it further. It spirals upward with a positive Shift and downward with a negative one.
 - **Spread** shifts left and right in opposite directions for width.
 

@@ -26,7 +26,6 @@ Repeats that each climb in pitch from the last, so the trail rises like a siren.
 
 Rise repeats the sound with each repeat higher in pitch than the last, so the trail climbs like a siren. A negative Shift makes it sink instead.
 
-- **Mix** starts at 0%, so raise it first.
 - **Time** is the gap between repeats.
 - **Feedback** is how many climbing repeats you hear. Higher is a longer climb.
 - **Shift** is how many semitones each repeat moves from the one before. 7 is a rising fifth each time; small values give a slow drift; negative values sink, as in the Sinking example below.

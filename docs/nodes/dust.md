@@ -23,7 +23,7 @@ Sparse random clicks, from the odd tick to a dense crackle, like dust on a recor
 
 ## Using it
 
-Dust is a generator of sparse random clicks, from the odd tick to a dense crackle, like dust on a record. It sounds alongside the other generators and starts off.
+Dust is a generator of sparse random clicks, from the odd tick to a dense crackle, like dust on a record. It sounds alongside the other generators.
 
 - **Gain** is how loud the clicks are.
 - **Density** is the average number of clicks per second. Low gives separate ticks; in the hundreds it becomes rain, and higher it blurs into a hiss. Where the clicks land is random.
