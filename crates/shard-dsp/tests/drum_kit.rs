@@ -253,3 +253,58 @@ fn the_default_beat_is_loud_enough_to_stand_beside_a_patch() {
     assert!(db > -15.0, "the default beat is {db:.1} dBFS");
     assert!(out.iter().all(|s| s.abs() <= 1.0));
 }
+
+/// A kit playing `events` as its schedule, as the app hands it over.
+fn render_schedule(events: &[shard_dsp::Event], swing: f32, frames: usize) -> Vec<f32> {
+    let mut e = Engine::new(48_000.0, 64);
+    e.set_arrangement(&ParamBank::for_table(arrangement::params()), false);
+    e.set_steps(StepParams { swing, ..steps() });
+    e.standard_kit_lanes(0);
+    e.set_kit_params(0, ON);
+    let mut s = shard_dsp::Schedule::with_capacity(8);
+    s.length = 16 * 240;
+    s.events.extend_from_slice(events);
+    e.set_kit_schedule(0, s);
+    e.set_playing(true);
+    let bank = ParamBank::new();
+    let mut out = vec![0.0; 512];
+    let mut all = Vec::new();
+    while all.len() < frames * 2 {
+        e.process_block(&mut out, &bank);
+        all.extend_from_slice(&out);
+    }
+    all
+}
+
+fn hit(tick: u32, lane: u8, swung: bool) -> shard_dsp::Event {
+    shard_dsp::Event {
+        tick,
+        length: 0,
+        pitch: 0,
+        velocity: shard_dsp::kit::HIT_MAX,
+        lane,
+        swung,
+    }
+}
+
+#[test]
+fn a_schedule_hit_at_tick_37_on_lane_2_plays_on_its_sample() {
+    // Tick 37 is 37/240 of a sixteenth (6,000 frames at 120 bpm) after tick
+    // 0: 925 frames, nothing swung.
+    let on_grid = render_schedule(&[hit(0, 2, false)], 0.0, 6_000);
+    let off_grid = render_schedule(&[hit(37, 2, false)], 0.0, 6_000);
+    let first = |x: &[f32]| x.iter().position(|s| *s != 0.0).unwrap() / 2;
+    assert_eq!(first(&off_grid) - first(&on_grid), 925);
+}
+
+#[test]
+fn every_hit_a_frame_reaches_sounds_not_just_the_last() {
+    // Tick 240 is swung by half a step and tick 300 is not, so the second
+    // waits for the first and both fall on one frame. The kit fires both:
+    // the same as two lanes struck on the swung tick together.
+    let waiting = render_schedule(&[hit(240, 0, true), hit(300, 1, false)], 0.5, 12_000);
+    let together = render_schedule(&[hit(240, 0, true), hit(240, 1, true)], 0.5, 12_000);
+    assert_eq!(waiting, together);
+    let lane0_only = render_schedule(&[hit(240, 0, true)], 0.5, 12_000);
+    assert_ne!(waiting, lane0_only, "the second hit sounded");
+}

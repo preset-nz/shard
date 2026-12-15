@@ -114,42 +114,6 @@ impl KitPattern {
     }
 }
 
-/// Which step of its own loop the kit is in. The clock itself is the
-/// tracker's; this only notices when the kit enters a new step.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct KitClock {
-    step: Option<u32>,
-}
-
-impl KitClock {
-    /// Back to before step one, for when the steps start or stop.
-    pub fn reset(&mut self) {
-        self.step = None;
-    }
-
-    /// The step the kit is in, for the UI. None before the first frame.
-    pub fn current(&self) -> Option<u32> {
-        self.step
-    }
-
-    /// `elapsed` sixteenths since the steps started, from the tracker's clock.
-    /// The step, when the kit enters one on this frame. Swing delays the even
-    /// steps (the second, the fourth) by that share of a step, as it does the
-    /// melody's.
-    #[inline]
-    pub fn tick(&mut self, elapsed: f64, p: &KitPattern, swing: f32) -> Option<u32> {
-        let length = p.length.clamp(1, STEPS as u32);
-        let at = elapsed.rem_euclid(f64::from(length));
-        let mut k = (at as u32).min(length - 1);
-        if k % 2 == 1 && at - f64::from(k) < f64::from(swing.clamp(0.0, 0.5)) {
-            k -= 1;
-        }
-        let entered = self.step != Some(k);
-        self.step = Some(k);
-        entered.then_some(k)
-    }
-}
-
 /// How far Tune reaches, in semitones either way.
 pub const TUNE_RANGE: f32 = 12.0;
 /// Decay's range, a factor on every voice's own.
@@ -219,6 +183,17 @@ impl KitBank {
         self.on.store(q.on, Ordering::Relaxed);
         self.tune.store(q.tune.to_bits(), Ordering::Relaxed);
         self.decay.store(q.decay.to_bits(), Ordering::Relaxed);
+    }
+
+    /// The sound alone, for the audio thread: the grid reaches it as a
+    /// `Schedule`, not through here.
+    #[inline]
+    pub fn load_params(&self) -> KitParams {
+        KitParams {
+            on: self.on.load(Ordering::Relaxed),
+            tune: f32::from_bits(self.tune.load(Ordering::Relaxed)),
+            decay: f32::from_bits(self.decay.load(Ordering::Relaxed)),
+        }
     }
 
     #[inline]
@@ -826,47 +801,5 @@ mod tests {
         let mut kit = material_kit(Vec::new());
         kit.hit(0, 1.0, &KitParams::default());
         assert!(!kit.sounding());
-    }
-
-    #[test]
-    fn the_kit_clock_enters_each_step_once_and_follows_the_tracker() {
-        let p = KitPattern::default();
-        let mut clock = KitClock::default();
-        // Sixteenths elapsed, a tenth of a step at a time, over two loops.
-        let entered: Vec<u32> = (0..320)
-            .filter_map(|i| clock.tick(f64::from(i) * 0.1, &p, 0.0))
-            .collect();
-        let expected: Vec<u32> = (0..16).chain(0..16).collect();
-        assert_eq!(entered, expected);
-    }
-
-    #[test]
-    fn a_short_kit_wraps_inside_a_longer_track() {
-        let p = KitPattern {
-            length: 4,
-            ..KitPattern::default()
-        };
-        let mut clock = KitClock::default();
-        let entered: Vec<u32> = (0..16)
-            .filter_map(|i| clock.tick(f64::from(i), &p, 0.0))
-            .collect();
-        assert_eq!(entered, [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]);
-    }
-
-    #[test]
-    fn swing_delays_the_kits_even_steps() {
-        let p = KitPattern::default();
-        let mut clock = KitClock::default();
-        let onsets: Vec<f64> = (0..400)
-            .filter_map(|i| {
-                let at = f64::from(i) * 0.01;
-                clock.tick(at, &p, 0.25).map(|_| at)
-            })
-            .collect();
-        assert_eq!(onsets.len(), 4);
-        for (k, at) in onsets.iter().enumerate() {
-            let want = k as f64 + if k % 2 == 1 { 0.25 } else { 0.0 };
-            assert!((at - want).abs() < 0.011, "step {k} at {at}, want {want}");
-        }
     }
 }
