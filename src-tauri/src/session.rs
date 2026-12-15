@@ -220,6 +220,10 @@ pub struct KitFeed {
     /// Lanes built for it, waiting, and the ones it gave back.
     pub lane_swap: Mutex<LaneSwaps>,
     pub lane_retired: Mutex<LaneSlots>,
+    /// A schedule of its track's hits waiting for the audio thread, and the
+    /// one it gave back.
+    pub schedule_swap: Mutex<Option<Schedule>>,
+    pub schedule_retired: Mutex<Option<Schedule>>,
 }
 
 impl KitFeed {
@@ -235,6 +239,8 @@ impl KitFeed {
             key: AtomicU8::new(KICK as u8),
             lane_swap: Mutex::new(Default::default()),
             lane_retired: Mutex::new(Default::default()),
+            schedule_swap: Mutex::new(None),
+            schedule_retired: Mutex::new(None),
         }
     }
 
@@ -309,6 +315,8 @@ impl Voices {
         for k in &self.kits {
             drop(lock(&k.lane_swap));
             drop(lock(&k.lane_retired));
+            drop(lock(&k.schedule_swap));
+            drop(lock(&k.schedule_retired));
         }
         drop(lock(&self.globals_swap));
         drop(lock(&self.globals_retired));
@@ -325,6 +333,7 @@ impl Voices {
         }
         for k in &self.kits {
             drop(std::mem::take(&mut *lock(&k.lane_retired)));
+            drop(lock(&k.schedule_retired).take());
         }
         drop(lock(&self.globals_retired).take());
     }
@@ -780,6 +789,11 @@ impl Session {
         feed.key
             .store(key.map_or(NO_KEY, |v| v as u8), Ordering::Relaxed);
         if all || want != was {
+            // The bank keeps the grid for whoever reads it back; the audio
+            // thread plays the schedule, built here.
+            if all || was.as_ref().is_none_or(|w| w.0 != *pattern) {
+                *lock(&feed.schedule_swap) = Some(Schedule::from_kit(pattern));
+            }
             feed.bank.store(pattern, params);
             feed.gain.store(gain.to_bits(), Ordering::Relaxed);
         }

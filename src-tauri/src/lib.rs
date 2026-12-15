@@ -2345,6 +2345,8 @@ pub(crate) struct Held {
     mods: [Option<ModSet>; VOICES],
     /// The schedules the engine gave back, by voice.
     schedules: [Option<Schedule>; VOICES],
+    /// And the ones each kit gave back.
+    kit_schedules: [Option<Schedule>; KITS],
     /// The global LFOs the engine gave back.
     globals: Option<Globals>,
     /// Each voice's `VoiceFeed::placed` as last seen, and each kit's.
@@ -2360,6 +2362,7 @@ impl Held {
             retiring: std::array::from_fn(|_| [None, None]),
             mods: std::array::from_fn(|_| None),
             schedules: std::array::from_fn(|_| None),
+            kit_schedules: std::array::from_fn(|_| None),
             globals: None,
             placed: [0; VOICES],
             kit_placed: [0; KITS],
@@ -2505,8 +2508,22 @@ pub(crate) fn hand_over(
                 }
             }
         }
-        let (pattern, params) = feed.bank.load();
-        engine.set_kit(k, pattern, params);
+        // The kit's hits arrive as a schedule, like a voice's notes, with
+        // their own pair of slots; its sound is read here every block.
+        if let Some(old) = held.kit_schedules[k].take() {
+            match feed.schedule_retired.try_lock() {
+                Ok(mut slot) if slot.is_none() => *slot = Some(old),
+                _ => held.kit_schedules[k] = Some(old),
+            }
+        }
+        if held.kit_schedules[k].is_none() {
+            if let Ok(mut pending) = feed.schedule_swap.try_lock() {
+                if let Some(next) = pending.take() {
+                    held.kit_schedules[k] = Some(engine.set_kit_schedule(k, next));
+                }
+            }
+        }
+        engine.set_kit_params(k, feed.bank.load_params());
         engine.set_kit_gain(k, feed.gain());
         engine.set_kit_duck(k, feed.duck.load());
         engine.set_kit_key(k, feed.key());

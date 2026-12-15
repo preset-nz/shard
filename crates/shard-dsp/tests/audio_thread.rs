@@ -789,6 +789,80 @@ fn swapping_a_schedule_while_playing_never_touches_the_allocator() {
 }
 
 #[test]
+fn swapping_a_kit_schedule_while_playing_never_touches_the_allocator() {
+    // A kit's schedule is built on the command thread and swapped in at a
+    // block boundary, as a voice's is; the old one is handed back and dropped
+    // outside the guard. They differ in length and hits, off the grid and
+    // several to a tick, and swap while drums ring. The shorthand refills in
+    // place beside them.
+    use shard_dsp::kit::{KitParams, KitPattern, HIT_MAX, MAX_LANES};
+    use shard_dsp::steps::STEPS;
+    let mut e = Engine::new(SR, 256);
+    e.standard_kit_lanes(0);
+    e.set_kit_active(0, true);
+    e.set_kit_params(
+        0,
+        KitParams {
+            on: true,
+            ..KitParams::default()
+        },
+    );
+    e.set_transport(&StepParams {
+        on: true,
+        tempo_bpm: 240.0,
+        ..Default::default()
+    });
+    e.set_playing(true);
+    let bank = ParamBank::new();
+    let mut out = vec![0.0f32; 512];
+    let mut retired: Vec<Schedule> = Vec::new();
+    let mut heard = false;
+
+    for round in 0..300 {
+        let mut next = Schedule::from_kit(&KitPattern {
+            length: [4, 8, 16, 32, 64][round % 5] as u32,
+            hits: [[HIT_MAX; STEPS]; MAX_LANES],
+        });
+        next.events.push(shard_dsp::Event {
+            tick: 37,
+            length: 0,
+            pitch: 0,
+            velocity: 90,
+            lane: (round % MAX_LANES) as u8,
+            swung: false,
+        });
+        next.events.sort_by_key(|ev| ev.tick);
+        let (old, caught) = no_alloc(|| {
+            let old = e.set_kit_schedule(0, next);
+            e.process_block(&mut out, &bank);
+            if round % 4 == 0 {
+                e.set_kit(
+                    0,
+                    KitPattern {
+                        length: 16,
+                        hits: [[HIT_MAX; STEPS]; MAX_LANES],
+                    },
+                    KitParams {
+                        on: true,
+                        ..KitParams::default()
+                    },
+                );
+                e.process_block(&mut out, &bank);
+            }
+            old
+        });
+        heard |= out.iter().any(|s| *s != 0.0);
+        assert_eq!(
+            caught, 0,
+            "a kit swap touched the allocator in round {round}"
+        );
+        retired.push(old);
+    }
+    assert!(heard, "no kit was heard");
+    drop(retired);
+}
+
+#[test]
 fn every_drums_track_never_touches_the_allocator() {
     // Every kit of the pool (story d) on every step, so hits cut hits and
     // tails overlap; each kit's length, tune, decay and fader move along the

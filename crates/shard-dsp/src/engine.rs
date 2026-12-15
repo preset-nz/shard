@@ -61,17 +61,17 @@ use crate::arrangement::{self, index_of_arrangement};
 use crate::chain::{Chain, ChainParams, ChainSlots};
 use crate::duck::{Duck, Ducker, Key};
 use crate::inspect::{GrainLog, GrainSpawn};
-use crate::kit::{Kit, KitClock, KitParams, KitPattern, Lane, KICK, MAX_LANES};
+use crate::kit::{Kit, KitParams, KitPattern, Lane, HIT_MAX, KICK, MAX_LANES};
 use crate::limiter::{Limiter, LimiterParams};
 use crate::mix::{gate_frames, Gate, Mix};
 use crate::modulation::{Globals, ModSet};
 use crate::note::Alone;
 use crate::params::ParamBank;
 use crate::rng::salt;
-use crate::schedule::Schedule;
+use crate::schedule::{Cursor, Schedule};
 use crate::smooth::OnePole;
 use crate::sources::{Generator, Reading};
-use crate::steps::{StepParams, Transport, BAR};
+use crate::steps::{StepParams, Transport, BAR, STEPS};
 use crate::voice::{tape_gain, Tape, Voice};
 
 /// How many voices the engine holds: the most melody tracks that can play at
@@ -210,19 +210,23 @@ impl Reel {
 /// track ducks (`duck.rs`).
 struct Drums {
     kit: Kit,
-    pattern: KitPattern,
+    /// Its hits, as events on the lane slots. Swapped in whole
+    /// (`set_kit_schedule`) or refilled in place (`set_kit`).
+    schedule: Schedule,
+    /// Where it is in that schedule. Runs while the kit's switch is off, so
+    /// switching it on lands in step.
+    cursor: Cursor,
+    /// A new schedule has come in: the cursor finds its place in it at the
+    /// next frame.
+    resync: bool,
     /// The slot whose hits key, or none: the kick's until told otherwise.
     key: Option<usize>,
     params: KitParams,
-    clock: KitClock,
     /// Its track's fader as the host last set it, and the glide.
     gain_target: f32,
     gain: OnePole,
     /// Switched in: it hits. Switched out, it rings out and goes idle.
     active: bool,
-    /// Woken while the transport runs: the next tick only finds its place,
-    /// so a kit switched in never fires in the middle of a step.
-    rejoin: bool,
 }
 
 impl Drums {
@@ -233,14 +237,14 @@ impl Drums {
         gain.reset(0.0);
         Self {
             kit: Kit::seeded(sample_rate, salt(index)),
-            pattern: KitPattern::default(),
+            schedule: Schedule::with_capacity(STEPS * MAX_LANES),
+            cursor: Cursor::new(),
+            resync: false,
             key: Some(KICK),
             params: KitParams::default(),
-            clock: KitClock::default(),
             gain_target: arrangement::TRACK_GAIN_DEFAULT,
             gain,
             active: false,
-            rejoin: false,
         }
     }
 
@@ -488,12 +492,12 @@ impl Engine {
     pub fn set_kit_active(&mut self, k: usize, on: bool) {
         let c = VOICES + k;
         let level = self.drums[k].level(self.arr.patch_alone);
-        let running = self.transport.running();
         let audible = self.audible[c];
         let d = &mut self.drums[k];
         if on && d.idle() {
-            d.clock.reset();
-            d.rejoin = running;
+            // Switched in while the transport runs, its cursor joins: the
+            // step it is in is not struck in the middle.
+            d.cursor.set_running(false);
             d.gain.reset(level);
             self.gates[c].reset(audible);
             self.duckers[c].reset();
@@ -507,10 +511,28 @@ impl Engine {
     }
 
     /// Kit `k`'s grid and sound, once a block, as a track's steps are.
+    /// The grid refills the kit's schedule in place, inside the capacity it
+    /// was made with, so this never allocates.
     pub fn set_kit(&mut self, k: usize, pattern: KitPattern, params: KitParams) {
         let d = &mut self.drums[k];
-        d.pattern = pattern;
+        d.schedule.refill_from_kit(&pattern);
+        d.resync = true;
         d.params = params;
+    }
+
+    /// Kit `k`'s sound alone, once a block, beside the schedule it plays
+    /// (`set_kit_schedule`).
+    pub fn set_kit_params(&mut self, k: usize, params: KitParams) {
+        self.drums[k].params = params;
+    }
+
+    /// Swap in the schedule kit `k` plays and hand back the old one: built
+    /// on the command thread, swapped at a block boundary, and the old one
+    /// dropped anywhere but here. Nothing allocates.
+    pub fn set_kit_schedule(&mut self, k: usize, next: Schedule) -> Schedule {
+        let d = &mut self.drums[k];
+        d.resync = true;
+        std::mem::replace(&mut d.schedule, next)
     }
 
     /// Put `lane` in kit `k`'s slot `v` (below `MAX_LANES`), or empty the
@@ -573,7 +595,7 @@ impl Engine {
     /// The step kit `k` is in, or none while the steps are off or it is idle.
     pub fn kit_step(&self, k: usize) -> Option<u32> {
         if self.transport.running() && !self.drums[k].idle() {
-            self.drums[k].clock.current()
+            self.drums[k].cursor.current()
         } else {
             None
         }
@@ -867,8 +889,7 @@ impl Engine {
         // The kits too: no drum rings on into the next play.
         for d in &mut self.drums {
             d.kit.reset();
-            d.clock.reset();
-            d.rejoin = false;
+            d.cursor.set_running(false);
         }
         self.playing = playing;
         // No dip outlives the transport, and Key only is where it is set.
@@ -998,8 +1019,7 @@ impl Engine {
         // voice starts its own clock.
         if self.transport.begin_block() {
             for d in &mut self.drums {
-                d.clock.reset();
-                d.rejoin = false;
+                d.cursor.set_running(false);
             }
         }
         // No bar to wait for while the steps are off.
@@ -1087,24 +1107,35 @@ impl Engine {
             if let Some(Tap::Voice(t)) = tap {
                 tapped = voiced.get(t).copied().unwrap_or((0.0, 0.0));
             }
-            // The kits, on the same clock: each reads how far the steps have
-            // run, so it stays on their grid at any length of its own. Its
-            // clock runs while its switch is off, so switching it on lands in
-            // step. A kit keys by its key lane.
+            // The kits, on the same transport: each cursor reads where the
+            // shared beat is in its own loop, so it stays on their grid at
+            // any length of its own. Its cursor runs while its switch is
+            // off, so switching it on lands in step. Every event a frame
+            // reaches strikes its lane (a swung hit's wait can put several
+            // in one frame), and the key lane's hit keys what is ducked.
             if self.transport.running() {
                 for &k in kits {
                     let d = &mut self.drums[k];
-                    let pattern = &d.pattern;
-                    let at = beat.elapsed(pattern.length.clamp(1, crate::steps::STEPS as u32));
-                    if let Some(step) = d.clock.tick(at, pattern, swing) {
-                        if d.rejoin {
-                            d.rejoin = false;
-                        } else if d.active && d.params.on {
-                            for v in 0..MAX_LANES {
-                                d.kit.hit(v, pattern.hit(v, step), &d.params);
-                            }
-                            fired[VOICES + k] = d.key.map_or(0.0, |v| pattern.hit(v, step));
+                    d.cursor.set_running(true);
+                    if core::mem::take(&mut d.resync) {
+                        d.cursor.resync(&d.schedule, &beat, swing);
+                    }
+                    let hitting = d.active && d.params.on;
+                    let key = d.key;
+                    let mut key_hit = 0.0f32;
+                    let (kit, params) = (&mut d.kit, &d.params);
+                    d.cursor.tick(&d.schedule, &beat, swing, |e| {
+                        if !hitting || usize::from(e.lane) >= MAX_LANES {
+                            return;
                         }
+                        let hit = f32::from(e.velocity.min(HIT_MAX)) / f32::from(HIT_MAX);
+                        kit.hit(usize::from(e.lane), hit, params);
+                        if key == Some(usize::from(e.lane)) {
+                            key_hit = hit;
+                        }
+                    });
+                    if hitting {
+                        fired[VOICES + k] = key_hit;
                     }
                 }
             }

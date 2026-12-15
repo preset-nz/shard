@@ -81,7 +81,7 @@ pub use fm::{Fm, FmParams, FmType};
 pub use freqshift::{FreqShift, FreqShiftParams};
 pub use granular::{GrainParams, Granular, Window};
 pub use inspect::{GrainLog, GrainSpawn};
-pub use kit::{Kit, KitBank, KitClock, KitParams, KitPattern};
+pub use kit::{Kit, KitBank, KitParams, KitPattern};
 pub use ladder::{Ladder, LadderParams};
 pub use limiter::{Limiter, LimiterParams};
 pub use mix::Mix;
