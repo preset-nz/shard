@@ -244,7 +244,7 @@ fn every_kind_leads_as_its_role_says() {
             }
             Role::Structure => {
                 assert!(
-                    switch.is_none() || t.name() == TRACK || t.name() == STEP || t.name() == NOTE,
+                    switch.is_none() || t.name() == TRACK || t.name() == NOTE,
                     "{} has no switch",
                     t.name()
                 )
@@ -330,7 +330,6 @@ fn kinds_live_only_where_they_belong() {
         ("/arrangements/arrangement", "grain"),
         ("/arrangements/arrangement", LFO),
         ("/patches/patch", DRUMS),
-        ("/patches/patch", BEAT),
         ("/patches/patch", PATTERN),
         ("/patches/patch", NOTE),
         ("/arrangements/arrangement", NOTE),
@@ -345,24 +344,6 @@ fn kinds_live_only_where_they_belong() {
     // The places they do belong.
     doc.edit("Add", |tx| tx.add_effect(arr, Fx::Delay)).unwrap();
     doc.edit("Add", |tx| tx.add_lfo(patch)).unwrap();
-}
-
-#[test]
-fn a_step_is_named_by_its_number() {
-    let mut doc = new_session();
-    let track = doc
-        .tree()
-        .at("/arrangements/arrangement")
-        .unwrap()
-        .order(TRACKS)[0]
-        .id();
-    doc.edit("Step", |tx| tx.add(track, STEP, "64")).unwrap();
-    for bad in ["0", "65", "first"] {
-        assert!(
-            doc.edit("Step", |tx| tx.add(track, STEP, bad)).is_err(),
-            "{bad} is not a step"
-        );
-    }
 }
 
 #[test]

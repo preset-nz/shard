@@ -291,10 +291,12 @@ pub const IN_ORDER: [usize; MAX_LANES] = [0, 1, 2, 3, 4, 5, 6, 7];
 /// One note of a track's pattern (epic 63): where it starts and how long it
 /// lasts, in ticks, on or off the grid. What a track holds; `Track::steps`
 /// and a lane's `hits` are a view of these (`notes`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(default)]
 pub struct Note {
     /// The tree node it was read from; none for a note made since, which the
     /// next write gives one. Not part of what a note is, so not compared.
+    #[serde(skip)]
     pub node: Option<NodeId>,
     /// Ticks from the pattern's beginning.
     pub start: u32,

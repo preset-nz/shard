@@ -2,121 +2,150 @@
 //! before opens now and gives the same tracker, and the file on disk is left
 //! as it was.
 //!
-//! The oracle is main's own reader, copied here as `legacy_tracker`: it reads
-//! the raw file as steps and beats, which `step` and `beat` still being
-//! declared allows. The upgrade, `Session::open` and the new reader must all
-//! give what it gives. `SHARD_SAVED_SESSIONS=<dir>` points the same check at
-//! a folder of copies, such as `~/Documents/preset.nz/Shard/` (copy it first;
-//! nothing here writes to it).
+//! The oracle is main's own reader as it was before notes, written here as
+//! `legacy_tracker` on the raw JSON: steps and beats read straight, with the
+//! old kinds' defaults for what a record leaves out. The kinds themselves
+//! are gone from the object model (story 6), so the files it reads are
+//! copies of the six tracked sessions as they were in format 1, kept in
+//! `tests/fixtures/format-1/`. The upgrade, `Session::open` and the new
+//! reader must all give what it gives. `SHARD_SAVED_SESSIONS=<dir>` points the
+//! same check at a folder of copies, such as `~/Documents/preset.nz/Shard/`
+//! (copy it first; nothing here writes to it).
 
 use std::path::{Path, PathBuf};
 
-use rhizome_core::{Node, Tree, Value};
-use rhizome_pom::{Document, MemoryStore};
+use serde_json::Value as Json;
 use shard_dsp::steps::STEPS;
 
-use crate::object_model::{self as om, Shard};
+use crate::object_model as om;
 use crate::session_tests::rig;
 use crate::tracker::{Kit, KitLane, Step, Track, Tracker};
 
-fn registry() -> std::sync::Arc<rhizome_core::Registry> {
-    Document::<Shard>::new(MemoryStore::default())
-        .unwrap()
-        .tree()
-        .registry()
-        .clone()
+/// The records of `doc`, a file's JSON.
+fn records(doc: &Json) -> &[Json] {
+    doc["nodes"].as_array().map_or(&[], Vec::as_slice)
 }
 
-fn int(n: &Node<'_>, key: &str) -> i64 {
-    match n.value(key) {
-        Some(Value::Int(v)) => v,
-        _ => 0,
-    }
+fn by_id<'a>(doc: &'a Json, id: &str) -> Option<&'a Json> {
+    records(doc).iter().find(|n| n["id"] == id)
 }
 
-fn float(n: &Node<'_>, key: &str) -> f32 {
-    match n.value(key) {
-        Some(Value::Float(v)) => v as f32,
-        Some(Value::Int(v)) => v as f32,
-        _ => 0.0,
-    }
+/// A record's value, or none when it left it at its default.
+fn raw<'a>(n: &'a Json, key: &str) -> Option<&'a Json> {
+    n["values"].get(key)
 }
 
-fn text(n: &Node<'_>, key: &str) -> String {
-    match n.value(key) {
-        Some(Value::Text(s) | Value::Choice(s)) => s,
-        _ => String::new(),
-    }
+fn int(n: &Json, key: &str, default: i64) -> i64 {
+    raw(n, key).and_then(Json::as_i64).unwrap_or(default)
+}
+
+fn float(n: &Json, key: &str, default: f32) -> f32 {
+    raw(n, key)
+        .and_then(Json::as_f64)
+        .map_or(default, |v| v as f32)
+}
+
+fn text(n: &Json, key: &str, default: &str) -> String {
+    raw(n, key)
+        .and_then(Json::as_str)
+        .unwrap_or(default)
+        .to_string()
+}
+
+/// The records directly under `parent`'s path, of `kind`, with the step
+/// number their name gives.
+fn cells<'a>(doc: &'a Json, parent: &Json, kind: &str) -> Vec<(usize, &'a Json)> {
+    let path = parent["path"].as_str().unwrap_or_default();
+    records(doc)
+        .iter()
+        .filter(|n| n["type"] == kind)
+        .filter_map(|n| {
+            let p = n["path"].as_str()?;
+            let name = p.strip_prefix(path)?.strip_prefix('/')?;
+            let k: usize = name.parse().ok().filter(|k| (1..=STEPS).contains(k))?;
+            Some((k, n))
+        })
+        .collect()
 }
 
 /// Main's `read_tracker`, as it was before notes: steps and beats read
-/// straight. Sidechains and patches are left as the caller sets them.
-fn legacy_tracker(arr: Node<'_>) -> Tracker {
-    let tracks = arr
-        .order(om::TRACKS)
+/// straight off the raw file. Sidechains and patches are left as the caller
+/// sets them.
+fn legacy_tracker(doc: &Json) -> Option<Tracker> {
+    let arr = records(doc).iter().find(|n| n["type"] == "arrangement")?;
+    let order = |n: &Json, name: &str| -> Vec<String> {
+        n["orders"][name]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let default = Track::default();
+    let kit = Kit::default();
+    let tracks = order(arr, "tracks")
         .iter()
-        .map(|&t| {
-            if t.type_name() == om::DRUMS {
-                let kit = Kit {
-                    on: t.value("drums.on") == Some(Value::Bool(true)),
-                    tune: float(&t, "drums.tune"),
-                    decay: float(&t, "drums.decay"),
-                    lanes: om::lanes(t)
-                        .into_iter()
-                        .map(|l| {
-                            let mut hits = vec![0; STEPS];
-                            for b in l.children().filter(|c| c.type_name() == om::BEAT) {
-                                let Some(n) = om::step_number(&b) else {
-                                    continue;
-                                };
-                                hits[n - 1] = int(&b, om::BEAT_VELOCITY) as u8;
-                            }
-                            KitLane {
-                                label: text(&l, om::LANE_LABEL),
-                                kind: text(&l, om::LANE_KIND),
-                                hits,
-                                material: None,
-                            }
-                        })
-                        .collect(),
-                };
+        .filter_map(|id| by_id(doc, id))
+        .map(|t| {
+            if t["type"] == "drums" {
+                let lanes = order(t, "lanes")
+                    .iter()
+                    .filter_map(|id| by_id(doc, id))
+                    .map(|l| {
+                        let mut hits = vec![0; STEPS];
+                        for (n, b) in cells(doc, l, "beat") {
+                            hits[n - 1] = int(b, "beat.velocity", 127) as u8;
+                        }
+                        KitLane {
+                            label: text(l, "lane.label", ""),
+                            kind: text(l, "lane.kind", "kick"),
+                            hits,
+                            material: None,
+                        }
+                    })
+                    .collect();
                 return Track {
-                    length: int(&t, "drums.length") as u32,
-                    gain: float(&t, "drums.gain"),
-                    label: text(&t, om::DRUMS_LABEL).trim().to_string(),
-                    drums: Some(kit),
+                    length: int(t, "drums.length", i64::from(default.length)) as u32,
+                    gain: float(t, "drums.gain", default.gain),
+                    label: text(t, "drums.label", "").trim().to_string(),
+                    drums: Some(Kit {
+                        on: raw(t, "drums.on").and_then(Json::as_bool).unwrap_or(false),
+                        tune: float(t, "drums.tune", kit.tune),
+                        decay: float(t, "drums.decay", kit.decay),
+                        lanes,
+                    }),
                     ..Track::blank()
                 };
             }
             let mut steps = vec![Step::default(); STEPS];
-            for s in t.children().filter(|c| c.type_name() == om::STEP) {
-                let Some(n) = om::step_number(&s) else {
-                    continue;
-                };
+            for (n, s) in cells(doc, t, "step") {
+                let blank = Step::default();
                 steps[n - 1] = Step {
-                    on: s.value("step.on") == Some(Value::Bool(true)),
-                    pitch: int(&s, "step.pitch") as i8,
-                    hold: int(&s, "step.hold") as u8,
-                    velocity: int(&s, "step.velocity") as u8,
-                    nudge: int(&s, "step.nudge") as i8,
+                    on: raw(s, "step.on").and_then(Json::as_bool).unwrap_or(false),
+                    pitch: int(s, "step.pitch", 0) as i8,
+                    hold: int(s, "step.hold", 0) as u8,
+                    velocity: int(s, "step.velocity", i64::from(blank.velocity)) as u8,
+                    nudge: int(s, "step.nudge", 0) as i8,
                 };
             }
             Track {
-                length: int(&t, "track.length") as u32,
-                gain: float(&t, om::TRACK_GAIN),
+                length: int(t, "track.length", i64::from(default.length)) as u32,
+                gain: float(t, "track.gain", default.gain),
                 patch: None,
-                label: text(&t, om::TRACK_LABEL).trim().to_string(),
+                label: text(t, "track.label", "").trim().to_string(),
                 steps,
                 drums: None,
                 ..Track::default()
             }
         })
         .collect();
-    Tracker {
-        tempo: float(&arr, "arrangement.tempo"),
-        swing: float(&arr, "arrangement.swing"),
+    Some(Tracker {
+        tempo: float(arr, "arrangement.tempo", Tracker::default().tempo),
+        swing: float(arr, "arrangement.swing", Tracker::default().swing),
         tracks,
-    }
+    })
 }
 
 /// The tracker as the session holds it, with what the legacy reader leaves
@@ -139,17 +168,16 @@ fn temp(name: &str) -> PathBuf {
 
 /// What opening `path` is held to: the raw file read as steps, the upgraded
 /// file read as notes, and the file as saved and opened again, all the same
-/// tracker. Answers (issues before, issues after).
-fn holds(path: &Path) -> Option<(usize, usize)> {
+/// tracker. Answers the issues opening it reports, or none for a file that
+/// isn't a rhizome file with an arrangement.
+fn holds(path: &Path) -> Option<usize> {
     let raw = std::fs::read_to_string(path).unwrap();
-    let Ok((tree, before)) = Tree::load(&raw, registry()) else {
-        return None;
-    };
-    for i in before.issues.iter().take(3) {
-        println!("  before: {i}");
-    }
-    let arr = om::arrangement_node(&tree)?;
-    let legacy = legacy_tracker(arr);
+    let doc: Json = serde_json::from_str(&raw).ok()?;
+    let legacy = legacy_tracker(&doc)?;
+    let format = records(&doc)
+        .iter()
+        .find(|n| n["type"] == "arrangement")
+        .map_or(1, |a| int(a, om::ARRANGEMENT_FORMAT, 1));
 
     let a = rig();
     let report = a
@@ -169,11 +197,7 @@ fn holds(path: &Path) -> Option<(usize, usize)> {
         "{path:?} on disk is as it was"
     );
     assert!(!a.session.is_unsaved(), "{path:?} is not marked unsaved");
-    assert_eq!(
-        report.upgraded,
-        om::arrangement_node(&tree).is_some()
-            && arr.value(om::ARRANGEMENT_FORMAT) != Some(Value::Int(om::FORMAT)),
-    );
+    assert_eq!(report.upgraded, format != om::FORMAT);
 
     // Upgraded twice, the same text: nothing in the upgrade is random.
     assert_eq!(
@@ -192,7 +216,7 @@ fn holds(path: &Path) -> Option<(usize, usize)> {
     let again = c.session.open(&out).unwrap();
     assert!(!again.upgraded, "a saved file is already current");
     assert!(
-        again.unknown.len() <= before.issues.len(),
+        again.unknown.len() <= report.unknown.len(),
         "{path:?} saved: {:?}",
         again.unknown
     );
@@ -208,22 +232,23 @@ fn holds(path: &Path) -> Option<(usize, usize)> {
         "saving again changes nothing"
     );
     std::fs::remove_dir_all(&dir).ok();
-    Some((before.issues.len(), report.unknown.len()))
+    Some(report.unknown.len())
 }
 
 #[test]
 fn every_tracked_session_opens_as_it_did() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     for file in [
-        "evals/agent/references/ambient-chillout-afterparty.shard",
-        "evals/agent/references/grim-industrial-1990.shard",
-        "sketches/layering/drone-industrial.shard",
-        "sketches/layering/drone-three-layers.shard",
-        "sketches/layering/drums-layered.shard",
-        "src-tauri/tests/fixtures/trip-hop-acid.shard",
+        "ambient-chillout-afterparty.shard",
+        "grim-industrial-1990.shard",
+        "drone-industrial.shard",
+        "drone-three-layers.shard",
+        "drums-layered.shard",
+        "trip-hop-acid.shard",
     ] {
-        let (before, after) = holds(&root.join(file)).unwrap_or_else(|| panic!("{file} loads"));
-        assert_eq!((before, after), (0, 0), "{file} opens with no issues");
+        let path = root.join("src-tauri/tests/fixtures/format-1").join(file);
+        let after = holds(&path).unwrap_or_else(|| panic!("{file} loads"));
+        assert_eq!(after, 0, "{file} opens with no issues");
     }
 }
 
@@ -241,14 +266,8 @@ fn saved_sessions_open_as_they_did() {
     files.sort();
     for f in files {
         match holds(&f) {
-            Some((before, after)) => {
-                println!(
-                    "ok      {} (issues {before} before, {after} after)",
-                    f.display()
-                );
-                assert!(after <= before, "{f:?}: the upgrade adds issues");
-            }
-            None => println!("skipped {} (did not open before)", f.display()),
+            Some(issues) => println!("ok      {} ({issues} issues)", f.display()),
+            None => println!("skipped {} (not a Shard file)", f.display()),
         }
     }
 }
@@ -337,4 +356,59 @@ fn remove_lane_takes_its_hits_in_the_same_undo_step() {
             .count(),
         on_first
     );
+}
+
+/// The six tracked files were resaved in the new shape (story 6): each opens
+/// as the format-1 copy of it does, with nothing to upgrade.
+#[test]
+fn the_tracked_files_are_their_old_selves_in_the_new_shape() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    for (file, old) in [
+        (
+            "evals/agent/references/ambient-chillout-afterparty.shard",
+            "ambient-chillout-afterparty.shard",
+        ),
+        (
+            "evals/agent/references/grim-industrial-1990.shard",
+            "grim-industrial-1990.shard",
+        ),
+        (
+            "sketches/layering/drone-industrial.shard",
+            "drone-industrial.shard",
+        ),
+        (
+            "sketches/layering/drone-three-layers.shard",
+            "drone-three-layers.shard",
+        ),
+        (
+            "sketches/layering/drums-layered.shard",
+            "drums-layered.shard",
+        ),
+        (
+            "src-tauri/tests/fixtures/trip-hop-acid.shard",
+            "trip-hop-acid.shard",
+        ),
+    ] {
+        let (a, b) = (rig(), rig());
+        let was = a
+            .session
+            .open(&root.join("src-tauri/tests/fixtures/format-1").join(old))
+            .unwrap();
+        assert!(was.upgraded, "{old} is format 1");
+        let now = b.session.open(&root.join(file)).unwrap();
+        assert!(!now.upgraded, "{file} is already current");
+        assert!(now.unknown.is_empty(), "{file}: {:?}", now.unknown);
+        // The patch's node id is fresh on every open; all else is the same.
+        let (x, y) = (a.session.tracker(), b.session.tracker());
+        assert_eq!(
+            (x.tempo, x.swing, x.tracks.len()),
+            (y.tempo, y.swing, y.tracks.len())
+        );
+        for (x, y) in x.tracks.iter().zip(&y.tracks) {
+            assert_eq!(x.notes, y.notes, "{file}");
+            assert_eq!(x.steps, y.steps, "{file}");
+            assert_eq!(x.drums, y.drums, "{file}");
+            assert_eq!((x.length, x.gain), (y.length, y.gain), "{file}");
+        }
+    }
 }

@@ -8,8 +8,8 @@ The pattern is the shape a prompted local model returns:
 
 One track sounds in Shard today, so one track is taken (`--track`, default `bass`,
 else the first). Pitches are semitones from the FM operator's frequency, which is set to
-the root note. Durations are in quarter notes, so 0.25 is one step; they
-become step holds and the patch's Length is set to Hold.
+the root note. Durations are in quarter notes, so 0.25 is one step; each becomes
+the note's length in ticks, however long, and the patch's Length is set to Hold.
 
 The script writes a sketch (the tracker, rows by id, effects by kind) and
 hands it to `just shard-write`, which makes the `.shard` through Shard's own
@@ -29,8 +29,10 @@ REPO = Path(__file__).resolve().parents[3]
 
 STEPS = 64
 PITCH_RANGE = 24
-HOLD_MAX = 16
 LENGTHS = [4, 8, 16, 32, 64]
+# Ticks: 960 to a quarter note, 240 to a sixteenth (shard_dsp::schedule).
+PPQN = 960
+TICKS_PER_STEP = 240
 
 
 def midi_hz(note):
@@ -39,10 +41,7 @@ def midi_hz(note):
 
 def tracker(pattern, track, root, swing):
     notes = pattern["tracks"][track]
-    steps = [
-        {"on": False, "pitch": 0, "hold": 0, "velocity": 127, "nudge": 0}
-        for _ in range(STEPS)
-    ]
+    out = []
     last = 0
     for n in notes:
         i = int(n["step"])
@@ -51,20 +50,22 @@ def tracker(pattern, track, root, swing):
         pitch = int(n["midi_note"]) - root
         if abs(pitch) > PITCH_RANGE:
             sys.exit(f"note {n['midi_note']} is more than {PITCH_RANGE} semitones from the root")
-        hold = max(1, min(HOLD_MAX, round(float(n.get("duration", 0.25)) * 4)))
-        steps[i] = {
-            "on": True,
+        # The duration is the note's length, as long as it says: a note held
+        # past a bar stays held. A pattern's longest is 64 sixteenths.
+        length = round(float(n.get("duration", 0.25)) * PPQN)
+        length = max(1, min(STEPS * TICKS_PER_STEP, length))
+        out.append({
+            "start": i * TICKS_PER_STEP,
+            "length": length,
             "pitch": pitch,
-            "hold": hold,
             "velocity": max(0, min(127, int(n.get("velocity", 127)))),
-            "nudge": 0,
-        }
+        })
         last = max(last, i)
     length = next(n for n in LENGTHS if n > last)
     return {
         "tempo": float(pattern.get("bpm", 120)),
         "swing": swing,
-        "tracks": [{"on": True, "length": max(length, 16), "steps": steps}],
+        "tracks": [{"on": True, "length": max(length, 16), "notes": out}],
     }
 
 
@@ -93,7 +94,7 @@ def main():
     effects = [{"kind": k} for k in args.effect]
 
     # FM plays the line: the plain sample off, the operator at the root,
-    # notes held for their step holds.
+    # notes held for their lengths.
     patch.update({
         "material.on": 0.0,
         "fm.on": 1.0,

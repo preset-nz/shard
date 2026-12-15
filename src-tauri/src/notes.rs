@@ -190,6 +190,45 @@ pub fn apply_hits(notes: &mut Vec<Note>, lane: usize, hits: &[u8]) {
     sort(notes);
 }
 
+/// Gives each of `new` the tree node of a note in `old` that is the same
+/// note (every field alike), each old note once, so a write that sends back
+/// what a track already holds touches nothing in the tree.
+pub fn keep_nodes(old: &[Note], new: &mut [Note]) {
+    let mut taken = vec![false; old.len()];
+    for n in new.iter_mut().filter(|n| n.node.is_none()) {
+        if let Some(i) = old
+            .iter()
+            .enumerate()
+            .position(|(i, o)| !taken[i] && o.node.is_some() && o == n)
+        {
+            taken[i] = true;
+            n.node = old[i].node;
+        }
+    }
+}
+
+/// Whether `notes` are exactly what `steps` (and nothing else) would make:
+/// a track like that is told whole by its steps, and any other needs its
+/// notes listed.
+pub fn steps_tell_all(notes: &[Note], steps: &[Step], tempo_bpm: f32) -> bool {
+    let mut made = Vec::new();
+    apply_steps(&mut made, steps, tempo_bpm, tempo_bpm);
+    let mut have: Vec<Note> = notes.iter().filter(|n| is_melody(n)).copied().collect();
+    sort(&mut have);
+    made == have
+}
+
+/// The same for a drums track's lanes' `hits`.
+pub fn hits_tell_all(notes: &[Note], lanes: &[&[u8]]) -> bool {
+    let mut made = Vec::new();
+    for (place, hits) in lanes.iter().enumerate() {
+        apply_hits(&mut made, place, hits);
+    }
+    let mut have: Vec<Note> = notes.iter().filter(|n| n.lane.is_some()).copied().collect();
+    sort(&mut have);
+    made == have
+}
+
 /// Brings every note into range: the pitch to two octaves, the velocity to
 /// the most a step or a hit takes.
 pub fn sanitise(notes: &mut [Note]) {

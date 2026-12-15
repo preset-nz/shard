@@ -2,13 +2,13 @@
 title: Lane
 node: lane
 group: arrangement
-summary: "One row of a drums track's grid: a named drum and the steps it hits on."
+summary: "One row of a drums track's grid: a named drum and the hits it plays."
 ---
 
 # Lane
 
 <!-- generated:begin — preset-docs rewrites this block; write outside it -->
-One row of a drums track's grid: a named drum and the steps it hits on.
+One row of a drums track's grid: a named drum and the hits it plays.
 
 | Control | Range | Default | What it does |
 |---|---|---|---|
