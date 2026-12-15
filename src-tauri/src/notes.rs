@@ -1,0 +1,316 @@
+//! A track's notes, and the steps and hits they show (epic 63, story 5).
+//!
+//! The notes are the truth: `Track::notes` is what a track holds, what the
+//! tree stores and what the engine's schedule is built from. The webview, the
+//! agent and the whole-pattern edits still speak steps and a grid, so a
+//! track's `steps` and each lane's `hits` are a *view* of its notes, and a
+//! change to the view is merged back into them (`apply_steps`, `apply_hits`),
+//! touching only the notes a step or hit shows differently. Every other note
+//! keeps its exact start and length: a note held 22 sixteenths, or off the
+//! grid, survives any edit beside it.
+//!
+//! A note belongs to step *k* when it starts within `REACH` ticks of
+//! *k* × 240. The step shows the earliest note in reach (the lowest pitch on
+//! a tie). A note beyond every step's reach isn't shown, and isn't touched.
+//!
+//! Reading and writing the tree is `object_model::notes`.
+
+use shard_dsp::kit::HIT_MAX;
+use shard_dsp::schedule::{nudge_ticks, ticks_nudge, Event, Schedule, REACH, TICKS_PER_STEP};
+use shard_dsp::steps::{HOLD_MAX, PITCH_RANGE, STEPS, VELOCITY_MAX};
+
+use crate::tracker::{Note, Step, BAR};
+
+/// The step a note start is in reach of, if any.
+pub fn step_in_reach(start: u32) -> Option<usize> {
+    let k = ((start + TICKS_PER_STEP / 2) / TICKS_PER_STEP) as usize;
+    (k < STEPS && start.abs_diff(k as u32 * TICKS_PER_STEP) <= REACH).then_some(k)
+}
+
+/// The step a note counts as being on for a whole-pattern edit: the one it
+/// shows on, else the one it starts in.
+pub fn owner(start: u32) -> usize {
+    step_in_reach(start).unwrap_or((start / TICKS_PER_STEP) as usize)
+}
+
+/// A melody note, as opposed to a hit.
+fn is_melody(n: &Note) -> bool {
+    n.lane.is_none()
+}
+
+/// For each step, the index in `notes` of the note it shows among those
+/// `keep` takes: the earliest in reach, the lowest pitch on a tie.
+pub fn chosen(notes: &[Note], keep: impl Fn(&Note) -> bool) -> Vec<Option<usize>> {
+    let mut out: Vec<Option<usize>> = vec![None; STEPS];
+    for (i, n) in notes.iter().enumerate() {
+        if !keep(n) {
+            continue;
+        }
+        let Some(k) = step_in_reach(n.start) else {
+            continue;
+        };
+        let better = out[k].is_none_or(|j| {
+            let o = &notes[j];
+            (n.start, n.pitch) < (o.start, o.pitch)
+        });
+        if better {
+            out[k] = Some(i);
+        }
+    }
+    out
+}
+
+/// A held length in ticks as a step's hold, in sixteenths: rounded, held to
+/// `HOLD_MAX`, and zero stays zero.
+pub fn hold_of(length: u32) -> u8 {
+    let h = (length as f32 / TICKS_PER_STEP as f32).round();
+    h.min(f32::from(HOLD_MAX)) as u8
+}
+
+/// A note as step `k` shows it, at `tempo_bpm`.
+pub fn step_of(n: &Note, k: usize, tempo_bpm: f32) -> Step {
+    Step {
+        on: n.on,
+        pitch: n.pitch,
+        hold: hold_of(n.length),
+        velocity: n.velocity,
+        nudge: ticks_nudge(
+            n.start as i32 - (k as u32 * TICKS_PER_STEP) as i32,
+            tempo_bpm,
+        ),
+    }
+}
+
+/// A melody track's steps, read out of its notes: `STEPS` of them, a step no
+/// note is in reach of left blank.
+pub fn steps_view(notes: &[Note], tempo_bpm: f32) -> Vec<Step> {
+    chosen(notes, is_melody)
+        .iter()
+        .enumerate()
+        .map(|(k, c)| c.map_or_else(Step::default, |i| step_of(&notes[i], k, tempo_bpm)))
+        .collect()
+}
+
+/// A drums lane's hits, read out of the notes that name its place: a
+/// velocity for each of `STEPS` steps, 0 where it doesn't hit.
+pub fn hits_view(notes: &[Note], lane: usize) -> Vec<u8> {
+    chosen(notes, |n| n.lane == Some(lane))
+        .iter()
+        .map(|c| c.map_or(0, |i| notes[i].velocity))
+        .collect()
+}
+
+/// The order notes are kept in: by start, then pitch, lane, velocity, length
+/// and whether they sound. Ties past that are two notes alike in every field
+/// but their id, so any order of them reads the same.
+pub fn order_key(n: &Note) -> (u32, i8, Option<usize>, u8, u32, bool) {
+    (n.start, n.pitch, n.lane, n.velocity, n.length, n.on)
+}
+
+pub fn sort(notes: &mut [Note]) {
+    notes.sort_by_key(order_key);
+}
+
+/// Makes the melody notes show `steps`. Only a step whose view differs from
+/// what is wanted is touched, and only the fields that differ: a hold or a
+/// nudge that wasn't edited keeps its exact ticks. The view is compared at
+/// `shown_at`, the tempo the steps were read at; a nudge being written is
+/// typed at `written_at`.
+pub fn apply_steps(notes: &mut Vec<Note>, steps: &[Step], shown_at: f32, written_at: f32) {
+    let pick = chosen(notes, is_melody);
+    let blank = Step::default();
+    let mut dead = vec![false; notes.len()];
+    let mut added = Vec::new();
+    for (k, pick) in pick.iter().enumerate() {
+        let want = steps.get(k).copied().unwrap_or(blank);
+        let at = (k as u32 * TICKS_PER_STEP) as i64;
+        match *pick {
+            Some(i) => {
+                let have = step_of(&notes[i], k, shown_at);
+                if have == want {
+                    continue;
+                }
+                if want == blank {
+                    dead[i] = true;
+                    continue;
+                }
+                let n = &mut notes[i];
+                n.on = want.on;
+                n.pitch = want.pitch;
+                n.velocity = want.velocity;
+                if want.hold != have.hold {
+                    n.length = u32::from(want.hold) * TICKS_PER_STEP;
+                }
+                if want.nudge != have.nudge {
+                    n.start = (at + i64::from(nudge_ticks(want.nudge, written_at))).max(0) as u32;
+                }
+            }
+            None if want == blank => {}
+            None => added.push(Note {
+                on: want.on,
+                start: (at + i64::from(nudge_ticks(want.nudge, written_at))).max(0) as u32,
+                length: u32::from(want.hold) * TICKS_PER_STEP,
+                pitch: want.pitch,
+                velocity: want.velocity,
+                ..Note::default()
+            }),
+        }
+    }
+    let mut keep = dead.iter().map(|d| !d);
+    notes.retain(|_| keep.next().unwrap_or(true));
+    notes.extend(added);
+    sort(notes);
+}
+
+/// Makes the hits on `lane` show `hits`, as `apply_steps` does.
+pub fn apply_hits(notes: &mut Vec<Note>, lane: usize, hits: &[u8]) {
+    let pick = chosen(notes, |n| n.lane == Some(lane));
+    let mut dead = vec![false; notes.len()];
+    let mut added = Vec::new();
+    for (k, pick) in pick.iter().enumerate() {
+        let want = hits.get(k).copied().unwrap_or(0).min(HIT_MAX);
+        let have = pick.map_or(0, |i| notes[i].velocity);
+        if have == want {
+            continue;
+        }
+        match (*pick, want) {
+            (Some(i), 0) => dead[i] = true,
+            (Some(i), v) => notes[i].velocity = v,
+            (None, v) => added.push(Note {
+                start: k as u32 * TICKS_PER_STEP,
+                velocity: v,
+                lane: Some(lane),
+                ..Note::default()
+            }),
+        }
+    }
+    let mut keep = dead.iter().map(|d| !d);
+    notes.retain(|_| keep.next().unwrap_or(true));
+    notes.extend(added);
+    sort(notes);
+}
+
+/// Brings every note into range: the pitch to two octaves, the velocity to
+/// the most a step or a hit takes.
+pub fn sanitise(notes: &mut [Note]) {
+    for n in notes {
+        n.pitch = n.pitch.clamp(-PITCH_RANGE, PITCH_RANGE);
+        n.velocity = n.velocity.min(if n.lane.is_some() {
+            HIT_MAX
+        } else {
+            VELOCITY_MAX
+        });
+    }
+}
+
+/// The notes as the engine's events. A melody track's are its melody notes
+/// that are on; a drums track's are the hits whose lane has a kit slot
+/// (`slots`, by the lane's place), sounding. Whatever the engine can't play
+/// is left out here and stays in the notes.
+pub fn events<'a>(
+    notes: &'a [Note],
+    drums: bool,
+    slots: &'a [usize],
+) -> impl Iterator<Item = Event> + 'a {
+    notes.iter().filter(|n| n.on).filter_map(move |n| {
+        let lane = match (drums, n.lane) {
+            (false, None) => 0,
+            (true, Some(l)) => *slots.get(l)? as u8,
+            _ => return None,
+        };
+        if drums && n.velocity == 0 {
+            return None;
+        }
+        Some(Event {
+            tick: n.start,
+            length: n.length,
+            pitch: if drums { 0 } else { n.pitch },
+            velocity: n.velocity,
+            lane,
+            swung: false,
+        })
+    })
+}
+
+/// A schedule of `notes`, `length` sixteenths long.
+pub fn schedule(notes: &[Note], drums: bool, slots: &[usize], length: u32) -> Schedule {
+    Schedule::from_notes(length * TICKS_PER_STEP, events(notes, drums, slots))
+}
+
+// Whole-pattern edits, on notes. Each acts on a melody track's notes.
+
+/// The bar a note counts as being in: its step's, else the one it starts in.
+fn bar_of(n: &Note) -> usize {
+    owner(n.start) / BAR
+}
+
+/// Removes the notes starting in bar `bar`, off-grid ones too.
+pub fn clear_bar(notes: &mut Vec<Note>, bar: usize) {
+    notes.retain(|n| !is_melody(n) || bar_of(n) != bar);
+}
+
+/// Copies the notes of bar `from` into bar `to`, replacing what was there:
+/// each at the same place in its bar, and keeping its length.
+pub fn copy_bar(notes: &mut Vec<Note>, from: usize, to: usize) {
+    let moved: Vec<Note> = notes
+        .iter()
+        .filter(|n| is_melody(n) && bar_of(n) == from)
+        .map(|n| {
+            shifted(
+                n,
+                (to as i64 - from as i64) * (BAR as u32 * TICKS_PER_STEP) as i64,
+            )
+        })
+        .collect();
+    notes.retain(|n| !is_melody(n) || bar_of(n) != to);
+    notes.extend(moved);
+    sort(notes);
+}
+
+/// A copy of `n` moved `by` ticks, held at the pattern's start, with no node
+/// of its own yet.
+fn shifted(n: &Note, by: i64) -> Note {
+    Note {
+        node: None,
+        start: (i64::from(n.start) + by).max(0) as u32,
+        ..*n
+    }
+}
+
+/// Plays the first `steps` steps twice: the notes of steps `steps..2 × steps`
+/// become copies of those of `0..steps`.
+pub fn duplicate(notes: &mut Vec<Note>, steps: usize) {
+    let by = (steps as u32 * TICKS_PER_STEP) as i64;
+    let copies: Vec<Note> = notes
+        .iter()
+        .filter(|n| is_melody(n) && owner(n.start) < steps)
+        .map(|n| shifted(n, by))
+        .collect();
+    notes.retain(|n| !is_melody(n) || !(steps..steps * 2).contains(&owner(n.start)));
+    notes.extend(copies);
+    sort(notes);
+}
+
+/// Slides the notes of the first `steps` steps `by` whole steps later,
+/// wrapping round the pattern.
+pub fn rotate(notes: &mut [Note], steps: usize, by: usize) {
+    let span = (steps as u32 * TICKS_PER_STEP) as u64;
+    for n in notes
+        .iter_mut()
+        .filter(|n| is_melody(n) && owner(n.start) < steps)
+    {
+        n.start = ((u64::from(n.start) + (by as u32 * TICKS_PER_STEP) as u64) % span) as u32;
+    }
+    sort(notes);
+}
+
+/// Moves the pitch of every melody note, or those of one bar, by `semis`.
+pub fn transpose(notes: &mut [Note], semis: i32, bar: Option<usize>) {
+    for n in notes
+        .iter_mut()
+        .filter(|n| is_melody(n) && bar.is_none_or(|b| bar_of(n) == b))
+    {
+        n.pitch = (i32::from(n.pitch) + semis)
+            .clamp(-i32::from(PITCH_RANGE), i32::from(PITCH_RANGE)) as i8;
+    }
+}

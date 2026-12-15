@@ -111,6 +111,31 @@ impl Schedule {
         s
     }
 
+    /// A pattern's notes as a schedule, `length` ticks long: what the
+    /// session builds from a track's notes on the command thread.
+    ///
+    /// Events are sorted by tick, and by lane within a tick, so a drums
+    /// track's hits come in the order a step's lanes always did. One at or
+    /// past `length` is left out (it is kept in the file, not played), pitch
+    /// and velocity are held in range, and `swung` is set from the tick. At
+    /// most `MAX_EVENTS` are kept; the host reports a track with more.
+    pub fn from_notes(length: u32, notes: impl IntoIterator<Item = Event>) -> Self {
+        let length = length.clamp(TICKS_PER_STEP, STEPS as u32 * TICKS_PER_STEP);
+        let mut events: Vec<Event> = notes
+            .into_iter()
+            .filter(|e| e.tick < length)
+            .map(|e| Event {
+                pitch: e.pitch.clamp(-PITCH_RANGE, PITCH_RANGE),
+                velocity: e.velocity.min(crate::steps::VELOCITY_MAX),
+                swung: swung_at(e.tick),
+                ..e
+            })
+            .collect();
+        events.sort_by_key(|e| (e.tick, e.lane));
+        events.truncate(MAX_EVENTS);
+        Self { events, length }
+    }
+
     /// `from_steps` into this schedule's own capacity, with no allocation.
     /// Events past the capacity are dropped.
     pub fn refill_from_steps(&mut self, p: &StepParams) {
@@ -713,6 +738,56 @@ mod tests {
         assert!(s.events.windows(2).all(|w| w[0].tick <= w[1].tick));
         let first = s.events[0];
         assert_eq!((first.tick, first.velocity), (0, crate::kit::HIT_MAX));
+    }
+
+    #[test]
+    fn notes_make_the_schedule_steps_make() {
+        // The same pattern as steps and as notes: the same events, which is
+        // what keeps every render of a plain pattern bit for bit.
+        let mut p = StepParams {
+            pattern: 0b1011_0001,
+            length: 8,
+            ..Default::default()
+        };
+        p.pitches[4] = -5;
+        p.holds[4] = 3;
+        p.velocities[7] = 64;
+        p.nudges[5] = 9;
+        let notes = (0..8).filter(|k| (p.pattern >> k) & 1 == 1).map(|k| Event {
+            tick: k as u32 * TICKS_PER_STEP + nudge_ticks(p.nudges[k], p.tempo_bpm).max(0) as u32,
+            length: u32::from(p.holds[k]) * TICKS_PER_STEP,
+            pitch: p.pitches[k],
+            velocity: p.velocities[k],
+            lane: 0,
+            swung: false,
+        });
+        // Out of order on the way in, and one past the end.
+        let mut notes: Vec<Event> = notes.rev().collect();
+        notes.push(Event {
+            tick: 8 * TICKS_PER_STEP,
+            ..notes[0]
+        });
+        assert_eq!(
+            Schedule::from_notes(8 * TICKS_PER_STEP, notes),
+            Schedule::from_steps(&p)
+        );
+    }
+
+    #[test]
+    fn hits_on_one_tick_keep_their_lane_order() {
+        let hit = |tick, lane| Event {
+            tick,
+            velocity: 100,
+            lane,
+            ..Event::default()
+        };
+        let s = Schedule::from_notes(
+            TICKS_PER_STEP * 4,
+            [hit(240, 3), hit(0, 5), hit(240, 1), hit(0, 2)],
+        );
+        let at: Vec<(u32, u8)> = s.events.iter().map(|e| (e.tick, e.lane)).collect();
+        assert_eq!(at, vec![(0, 2), (0, 5), (240, 1), (240, 3)]);
+        assert!(s.events[2].swung && !s.events[0].swung);
     }
 
     #[test]

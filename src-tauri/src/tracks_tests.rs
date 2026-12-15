@@ -28,7 +28,7 @@ fn snapshot(r: &Rig) -> Vec<(bool, Vec<f32>, shard_dsp::StepParams, f32)> {
         .map(|i| {
             let v = r.voice(i);
             let values = (0..v.bank.defs().len()).map(|n| v.bank.get(n)).collect();
-            (active(r, i), values, v.steps.load(), v.gain())
+            (active(r, i), values, r.voice_steps(i), v.gain())
         })
         .collect()
 }
@@ -89,13 +89,13 @@ fn each_voice_follows_its_own_tracks_steps_and_fader() {
     t.tracks[1].length = 8;
     r.session.set_tracker(t.clone()).unwrap();
     assert_eq!(r.session.history().0.as_deref(), Some("Edit the steps"));
-    let steps = r.voice(1).steps.load();
+    let steps = r.voice_steps(1);
     assert!(steps.on);
     assert_eq!(
         (steps.pattern, steps.length, steps.pitches[3]),
         (1 << 3, 8, 7)
     );
-    assert_ne!(r.voice(0).steps.load().pattern, steps.pattern);
+    assert_ne!(r.voice_steps(0).pattern, steps.pattern);
 
     // A fader drag on one track is one step, "Set Gain", and reaches only
     // its voice.
@@ -201,7 +201,7 @@ fn removing_a_middle_track_keeps_the_later_ones_and_undo_brings_it_back() {
     assert_eq!(after.tracks[0], before.tracks[0]);
     assert!(!active(&r, 2), "the last voice falls silent");
     assert_eq!(
-        r.voice(1).steps.load().pattern,
+        r.voice_steps(1).pattern,
         1 << 2,
         "the later track moved down"
     );
@@ -253,7 +253,7 @@ fn an_unplayed_patch_is_auditioned_while_selected_and_only_then() {
     r.session.set_param("grain.size", 33.0).unwrap();
     assert!(active(&r, AUDITION), "a new patch is heard at once");
     assert_eq!(heard_on(&r, AUDITION, "grain.size"), 33.0);
-    assert!(!r.voice(AUDITION).steps.load().on, "looping free");
+    assert!(!r.voice_steps(AUDITION).on, "looping free");
     assert_eq!(r.voices.shown(), Some(AUDITION));
     assert!(r
         .session
@@ -289,7 +289,7 @@ fn with_every_voice_on_a_track_nothing_is_auditioned() {
         r.session.add_track(false).unwrap();
     }
     let lone = r.session.new_patch().unwrap();
-    let last = r.voice(AUDITION).steps.load();
+    let last = r.voice_steps(AUDITION);
     assert!(last.on, "the last voice still plays its track");
     assert!(r.session.patches().iter().all(|p| !p.auditioned));
     assert_eq!(r.voices.shown(), None, "no voice plays the new patch");
@@ -297,7 +297,7 @@ fn with_every_voice_on_a_track_nothing_is_auditioned() {
     // One track fewer frees the voice, and the selected patch is heard.
     r.session.remove_track(VOICES - 1).unwrap();
     assert!(active(&r, AUDITION));
-    assert!(!r.voice(AUDITION).steps.load().on);
+    assert!(!r.voice_steps(AUDITION).on);
 }
 
 #[test]

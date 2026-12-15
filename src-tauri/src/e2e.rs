@@ -17,7 +17,7 @@ use std::path::Path;
 
 use shard_dsp::kit::{KitParams, KitPattern, Lane, LaneKind, MAX_LANES as DRUMS};
 use shard_dsp::steps::STEPS;
-use shard_dsp::{Engine, StepParams};
+use shard_dsp::{Engine, Schedule, StepParams};
 
 use crate::session_tests::{rig, Rig};
 use crate::tracker::{lane_kind, IN_ORDER};
@@ -38,6 +38,10 @@ struct Loaded {
     rig: Rig,
     steps: StepParams,
     drums: Drums,
+    /// What the engine is handed: the notes of the first melody track and of
+    /// the first drums track, built as the session builds them.
+    voice: Schedule,
+    kit: Schedule,
     /// What its lanes play, in their order and so in slots from 0.
     lanes: Vec<LaneKind>,
 }
@@ -65,12 +69,20 @@ fn open(path: &str) -> (Loaded, crate::session::LoadReport) {
     // What the first melody track's voice plays, its steps on the
     // transport, and the first drums track's kit; none, a silent one.
     let plan = rig.session.plan();
-    let steps = plan.tracker.params(0);
-    let drums = plan.tracker.kit(0, &IN_ORDER).unwrap_or((
-        KitPattern::default(),
-        KitParams::default(),
-        0.0,
-    ));
+    // The engine plays notes. The measurements below are in steps, so the
+    // steps and grids are read back as the notes' view of them.
+    let steps = crate::tracker::oracle::params(&plan.tracker, 0);
+    let drums = plan.tracker.drums().next().map_or(
+        (KitPattern::default(), KitParams::default(), 0.0),
+        |t| {
+            let (_, sound, gain) = plan.tracker.kit(0, &IN_ORDER).expect("a kit");
+            (
+                crate::tracker::oracle::kit_pattern(t, &IN_ORDER),
+                sound,
+                gain,
+            )
+        },
+    );
     let lanes = plan
         .tracker
         .drums()
@@ -88,6 +100,11 @@ fn open(path: &str) -> (Loaded, crate::session::LoadReport) {
             rig,
             steps,
             drums,
+            voice: plan.tracker.voice(0),
+            kit: plan
+                .tracker
+                .kit(0, &IN_ORDER)
+                .map_or_else(|| Schedule::with_capacity(0), |(s, _, _)| s),
             lanes,
         },
         report,
@@ -99,6 +116,8 @@ fn load() -> Loaded {
     assert!(report.unknown.is_empty(), "unknown: {:?}", report.unknown);
     assert!(report.refused.is_empty(), "refused: {:?}", report.refused);
     assert!(!report.sample_missing, "a material is missing");
+    // The fixture's notes are on the grid: they play what its steps gave.
+    crate::tracker::oracle::assert_notes_play_as_steps_did(&l.rig.session.plan().tracker);
     l
 }
 
@@ -118,9 +137,19 @@ fn render(l: &Loaded, steps: StepParams, drums: Drums, bars: usize) -> Vec<f32> 
     let frames = (bars as f32 * step_len(&steps) * 16.0) as usize;
     let mut out = vec![0.0; BLOCK * 2];
     let mut all = Vec::with_capacity(frames * 2 + BLOCK * 2);
+    // The notes, handed once as the session hands them. A kit with its hits
+    // taken out (`silent`) is handed no notes.
+    e.set_voice_schedule(0, l.voice.clone());
+    let kit = if drums.0 == l.drums.0 {
+        l.kit.clone()
+    } else {
+        Schedule::from_kit(&drums.0)
+    };
+    e.set_kit_schedule(0, kit);
     while all.len() < frames * 2 {
-        e.set_steps(steps);
-        e.set_kit(0, drums.0, drums.1);
+        e.set_transport(&steps);
+        e.set_voice_on(0, steps.on);
+        e.set_kit_params(0, drums.1);
         e.set_kit_gain(0, drums.2);
         e.set_arrangement(&l.rig.arrangement, false);
         e.process_block(&mut out, &l.rig.bank);
@@ -193,7 +222,7 @@ fn the_trip_hop_drums_are_its_first_drums_track() {
     assert_eq!(l.rig.session.slots(), vec![Slot::Melody(0), Slot::Drums(0)]);
     let feed = &l.rig.voices.kits[0];
     assert!(feed.active.load(std::sync::atomic::Ordering::Relaxed));
-    let (grid, sound) = feed.bank.load();
+    let (grid, sound) = l.rig.kit_grid(0);
     assert_eq!((grid, sound, feed.gain()), l.drums);
     assert!(sound.on && grid.length == 32);
 }

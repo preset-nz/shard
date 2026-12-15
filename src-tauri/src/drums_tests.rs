@@ -32,7 +32,7 @@ fn a_new_session_has_its_drums_on_kit_zero_switched_off() {
     assert_eq!(r.session.slots(), vec![Slot::Melody(0), Slot::Drums(0)]);
     assert!(kit_active(&r, 0), "the drums track's kit plays");
     assert!((1..KITS).all(|k| !kit_active(&r, k)));
-    let (grid, sound) = r.voices.kits[0].bank.load();
+    let (grid, sound) = r.kit_grid(0);
     assert_eq!(grid, shard_dsp::KitPattern::default());
     assert!(!sound.on, "as the Drums card started");
 }
@@ -48,8 +48,11 @@ fn add_drums_is_one_undo_step_and_refused_once_every_kit_has_one() {
     assert_eq!(t.slots()[2], Slot::Drums(1));
     let (grid, sound, gain) = t.kit(1, &IN_ORDER).unwrap();
     assert!(sound.on, "an added drums track is on");
-    assert!(grid.hits.iter().flatten().all(|h| *h == 0), "and empty");
-    assert_eq!((grid.length, gain), (16, 1.0));
+    assert!(grid.events.is_empty(), "and empty");
+    assert_eq!(
+        (grid.length / shard_dsp::schedule::TICKS_PER_STEP, gain),
+        (16, 1.0)
+    );
     assert!(kit_active(&r, 1));
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Add Drums"));
     assert!(!kit_active(&r, 1), "its kit goes with it");
@@ -87,12 +90,12 @@ fn a_drums_track_never_moves_a_melody_tracks_voice() {
     let mut t = r.session.tracker();
     t.tracks[2].steps[5].on = true;
     r.session.set_tracker(t).unwrap();
-    assert_eq!(r.voice(1).steps.load().pattern, 1 << 5);
+    assert_eq!(r.voice_steps(1).pattern, 1 << 5);
     // Removing the drums track leaves voice 1 where it is.
     r.session.remove_track(1).unwrap();
     assert_eq!(r.session.history().0.as_deref(), Some("Remove Drums 1"));
     assert!(!kit_active(&r, 0));
-    assert_eq!(r.voice(1).steps.load().pattern, 1 << 5);
+    assert_eq!(r.voice_steps(1).pattern, 1 << 5);
 }
 
 #[test]
@@ -110,14 +113,14 @@ fn removing_a_drums_track_is_one_step_and_undo_brings_its_grid_back() {
     // The first drums track goes; the second moves down onto kit 0.
     r.session.remove_track(1).unwrap();
     assert_eq!(r.session.history().0.as_deref(), Some("Remove Drums 1"));
-    let (grid, sound) = r.voices.kits[0].bank.load();
+    let (grid, sound) = r.kit_grid(0);
     assert_eq!((grid.length, grid.hits[1][6], sound.tune), (8, 90, 3.0));
     assert!(!kit_active(&r, 1));
 
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Remove Drums 1"));
     assert_eq!(r.session.tracker(), before);
     assert!(kit_active(&r, 1));
-    assert_eq!(r.voices.kits[1].bank.load().0.hits[1][6], 90);
+    assert_eq!(r.kit_grid(1).0.hits[1][6], 90);
 }
 
 #[test]
@@ -139,7 +142,7 @@ fn a_drums_tracks_settings_are_one_step_each() {
         r.session.set_tracker(t.clone()).unwrap();
     }
     assert_eq!(r.session.history().0.as_deref(), Some("Set Tune"));
-    assert_eq!(r.voices.kits[0].bank.load().1.tune, 3.0);
+    assert_eq!(r.kit_grid(0).1.tune, 3.0);
     for gain in [0.8, 0.6] {
         t.tracks[1].gain = gain;
         r.session.set_tracker(t.clone()).unwrap();
@@ -148,7 +151,7 @@ fn a_drums_tracks_settings_are_one_step_each() {
     t.tracks[1].drums.as_mut().unwrap().on = true;
     r.session.set_tracker(t.clone()).unwrap();
     assert_eq!(r.session.history().0.as_deref(), Some("Set Drums"));
-    assert!(r.voices.kits[0].bank.load().1.on);
+    assert!(r.kit_grid(0).1.on);
     t.tracks[1].drums.as_mut().unwrap().lanes[0].hits[3] = 127;
     r.session.set_tracker(t).unwrap();
     assert_eq!(r.session.history().0.as_deref(), Some("Edit the steps"));
@@ -392,7 +395,7 @@ fn a_new_drums_track_is_written_with_four_lanes() {
 #[test]
 fn reordering_lanes_moves_no_slot_and_builds_nothing() {
     let r = rig();
-    let before = r.voices.kits[0].bank.load().0;
+    let before = r.kit_grid(0).0;
     take_lane_swaps(&r, 0);
     let mut lanes = lane_nodes(&r);
     lanes.reverse();
@@ -406,11 +409,7 @@ fn reordering_lanes_moves_no_slot_and_builds_nothing() {
         "Hat open",
         "the grid's order is the tree's"
     );
-    assert_eq!(
-        r.voices.kits[0].bank.load().0,
-        before,
-        "every hit in its slot"
-    );
+    assert_eq!(r.kit_grid(0).0, before, "every hit in its slot");
     assert_eq!(take_lane_swaps(&r, 0), vec![None; 8]);
     // The kick still keys what the track ducks, from its own slot.
     assert_eq!(r.voices.kits[0].key(), Some(0));
@@ -427,7 +426,7 @@ fn removing_a_lane_empties_its_slot_and_rebuilds_nothing_else() {
     let mut want = vec![None; 8];
     want[1] = Some(false);
     assert_eq!(take_lane_swaps(&r, 0), want);
-    let grid = r.voices.kits[0].bank.load().0;
+    let grid = r.kit_grid(0).0;
     assert!(grid.hits[1].iter().all(|h| *h == 0), "its hits are gone");
     assert_eq!(grid.hits[2], shard_dsp::KitPattern::default().hits[2]);
     // A lane added later takes the free slot.
@@ -454,10 +453,10 @@ fn a_hit_is_one_undo_step() {
     let steps = r.session.history_labels().0.len();
     r.session.set_tracker(t).unwrap();
     assert_eq!(r.session.history_labels().0.len(), steps + 1);
-    assert_eq!(r.voices.kits[0].bank.load().0.hits[3][5], 90);
+    assert_eq!(r.kit_grid(0).0.hits[3][5], 90);
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Edit the steps"));
     assert_eq!(r.session.tracker(), before);
-    assert_eq!(r.voices.kits[0].bank.load().0.hits[3][5], 0);
+    assert_eq!(r.kit_grid(0).0.hits[3][5], 0);
 }
 
 #[test]
@@ -558,23 +557,21 @@ fn remove_lane_and_undo_give_back_its_hits_and_slot() {
     let r = rig();
     take_lane_swaps(&r, 0);
     let before = r.session.tracker();
-    let hits = r.voices.kits[0].bank.load().0;
+    let hits = r.kit_grid(0).0;
     r.session.remove_lane(1, 0).unwrap();
     assert_eq!(r.session.history().0.as_deref(), Some("Remove Kick"));
     assert_eq!(labels(&r), ["Snare", "Hat closed", "Hat open"]);
-    assert!(r.voices.kits[0].bank.load().0.hits[0]
-        .iter()
-        .all(|h| *h == 0));
+    assert!(r.kit_grid(0).0.hits[0].iter().all(|h| *h == 0));
     // The lane after it keeps its slot.
     assert_eq!(
-        r.voices.kits[0].bank.load().0.hits[1],
+        r.kit_grid(0).0.hits[1],
         hits.hits[1],
         "the snare plays from where it was"
     );
     take_lane_swaps(&r, 0);
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Remove Kick"));
     assert_eq!(r.session.tracker(), before);
-    assert_eq!(r.voices.kits[0].bank.load().0, hits);
+    assert_eq!(r.kit_grid(0).0, hits);
     assert_eq!(r.voices.kits[0].key(), Some(0), "the kick keys again");
     let mut built = vec![None; 8];
     built[0] = Some(true);
@@ -585,17 +582,13 @@ fn remove_lane_and_undo_give_back_its_hits_and_slot() {
 fn move_lane_is_one_named_step_and_rebuilds_nothing() {
     let r = rig();
     take_lane_swaps(&r, 0);
-    let hits = r.voices.kits[0].bank.load().0;
+    let hits = r.kit_grid(0).0;
     let steps = r.session.history_labels().0.len();
     assert_eq!(r.session.move_lane(1, 0, 1).unwrap(), Some(1));
     assert_eq!(r.session.history().0.as_deref(), Some("Move Kick"));
     assert_eq!(r.session.history_labels().0.len(), steps + 1);
     assert_eq!(labels(&r)[..2], ["Snare", "Kick"].map(String::from));
-    assert_eq!(
-        r.voices.kits[0].bank.load().0,
-        hits,
-        "every hit in its slot"
-    );
+    assert_eq!(r.kit_grid(0).0, hits, "every hit in its slot");
     assert_eq!(take_lane_swaps(&r, 0), vec![None; 8]);
     assert_eq!(r.voices.kits[0].key(), Some(0));
     // An end stays put and makes no step.
@@ -852,5 +845,5 @@ fn back_to_kick_through_the_picker_and_a_stale_material_is_still_set_tune() {
         r.session.set_tracker(t.clone()).unwrap();
     }
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Set Tune"));
-    assert_eq!(r.voices.kits[0].bank.load().1.tune, 0.0, "one step");
+    assert_eq!(r.kit_grid(0).1.tune, 0.0, "one step");
 }

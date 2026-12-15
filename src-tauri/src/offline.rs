@@ -53,6 +53,47 @@ impl Offline {
         &self.voices.voice[i]
     }
 
+    /// What voice `i` was last handed, read back as the steps it plays: the
+    /// notes within reach of a step, on the grid of `StepParams`. Its
+    /// tempo and swing are the transport's, not read back here.
+    #[cfg(test)]
+    pub(crate) fn voice_steps(&self, i: usize) -> shard_dsp::StepParams {
+        let mut p = shard_dsp::StepParams {
+            pattern: 0,
+            ..Default::default()
+        };
+        let Some((on, schedule)) = self.session.handed_voice(i) else {
+            return shard_dsp::StepParams { on: false, ..p };
+        };
+        p.on = on;
+        p.length = schedule.length / shard_dsp::schedule::TICKS_PER_STEP;
+        for e in &schedule.events {
+            let k = crate::notes::owner(e.tick);
+            p.pattern |= 1 << k;
+            p.pitches[k] = e.pitch;
+            p.holds[k] = (e.length / shard_dsp::schedule::TICKS_PER_STEP) as u8;
+            p.velocities[k] = e.velocity;
+        }
+        p
+    }
+
+    /// What kit `k` was last handed, read back as a grid and a sound: each
+    /// hit on the step it is in reach of.
+    #[cfg(test)]
+    pub(crate) fn kit_grid(&self, k: usize) -> (shard_dsp::KitPattern, shard_dsp::KitParams) {
+        let Some((schedule, params, _)) = self.session.handed_kit(k) else {
+            return Default::default();
+        };
+        let mut grid = shard_dsp::KitPattern {
+            length: schedule.length / shard_dsp::schedule::TICKS_PER_STEP,
+            hits: [[0; shard_dsp::steps::STEPS]; shard_dsp::kit::MAX_LANES],
+        };
+        for e in &schedule.events {
+            grid.hits[usize::from(e.lane)][crate::notes::owner(e.tick)] = e.velocity;
+        }
+        (grid, params)
+    }
+
     /// One block through the audio callback's own hand-offs and render, as
     /// `lib.rs` makes them, then what `meters` frees collected.
     pub(crate) fn block(&self, e: &mut Engine, out: &mut [f32], held: &mut crate::Held) {

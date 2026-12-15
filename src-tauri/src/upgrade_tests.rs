@@ -125,6 +125,8 @@ fn plain(mut t: Tracker) -> Tracker {
     for track in &mut t.tracks {
         track.patch = None;
         track.duck = Default::default();
+        // The legacy reader knows steps only; the notes are the new truth.
+        track.notes.clear();
     }
     t
 }
@@ -154,6 +156,8 @@ fn holds(path: &Path) -> Option<(usize, usize)> {
         .session
         .open(path)
         .unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    // The notes the file holds play what its steps and grids give.
+    crate::tracker::oracle::assert_notes_play_as_steps_did(&a.session.tracker());
     assert_eq!(
         plain(a.session.tracker()),
         legacy,

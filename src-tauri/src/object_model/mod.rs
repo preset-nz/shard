@@ -44,6 +44,8 @@
 //!
 //! Brake and reverse are not in the tree. They are played, not edited.
 
+use std::collections::HashSet;
+
 use rhizome_core::{
     Changeset, Edit, Node, NodeId, NodeType, On, Origin, Ref, Result, Shape, Tree, Value,
     ValueKind, ValueSpec,
@@ -56,15 +58,15 @@ use shard_dsp::fx::{self, Kind as Fx};
 use shard_dsp::kit::{LaneKind, DECAY_MAX, DECAY_MIN, HIT_MAX, MAX_LANES, TUNE_RANGE};
 use shard_dsp::modulation::{Shape as LfoShape, MAX_RATE_HZ, MIN_RATE_HZ};
 use shard_dsp::params::{ParamDef, Taper, Unit, GENERATORS, PARAMS};
-use shard_dsp::schedule::{nudge_ticks, TICKS_PER_STEP};
+use shard_dsp::schedule::TICKS_PER_STEP;
 use shard_dsp::sources::OCTAVE_RANGE;
 use shard_dsp::steps::{HOLD_MAX, NUDGE_MAX_MS, PITCH_RANGE, STEPS, VELOCITY_MAX};
 
 use crate::materials::Pool;
 use crate::modulation::{pluck_curve, MODES, NEW_RATE_HZ, NEW_SHAPE};
 use crate::tracker::{
-    kind_name, lane_kind, Kit, Step, Track, Tracker, KIND_NAMES, LENGTHS, SWING_MAX, TEMPO_MAX,
-    TEMPO_MIN,
+    kind_name, lane_kind, Kit, Note, Step, Track, Tracker, KIND_NAMES, LENGTHS, SWING_MAX,
+    TEMPO_MAX, TEMPO_MIN,
 };
 use shard_dsp::KITS;
 
@@ -1686,14 +1688,11 @@ trait NoteWrites {
         track: &Track,
         write_tempo: Option<f32>,
     ) -> Result<()>;
-    fn write_steps(
-        &mut self,
-        pattern: NodeId,
-        steps: &[Step],
-        shown_at: f32,
-        written_at: f32,
-    ) -> Result<()>;
-    fn write_hits(&mut self, pattern: NodeId, lane: NodeId, hits: &[u8]) -> Result<()>;
+    /// The pattern's notes made `notes`: a note the tree has that `notes`
+    /// doesn't name is removed, one it doesn't have is added, and one it has
+    /// gets the values that differ. `lanes` are the drums track's lane nodes,
+    /// which a hit's `lane` is the place of.
+    fn write_notes(&mut self, pattern: NodeId, lanes: &[NodeId], notes: &[Note]) -> Result<()>;
 }
 
 impl NoteWrites for Edit<'_> {
@@ -1716,24 +1715,27 @@ impl NoteWrites for Edit<'_> {
         let written_at = write_tempo.unwrap_or(shown_at);
         let pattern = self.pattern_for(node)?;
         self.put(pattern, PATTERN_LENGTH, int(track.length * TICKS_PER_STEP))?;
+        // The notes are the truth; a view that differs from them (a step
+        // edited, a track made from steps) is merged into them first, so a
+        // note no step or hit was edited on keeps its exact start and length.
+        let mut settled = track.clone();
+        settled.settle(shown_at, written_at);
+        let mut lanes: Vec<NodeId> = Vec::new();
         if let Some(kit) = &track.drums {
             self.put(node, "drums.on", Value::Bool(kit.on))?;
             self.put(node, "drums.gain", Value::Float(float(track.gain)))?;
             self.put(node, "drums.tune", Value::Float(float(kit.tune)))?;
             self.put(node, "drums.decay", Value::Float(float(kit.decay)))?;
             self.write_duck(node, DRUMS_DUCK, track)?;
-            let lanes: Vec<NodeId> = self
+            lanes = self
                 .at(node)
                 .map(|n| n.order(LANES).iter().map(|l| l.id()).collect())
                 .unwrap_or_default();
-            for (&l, lane) in lanes.iter().zip(&kit.lanes) {
-                self.write_hits(pattern, l, &lane.hits)?;
-            }
-            return Ok(());
+        } else {
+            self.put(node, TRACK_GAIN, Value::Float(float(track.gain)))?;
+            self.write_duck(node, TRACK_DUCK, track)?;
         }
-        self.put(node, TRACK_GAIN, Value::Float(float(track.gain)))?;
-        self.write_duck(node, TRACK_DUCK, track)?;
-        self.write_steps(pattern, &track.steps, shown_at, written_at)
+        self.write_notes(pattern, &lanes, &settled.notes)
     }
 
     fn pattern_for(&mut self, track: NodeId) -> Result<NodeId> {
@@ -1743,89 +1745,45 @@ impl NoteWrites for Edit<'_> {
         }
     }
 
-    /// The notes of a melody track made to show `steps`. Only a step whose
-    /// view differs from what is wanted is touched, and only the fields that
-    /// differ: a note held 22 sixteenths, or off the grid, survives any edit
-    /// beside it, and a hold or a nudge that wasn't edited keeps its exact
-    /// ticks.
-    fn write_steps(
-        &mut self,
-        pattern: NodeId,
-        steps: &[Step],
-        shown_at: f32,
-        written_at: f32,
-    ) -> Result<()> {
-        let recs = self.at(pattern).map(notes::read_notes).unwrap_or_default();
-        let chosen = notes::chosen(&recs, |n| n.lane.is_none());
-        let blank = Step::default();
-        for (k, pick) in chosen.iter().enumerate() {
-            let want = steps.get(k).copied().unwrap_or(blank);
-            let at = (k as u32 * TICKS_PER_STEP) as i64;
-            match *pick {
-                Some(i) => {
-                    let have = notes::step_of(&recs[i], k, shown_at);
-                    if have == want {
-                        continue;
-                    }
-                    let node = recs[i].node;
-                    if want == blank {
-                        self.remove(node)?;
-                        continue;
-                    }
-                    self.put(node, NOTE_ON, Value::Bool(want.on))?;
-                    self.put(node, NOTE_PITCH, int(want.pitch))?;
-                    self.put(node, NOTE_VELOCITY, int(want.velocity))?;
-                    if want.hold != have.hold {
-                        self.put(
-                            node,
-                            NOTE_LENGTH,
-                            int(u32::from(want.hold) * TICKS_PER_STEP),
-                        )?;
-                    }
-                    if want.nudge != have.nudge {
-                        let start = at + i64::from(nudge_ticks(want.nudge, written_at));
-                        self.put(node, NOTE_START, int(start.max(0)))?;
-                    }
-                }
-                None if want == blank => {}
-                None => {
-                    let node = self.add_unique(pattern, NOTE, NOTE)?;
-                    let start = at + i64::from(nudge_ticks(want.nudge, written_at));
-                    self.put(node, NOTE_ON, Value::Bool(want.on))?;
-                    self.put(node, NOTE_START, int(start.max(0)))?;
-                    self.put(
-                        node,
-                        NOTE_LENGTH,
-                        int(u32::from(want.hold) * TICKS_PER_STEP),
-                    )?;
-                    self.put(node, NOTE_PITCH, int(want.pitch))?;
-                    self.put(node, NOTE_VELOCITY, int(want.velocity))?;
-                }
-            }
+    fn write_notes(&mut self, pattern: NodeId, lanes: &[NodeId], notes: &[Note]) -> Result<()> {
+        let have: HashSet<NodeId> = self
+            .at(pattern)
+            .map(|p| {
+                p.children()
+                    .filter(|c| c.type_name() == NOTE)
+                    .map(|c| c.id())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let named: HashSet<NodeId> = notes.iter().filter_map(|n| n.node).collect();
+        for gone in have.difference(&named) {
+            self.remove(*gone)?;
         }
-        Ok(())
-    }
-
-    /// The hits on `lane` made to show `hits`, as `write_steps` does.
-    fn write_hits(&mut self, pattern: NodeId, lane: NodeId, hits: &[u8]) -> Result<()> {
-        let recs = self.at(pattern).map(notes::read_notes).unwrap_or_default();
-        let chosen = notes::chosen(&recs, |n| n.lane == Some(lane));
-        for (k, pick) in chosen.iter().enumerate() {
-            let want = hits.get(k).copied().unwrap_or(0).min(HIT_MAX);
-            let have = pick.map_or(0, |i| recs[i].velocity);
-            if have == want {
-                continue;
-            }
-            match (*pick, want) {
-                (Some(i), 0) => self.remove(recs[i].node)?,
-                (Some(i), v) => self.put(recs[i].node, NOTE_VELOCITY, int(v))?,
-                (None, v) => {
+        for n in notes {
+            let node = match n.node.filter(|id| have.contains(id)) {
+                Some(id) => id,
+                None => {
+                    // A hit on a lane this track has no node for has nowhere
+                    // to be written.
+                    let lane = match n.lane {
+                        Some(place) => match lanes.get(place) {
+                            Some(l) => Some(*l),
+                            None => continue,
+                        },
+                        None => None,
+                    };
                     let node = self.add_unique(pattern, NOTE, NOTE)?;
-                    self.put(node, NOTE_START, int(k as u32 * TICKS_PER_STEP))?;
-                    self.put(node, NOTE_VELOCITY, int(v))?;
-                    self.set_ref(node, NOTE_LANE, Ref::here(lane))?;
+                    if let Some(lane) = lane {
+                        self.set_ref(node, NOTE_LANE, Ref::here(lane))?;
+                    }
+                    node
                 }
-            }
+            };
+            self.put(node, NOTE_ON, Value::Bool(n.on))?;
+            self.put(node, NOTE_START, int(n.start))?;
+            self.put(node, NOTE_LENGTH, int(n.length))?;
+            self.put(node, NOTE_PITCH, int(n.pitch))?;
+            self.put(node, NOTE_VELOCITY, int(n.velocity))?;
         }
         Ok(())
     }

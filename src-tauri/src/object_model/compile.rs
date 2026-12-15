@@ -40,14 +40,15 @@ use shard_dsp::params::{ParamDef, PARAMS};
 use shard_dsp::steps::STEPS;
 use shard_dsp::{Globals, ModSet, ParamBank};
 
-use super::notes::{self, NoteRec};
+use super::notes as tree_notes;
 use super::*;
 use crate::materials::{MaterialRecord, Pool, Wires};
 use crate::modulation::{
     build_globals, EnvelopeRecord, LfoRecord, LinkRecord, Modulation, Refused,
 };
-use crate::tracker::{Duck, Kit, KitLane, Track, Tracker};
-use shard_dsp::schedule::TICKS_PER_STEP;
+use crate::notes;
+use crate::tracker::{Duck, Kit, KitLane, Note, Track, Tracker};
+use shard_dsp::schedule::{MAX_EVENTS, TICKS_PER_STEP};
 
 /// What the engine reads, compiled from a session.
 #[derive(Clone, Debug, PartialEq)]
@@ -158,6 +159,20 @@ impl Plan {
     pub fn refused(&self) -> Vec<Refused> {
         let mut refused = self.mod_set().1;
         refused.extend(self.global_set().1);
+        // A track with more notes than a schedule holds plays the first
+        // `MAX_EVENTS`, never an allocation on the audio thread.
+        let names = self.tracker.place_names();
+        for (name, t) in names.iter().zip(&self.tracker.tracks) {
+            if t.event_count() > MAX_EVENTS {
+                refused.push(Refused {
+                    id: format!("notes:{name}"),
+                    reason: format!(
+                        "{name} holds {} notes and plays the first {MAX_EVENTS}",
+                        t.event_count()
+                    ),
+                });
+            }
+        }
         refused
     }
 
@@ -529,8 +544,8 @@ fn read_duck(t: Node<'_>, order: &[Node<'_>]) -> Duck {
 /// A track's pattern length in sixteenths, and its notes. A track with no
 /// pattern, which a file from a hand or a script can be, plays 16 and holds
 /// none.
-fn read_pattern(t: Node<'_>) -> (u32, Vec<NoteRec>) {
-    match notes::pattern_of(t) {
+fn read_pattern(t: Node<'_>, lanes: &[NodeId]) -> (u32, Vec<Note>) {
+    match tree_notes::pattern_of(t) {
         Some(p) => {
             let ticks = match p.value(PATTERN_LENGTH) {
                 Some(Value::Int(n)) if n > 0 => n as u32,
@@ -538,7 +553,7 @@ fn read_pattern(t: Node<'_>) -> (u32, Vec<NoteRec>) {
             };
             (
                 (ticks / TICKS_PER_STEP).clamp(1, STEPS as u32),
-                notes::read_notes(p),
+                tree_notes::read_notes(p, lanes),
             )
         }
         None => (Track::default().length, Vec::new()),
@@ -548,17 +563,19 @@ fn read_pattern(t: Node<'_>) -> (u32, Vec<NoteRec>) {
 /// A drums track node as a track: the inverse of `ShardEdit::write_track`.
 /// Each lane's hits are the notes that name it, as the grid shows them.
 fn read_drums(t: Node<'_>) -> Track {
-    let (length, notes) = read_pattern(t);
+    let nodes: Vec<NodeId> = lanes(t).iter().map(|l| l.id()).collect();
+    let (length, held) = read_pattern(t, &nodes);
     let kit = Kit {
         on: t.value("drums.on") == Some(Value::Bool(true)),
         tune: float(&t, "drums.tune"),
         decay: float(&t, "drums.decay"),
         lanes: lanes(t)
             .into_iter()
-            .map(|l| KitLane {
+            .enumerate()
+            .map(|(place, l)| KitLane {
                 label: text(&l, LANE_LABEL),
                 kind: text(&l, LANE_KIND),
-                hits: notes::hits_view(&notes, l.id()),
+                hits: notes::hits_view(&held, place),
                 material: None,
             })
             .collect(),
@@ -567,6 +584,7 @@ fn read_drums(t: Node<'_>) -> Track {
         length,
         gain: float(&t, "drums.gain"),
         label: text(&t, DRUMS_LABEL).trim().to_string(),
+        notes: held,
         drums: Some(kit),
         ..Track::blank()
     }
@@ -586,14 +604,15 @@ pub fn read_tracker(arr: Node<'_>) -> Tracker {
                     ..read_drums(t)
                 };
             }
-            let (length, recs) = read_pattern(t);
+            let (length, held) = read_pattern(t, &[]);
             Track {
                 length,
                 gain: float(&t, TRACK_GAIN),
                 // A runtime id, which `compile` fills in.
                 patch: None,
                 label: text(&t, TRACK_LABEL).trim().to_string(),
-                steps: notes::steps_view(&recs, tempo),
+                steps: notes::steps_view(&held, tempo),
+                notes: held,
                 drums: None,
                 duck,
             }

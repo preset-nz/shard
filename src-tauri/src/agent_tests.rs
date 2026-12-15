@@ -183,9 +183,10 @@ fn drums_take_general_midi_notes_and_lane_names_and_say_what_they_ignored() {
     );
     // The old beat is gone: the grid is replaced whole.
     assert_eq!(lane(kit, "Kick").hits.iter().filter(|h| **h > 0).count(), 2);
-    let (grid, sound, _) = t.kit(0, &[0, 1, 2, 3]).unwrap();
+    let (hits, sound, _) = t.kit(0, &[0, 1, 2, 3]).unwrap();
     assert!(sound.on);
-    assert_eq!(grid.hits[0][0], 120);
+    let first = hits.events.iter().find(|e| e.lane == 0 && e.tick == 0);
+    assert_eq!(first.map(|e| e.velocity), Some(120));
 }
 
 fn drums_of(r: &crate::session_tests::Rig) -> Kit {

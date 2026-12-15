@@ -32,7 +32,7 @@
 //! too, so every loop starts on the same sample and a bar is a bar for all
 //! of them.
 
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StepParams {
@@ -138,45 +138,20 @@ impl StepParams {
     }
 }
 
-/// The steps, shared between whatever edits the tracker and the audio thread.
+/// The transport's words, shared between whatever edits the tracker and the
+/// audio thread: whether the steps run, the tempo, the swing and the length.
 ///
 /// The same idea as `ParamBank`, for numbers that are not parameters.
 /// Stored whole, read whole once a block. A read that lands between two
 /// fields of a store plays one block with half the old tracker, which nobody
-/// can hear and the next block corrects.
+/// can hear and the next block corrects. A track's steps are not here: they
+/// cross as a `Schedule` of notes (epic 63), so `load` answers the other
+/// fields of `StepParams` at their defaults.
 pub struct StepBank {
     on: AtomicBool,
     tempo_bpm: AtomicU32,
     length: AtomicU32,
     swing: AtomicU32,
-    pattern: AtomicU64,
-    /// The pitches, a byte a step: steps one to eight, then nine to sixteen.
-    pitches: [AtomicU64; WORDS],
-    /// The holds, a byte a step, packed the same way.
-    holds: [AtomicU64; WORDS],
-    /// The velocities, a byte a step, packed the same way.
-    velocities: [AtomicU64; WORDS],
-    /// The nudges, a byte a step, packed like the pitches.
-    nudges: [AtomicU64; WORDS],
-}
-
-/// Words of eight steps a byte each.
-const WORDS: usize = STEPS / 8;
-
-/// Eight pitches into a word, step one in the low byte.
-fn pack(pitches: &[i8]) -> u64 {
-    pitches
-        .iter()
-        .enumerate()
-        .fold(0, |w, (i, p)| w | (u64::from(*p as u8) << (i * 8)))
-}
-
-/// Eight bytes into a word, step one in the low byte.
-fn pack_u8(bytes: &[u8]) -> u64 {
-    bytes
-        .iter()
-        .enumerate()
-        .fold(0, |w, (i, b)| w | (u64::from(*b) << (i * 8)))
 }
 
 impl StepBank {
@@ -186,13 +161,6 @@ impl StepBank {
             tempo_bpm: AtomicU32::new(p.tempo_bpm.to_bits()),
             length: AtomicU32::new(p.length),
             swing: AtomicU32::new(p.swing.to_bits()),
-            pattern: AtomicU64::new(p.pattern),
-            pitches: std::array::from_fn(|w| AtomicU64::new(pack(&p.pitches[w * 8..w * 8 + 8]))),
-            holds: std::array::from_fn(|w| AtomicU64::new(pack_u8(&p.holds[w * 8..w * 8 + 8]))),
-            velocities: std::array::from_fn(|w| {
-                AtomicU64::new(pack_u8(&p.velocities[w * 8..w * 8 + 8]))
-            }),
-            nudges: std::array::from_fn(|w| AtomicU64::new(pack(&p.nudges[w * 8..w * 8 + 8]))),
         }
     }
 
@@ -202,37 +170,16 @@ impl StepBank {
             .store(p.tempo_bpm.to_bits(), Ordering::Relaxed);
         self.length.store(p.length, Ordering::Relaxed);
         self.swing.store(p.swing.to_bits(), Ordering::Relaxed);
-        self.pattern.store(p.pattern, Ordering::Relaxed);
-        for w in 0..WORDS {
-            self.pitches[w].store(pack(&p.pitches[w * 8..w * 8 + 8]), Ordering::Relaxed);
-            self.holds[w].store(pack_u8(&p.holds[w * 8..w * 8 + 8]), Ordering::Relaxed);
-            self.nudges[w].store(pack(&p.nudges[w * 8..w * 8 + 8]), Ordering::Relaxed);
-            self.velocities[w].store(pack_u8(&p.velocities[w * 8..w * 8 + 8]), Ordering::Relaxed);
-        }
     }
 
     #[inline]
     pub fn load(&self) -> StepParams {
-        let mut pitches = [0i8; STEPS];
-        let mut holds = [0u8; STEPS];
-        let mut velocities = [0u8; STEPS];
-        let mut nudges = [0i8; STEPS];
-        for i in 0..STEPS {
-            pitches[i] = (self.pitches[i / 8].load(Ordering::Relaxed) >> ((i % 8) * 8)) as u8 as i8;
-            holds[i] = (self.holds[i / 8].load(Ordering::Relaxed) >> ((i % 8) * 8)) as u8;
-            nudges[i] = (self.nudges[i / 8].load(Ordering::Relaxed) >> ((i % 8) * 8)) as u8 as i8;
-            velocities[i] = (self.velocities[i / 8].load(Ordering::Relaxed) >> ((i % 8) * 8)) as u8;
-        }
         StepParams {
             on: self.on.load(Ordering::Relaxed),
             tempo_bpm: f32::from_bits(self.tempo_bpm.load(Ordering::Relaxed)),
             length: self.length.load(Ordering::Relaxed),
             swing: f32::from_bits(self.swing.load(Ordering::Relaxed)),
-            pattern: self.pattern.load(Ordering::Relaxed),
-            pitches,
-            holds,
-            velocities,
-            nudges,
+            ..StepParams::default()
         }
     }
 }
@@ -631,41 +578,15 @@ mod tests {
     }
 
     #[test]
-    fn the_bank_hands_back_exactly_what_it_was_given() {
-        let mut pitches = [0i8; STEPS];
-        for (i, p) in pitches.iter_mut().enumerate() {
-            // Across the whole range, signed bytes and all, all sixty-four.
-            *p = ((i as i32 * 5) % 97 - 48) as i8;
-        }
-        pitches[63] = -24;
+    fn the_bank_hands_back_the_transports_words() {
+        // The steps themselves cross as a schedule, so the bank keeps only
+        // whether they run, the tempo, the swing and the length.
         let p = StepParams {
             on: true,
             tempo_bpm: 87.5,
             length: 8,
             swing: 0.12,
-            pattern: 0xA5A5_5A5A_F0F0_0F0F,
-            pitches,
-            holds: {
-                let mut h = [0u8; STEPS];
-                for (i, v) in h.iter_mut().enumerate() {
-                    *v = (i as u8).wrapping_mul(5) % 20;
-                }
-                h
-            },
-            velocities: {
-                let mut v = [0u8; STEPS];
-                for (i, x) in v.iter_mut().enumerate() {
-                    *x = (i as u8).wrapping_mul(3) % 128;
-                }
-                v
-            },
-            nudges: {
-                let mut n = [0i8; STEPS];
-                for (i, x) in n.iter_mut().enumerate() {
-                    *x = ((i as i32 * 7) % 101 - 50) as i8;
-                }
-                n
-            },
+            ..StepParams::default()
         };
         let bank = StepBank::default();
         assert_eq!(bank.load(), StepParams::default());

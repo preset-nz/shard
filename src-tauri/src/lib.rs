@@ -51,6 +51,7 @@ mod midi;
 mod mix_tests;
 mod modulation;
 pub mod music;
+mod notes;
 pub mod object_model;
 pub mod offline;
 #[cfg(test)]
@@ -2463,7 +2464,7 @@ pub(crate) fn hand_over(
                 }
             }
         }
-        engine.set_voice_on(i, feed.steps.load().on);
+        engine.set_voice_on(i, feed.on.load(Ordering::Relaxed));
         let (player, grain) = feed.readings.load();
         engine.set_voice_readings(i, player, grain);
         engine.set_voice_gain(i, feed.gain());
@@ -2526,7 +2527,7 @@ pub(crate) fn hand_over(
                 }
             }
         }
-        engine.set_kit_params(k, feed.bank.load_params());
+        engine.set_kit_params(k, feed.bank.load());
         engine.set_kit_gain(k, feed.gain());
         engine.set_kit_duck(k, feed.duck.load());
         engine.set_kit_key(k, feed.key());

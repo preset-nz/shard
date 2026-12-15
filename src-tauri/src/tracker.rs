@@ -33,6 +33,7 @@
 //! Saved in the same `.shard` file as the patch, in the arrangement node
 //! (`object_model::write_tracker`).
 
+use rhizome_core::NodeId;
 use serde::{Deserialize, Serialize};
 use shard_dsp::arrangement::{TRACK_GAIN_DEFAULT, TRACK_GAIN_MAX};
 use shard_dsp::duck::{self, DEPTH_DEFAULT, RELEASE_DEFAULT_MS, RELEASE_MAX_MS, RELEASE_MIN_MS};
@@ -40,8 +41,11 @@ use shard_dsp::kit::{
     KitParams, KitPattern, LaneKind, DECAY_MAX, DECAY_MIN, HAT, HIT_MAX, KICK, MAX_LANES, SNARE,
     TUNE_RANGE,
 };
+use shard_dsp::schedule::Schedule;
 use shard_dsp::steps::{HOLD_MAX, NUDGE_MAX_MS, PITCH_RANGE, STEPS, VELOCITY_MAX};
 use shard_dsp::{StepParams, KITS, VOICES};
+
+use crate::notes;
 
 pub const TEMPO_MIN: f32 = 40.0;
 pub const TEMPO_MAX: f32 = 240.0;
@@ -269,18 +273,6 @@ impl Kit {
             .collect()
     }
 
-    /// The grid for the engine, `length` steps long: the lane at place `i`
-    /// in slot `slots[i]`. A lane with no slot plays nothing.
-    pub fn pattern(&self, length: u32, slots: &[usize]) -> KitPattern {
-        let mut hits = [[0u8; STEPS]; MAX_LANES];
-        for (lane, &v) in self.lanes.iter().zip(slots) {
-            for (i, hit) in lane.hits.iter().take(STEPS).enumerate() {
-                hits[v][i] = *hit;
-            }
-        }
-        KitPattern { length, hits }
-    }
-
     /// Its sound for the engine.
     pub fn params(&self) -> KitParams {
         KitParams {
@@ -296,10 +288,59 @@ impl Kit {
 #[cfg(test)]
 pub const IN_ORDER: [usize; MAX_LANES] = [0, 1, 2, 3, 4, 5, 6, 7];
 
+/// One note of a track's pattern (epic 63): where it starts and how long it
+/// lasts, in ticks, on or off the grid. What a track holds; `Track::steps`
+/// and a lane's `hits` are a view of these (`notes`).
+#[derive(Debug, Clone, Copy)]
+pub struct Note {
+    /// The tree node it was read from; none for a note made since, which the
+    /// next write gives one. Not part of what a note is, so not compared.
+    pub node: Option<NodeId>,
+    /// Ticks from the pattern's beginning.
+    pub start: u32,
+    /// Ticks it is held; zero is the patch's own Hold time, or a hit playing
+    /// out.
+    pub length: u32,
+    pub pitch: i8,
+    pub velocity: u8,
+    /// False for a step switched off, which keeps its words.
+    pub on: bool,
+    /// The place of the lane it hits in its drums track's kit; none on a
+    /// melody note.
+    pub lane: Option<usize>,
+}
+
+impl Default for Note {
+    fn default() -> Self {
+        Self {
+            node: None,
+            start: 0,
+            length: 0,
+            pitch: 0,
+            velocity: VELOCITY_MAX,
+            on: true,
+            lane: None,
+        }
+    }
+}
+
+impl PartialEq for Note {
+    fn eq(&self, o: &Self) -> bool {
+        (
+            self.start,
+            self.length,
+            self.pitch,
+            self.velocity,
+            self.on,
+            self.lane,
+        ) == (o.start, o.length, o.pitch, o.velocity, o.on, o.lane)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Track {
-    /// 4, 8, 16, 32 or 64 sixteenths.
+    /// 4, 8, 16, 32 or 64 sixteenths: its pattern's length.
     pub length: u32,
     /// Its fader in the mix, 0 to `TRACK_GAIN_MAX`.
     pub gain: f32,
@@ -311,10 +352,18 @@ pub struct Track {
     /// `Session::rename_track`, and `write_tracker` never writes it, so a
     /// stale tracker sent back can't undo a rename.
     pub label: String,
-    /// Every step the track can hold, `STEPS` of them, step one first. Steps
-    /// past `length` are kept, so shortening a track and lengthening it again
-    /// gives them back. Blank on a drums track.
+    /// Every step the track can hold, `STEPS` of them, step one first: the
+    /// view of `notes` the webview shows and sends back. Steps past `length`
+    /// are kept, so shortening a track and lengthening it again gives them
+    /// back. Blank on a drums track.
     pub steps: Vec<Step>,
+    /// What the track holds (epic 63): its pattern's notes, melody notes or
+    /// a drums track's hits, in start order. Never sent to the webview, which
+    /// sends `steps` and `hits` back; `Session::set_tracker` merges that
+    /// view into these. A track made from steps alone has none until
+    /// `settle` makes them.
+    #[serde(skip)]
+    pub notes: Vec<Note>,
     /// A drums track's kit; none on a melody track.
     pub drums: Option<Kit>,
     /// Its sidechain: ducked by which track, and Key only.
@@ -382,6 +431,7 @@ impl Default for Track {
                     nudge: p.nudges[i],
                 })
                 .collect(),
+            notes: Vec::new(),
             drums: None,
             duck: Duck::default(),
         }
@@ -397,6 +447,7 @@ impl Track {
             patch: None,
             label: String::new(),
             steps: vec![Step::default(); STEPS],
+            notes: Vec::new(),
             drums: None,
             duck: Duck::default(),
         }
@@ -420,6 +471,39 @@ impl Track {
 
     pub fn is_drums(&self) -> bool {
         self.drums.is_some()
+    }
+
+    /// Makes `notes` show what `steps` and the lanes' `hits` say, touching
+    /// only the notes a step or hit shows differently (`notes::apply_steps`).
+    /// What was read from the tree needs nothing, and a track made from steps
+    /// alone gets its notes. Nudges are compared at `shown_at`, the tempo the
+    /// view was read at, and a nudge changed is typed at `written_at`.
+    pub fn settle(&mut self, shown_at: f32, written_at: f32) {
+        match &self.drums {
+            Some(kit) => {
+                for (place, lane) in kit.lanes.iter().enumerate() {
+                    notes::apply_hits(&mut self.notes, place, &lane.hits);
+                }
+            }
+            None => notes::apply_steps(&mut self.notes, &self.steps, shown_at, written_at),
+        }
+    }
+
+    /// Its notes as the engine plays them: a melody track's, or a drums
+    /// track's hits with each lane in the kit slot `slots` gives its place.
+    /// A lane with no slot plays nothing.
+    pub fn schedule(&self, slots: &[usize]) -> Schedule {
+        notes::schedule(&self.notes, self.is_drums(), slots, self.length)
+    }
+
+    /// How many notes it plays: more than `shard_dsp::schedule::MAX_EVENTS`
+    /// is more than a schedule holds.
+    pub fn event_count(&self) -> usize {
+        let drums = self.is_drums();
+        self.notes
+            .iter()
+            .filter(|n| n.on && n.lane.is_some() == drums)
+            .count()
     }
 }
 
@@ -501,6 +585,7 @@ impl Tracker {
             } else {
                 TRACK_GAIN_DEFAULT
             };
+            notes::sanitise(&mut t.notes);
             t.steps.resize(STEPS, Step::default());
             for step in &mut t.steps {
                 step.pitch = step.pitch.clamp(-PITCH_RANGE, PITCH_RANGE);
@@ -617,40 +702,31 @@ impl Tracker {
         }
     }
 
-    /// What the `k`-th drums track's kit plays (`Engine::set_kit`), its
-    /// lanes in `slots` (`Kit::pattern`), and its fader; none when there is
-    /// no such track.
-    pub fn kit(&self, k: usize, slots: &[usize]) -> Option<(KitPattern, KitParams, f32)> {
+    /// What the `k`-th drums track's kit plays: its hits as a schedule, its
+    /// lanes in `slots` (`Track::schedule`), its sound and its fader; none
+    /// when there is no such track.
+    pub fn kit(&self, k: usize, slots: &[usize]) -> Option<(Schedule, KitParams, f32)> {
         let t = self.drums().nth(k)?;
         let kit = t.drums.as_ref()?;
-        Some((kit.pattern(t.length, slots), kit.params(), t.gain))
+        Some((t.schedule(slots), kit.params(), t.gain))
     }
 
-    /// What voice `k` plays (`Engine::set_voice_steps`): the `k`-th melody
-    /// track's steps following the transport, or a blank track when there
-    /// is no such track. The transport's half is filled in too.
-    pub fn params(&self, k: usize) -> StepParams {
-        let blank = Track::blank();
-        let t = self.melody().nth(k).unwrap_or(&blank);
-        let mut p = StepParams {
-            on: true,
-            tempo_bpm: self.tempo,
-            length: t.length,
-            swing: self.swing,
-            pattern: 0,
-            pitches: [0; STEPS],
-            holds: [0; STEPS],
-            velocities: [VELOCITY_MAX; STEPS],
-            nudges: [0; STEPS],
-        };
-        for (i, step) in t.steps.iter().take(STEPS).enumerate() {
-            p.pattern |= u64::from(step.on) << i;
-            p.pitches[i] = step.pitch;
-            p.holds[i] = step.hold;
-            p.velocities[i] = step.velocity;
-            p.nudges[i] = step.nudge;
+    /// What voice `k` plays: the `k`-th melody track's notes as a schedule,
+    /// or a blank track's when there is no such track.
+    pub fn voice(&self, k: usize) -> Schedule {
+        match self.melody().nth(k) {
+            Some(t) => t.schedule(&[]),
+            None => Track::blank().schedule(&[]),
         }
-        p
+    }
+
+    /// Every track's notes made to show its steps and hits, at the tempo
+    /// the steps are typed at. See `Track::settle`.
+    pub fn settle(&mut self) {
+        let tempo = self.tempo;
+        for t in &mut self.tracks {
+            t.settle(tempo, tempo);
+        }
     }
 }
 
@@ -694,64 +770,135 @@ impl Tracker {
         }
     }
 
-    /// Apply a whole-pattern edit to track `track`. Out-of-range bars, a
-    /// track that does not exist and a drums track (whose grid has no
-    /// pitches to move yet) are ignored rather than guessed at.
+    /// Apply a whole-pattern edit to track `track`, on its notes: a clear
+    /// removes the notes starting in the bar, off the grid ones too; a
+    /// repeat or duplicate copies notes, their places in the bar and their
+    /// lengths kept; a rotate moves starts round the pattern by whole steps;
+    /// a transpose moves pitches. A paste writes the pasted steps into the
+    /// bar as a step edit does. Out-of-range bars, a track that does not
+    /// exist and a drums track (whose grid has no pitches to move yet) are
+    /// ignored rather than guessed at.
     pub fn apply(mut self, track: usize, edit: &Edit) -> Self {
         self = self.sanitised();
+        let tempo = self.tempo;
         let Some(t) = self.tracks.get_mut(track).filter(|t| !t.is_drums()) else {
             return self;
         };
+        // What the steps say that the notes don't yet, so the edit acts on
+        // all of it.
+        t.settle(tempo, tempo);
         let bars = (t.length as usize / BAR).max(1);
-        let span = |bar: usize| bar * BAR..(bar + 1) * BAR;
         match edit {
-            Edit::ClearBar { bar } if *bar < STEPS / BAR => {
-                for step in &mut t.steps[span(*bar)] {
-                    *step = Step::default();
-                }
-            }
+            Edit::ClearBar { bar } if *bar < STEPS / BAR => notes::clear_bar(&mut t.notes, *bar),
             Edit::PasteBar { bar, steps } if *bar < STEPS / BAR => {
-                for (dst, src) in t.steps[span(*bar)].iter_mut().zip(steps) {
+                for (dst, src) in t.steps[bar * BAR..(bar + 1) * BAR].iter_mut().zip(steps) {
                     *dst = *src;
                 }
             }
             Edit::RepeatBar { from } if *from < STEPS / BAR => {
-                let source: Vec<Step> = t.steps[span(*from)].to_vec();
                 for bar in (0..bars).filter(|bar| bar != from) {
-                    t.steps[span(bar)].copy_from_slice(&source);
+                    notes::copy_bar(&mut t.notes, *from, bar);
                 }
             }
             Edit::Duplicate if (t.length as usize) * 2 <= STEPS => {
-                let n = t.length as usize;
-                t.steps.copy_within(..n, n);
+                notes::duplicate(&mut t.notes, t.length as usize);
                 t.length *= 2;
             }
             Edit::Rotate { by } => {
                 let n = (t.length as usize).min(STEPS);
-                let by = by.rem_euclid(n as i32) as usize;
-                t.steps[..n].rotate_right(by);
+                notes::rotate(&mut t.notes, n, by.rem_euclid(n as i32) as usize);
             }
-            Edit::Transpose { semis, bar } => {
-                let range = match bar {
-                    Some(b) if *b < STEPS / BAR => span(*b),
-                    Some(_) => 0..0,
-                    None => 0..STEPS,
-                };
-                for step in &mut t.steps[range] {
-                    step.pitch = (i32::from(step.pitch) + semis)
-                        .clamp(-i32::from(PITCH_RANGE), i32::from(PITCH_RANGE))
-                        as i8;
-                }
-            }
+            Edit::Transpose { semis, bar } => match bar {
+                Some(b) if *b >= STEPS / BAR => {}
+                _ => notes::transpose(&mut t.notes, *semis, *bar),
+            },
             _ => {}
         }
-        self.sanitised()
+        // A paste is the one edit made on the steps: sanitise them and fold
+        // them into the notes. Every other edit's steps are then its notes'.
+        let mut next = self.sanitised();
+        let t = &mut next.tracks[track];
+        if matches!(edit, Edit::PasteBar { .. }) {
+            t.settle(tempo, tempo);
+        }
+        t.steps = notes::steps_view(&t.notes, tempo);
+        next
+    }
+}
+
+/// What the engine was handed before the notes were the truth (epic 63): a
+/// melody track's steps as `StepParams` and a kit as a `KitPattern`. Kept for
+/// tests, which hold `Track::schedule` to building the same events from the
+/// notes as `Schedule::from_steps` and `from_kit` did from these.
+#[cfg(test)]
+pub mod oracle {
+    use super::*;
+
+    /// Voice `k`'s steps, as `Tracker::params` made them.
+    pub fn params(t: &Tracker, k: usize) -> StepParams {
+        let blank = Track::blank();
+        let track = t.melody().nth(k).unwrap_or(&blank);
+        let mut p = StepParams {
+            on: true,
+            tempo_bpm: t.tempo,
+            length: track.length,
+            swing: t.swing,
+            pattern: 0,
+            pitches: [0; STEPS],
+            holds: [0; STEPS],
+            velocities: [VELOCITY_MAX; STEPS],
+            nudges: [0; STEPS],
+        };
+        for (i, step) in track.steps.iter().take(STEPS).enumerate() {
+            p.pattern |= u64::from(step.on) << i;
+            p.pitches[i] = step.pitch;
+            p.holds[i] = step.hold;
+            p.velocities[i] = step.velocity;
+            p.nudges[i] = step.nudge;
+        }
+        p
+    }
+
+    /// A drums track's grid for the engine, as `Kit::pattern` made it.
+    pub fn kit_pattern(t: &Track, slots: &[usize]) -> KitPattern {
+        let kit = t.drums.as_ref().expect("a drums track");
+        let mut hits = [[0u8; STEPS]; MAX_LANES];
+        for (lane, &v) in kit.lanes.iter().zip(slots) {
+            for (i, hit) in lane.hits.iter().take(STEPS).enumerate() {
+                hits[v][i] = *hit;
+            }
+        }
+        KitPattern {
+            length: t.length,
+            hits,
+        }
+    }
+
+    /// Every track's notes as the engine plays them, held to what the steps
+    /// and grids they came from give it.
+    pub fn assert_notes_play_as_steps_did(t: &Tracker) {
+        for (k, track) in t.melody().enumerate() {
+            assert_eq!(
+                track.schedule(&[]),
+                Schedule::from_steps(&params(t, k)),
+                "melody track {k}"
+            );
+        }
+        for t_k in t.drums() {
+            assert_eq!(
+                t_k.schedule(&IN_ORDER),
+                Schedule::from_kit(&kit_pattern(t_k, &IN_ORDER)),
+                "a drums track"
+            );
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::oracle;
     use super::*;
+    use shard_dsp::schedule::{Event, TICKS_PER_STEP};
 
     /// A track from a pattern (bit 0 first) and nothing else set.
     fn track(length: u32, pattern: u64) -> Track {
@@ -843,14 +990,18 @@ mod tests {
         }
         .sanitised();
         assert!(t.tracks[0].steps[11].on);
-        assert_eq!(t.params(0).pattern, 0b1000_0000_0001);
+        // The note on step 12 is kept, and not played while the track is 4 long.
+        let mut t = t;
+        t.settle();
+        assert_eq!(t.tracks[0].notes.len(), 2);
+        assert_eq!(t.voice(0).events.len(), 1);
+        assert_eq!(t.voice(0).length, 4 * TICKS_PER_STEP);
     }
 
     #[test]
     fn what_reaches_the_audio_thread_is_the_tracker_in_range() {
         // The path `apply_tracker` takes: bring into range, then store for
         // the callback to load once a block.
-        use shard_dsp::steps::StepBank;
         let mut t = track(3, 0);
         t.steps = vec![
             Step {
@@ -867,11 +1018,10 @@ mod tests {
             swing: -1.0,
             tracks: vec![t],
         };
-        let kept = sent.sanitised();
-        let bank = StepBank::default();
-        bank.store(&kept.params(0));
+        let mut kept = sent.sanitised();
+        kept.settle();
         assert_eq!(
-            bank.load(),
+            oracle::params(&kept, 0),
             StepParams {
                 on: true,
                 tempo_bpm: TEMPO_MAX,
@@ -884,6 +1034,18 @@ mod tests {
                 nudges: [7; STEPS],
             }
         );
+        // And the notes play what those steps did: four steps of a 4-step
+        // track, each a note held three sixteenths, 7 ms late at 240 bpm.
+        let s = kept.voice(0);
+        assert_eq!(s, Schedule::from_steps(&oracle::params(&kept, 0)));
+        let late = (7.0f32 * 240.0 * 960.0 / 60_000.0).round() as u32;
+        assert_eq!(
+            s.events.iter().map(|e| e.tick).collect::<Vec<_>>(),
+            (0..4)
+                .map(|k| k * TICKS_PER_STEP + late)
+                .collect::<Vec<_>>()
+        );
+        assert!(s.events.iter().all(|e| (e.length, e.velocity) == (720, 5)));
     }
 
     #[test]
@@ -903,18 +1065,22 @@ mod tests {
             decay: f32::NAN,
             lanes: vec![lane(vec![200; 3]), lane(vec![9; 100]), lane(Vec::new())],
         });
-        let kept = Tracker {
+        let mut kept = Tracker {
             tracks: vec![track(16, 0), drums],
             ..Tracker::default()
         }
         .sanitised();
+        kept.settle();
         assert_eq!(kept.tracks[1].patch, None);
-        let (pattern, params, gain) = kept.kit(0, &IN_ORDER).expect("one drums track");
-        assert_eq!(pattern.length, 32);
+        let (schedule, params, gain) = kept.kit(0, &IN_ORDER).expect("one drums track");
+        assert_eq!(schedule.length, 32 * TICKS_PER_STEP);
         let mut hits = [[0; STEPS]; shard_dsp::kit::MAX_LANES];
         hits[KICK][..3].fill(HIT_MAX);
-        hits[SNARE] = [9; STEPS];
-        assert_eq!(pattern.hits, hits);
+        hits[SNARE][..32].fill(9);
+        assert_eq!(
+            schedule,
+            Schedule::from_kit(&KitPattern { length: 32, hits })
+        );
         assert_eq!(
             params,
             KitParams {
@@ -951,7 +1117,11 @@ mod tests {
                 Slot::Drums(2)
             ]
         );
-        assert_eq!((t.params(1).length, t.params(1).pattern), (8, 0b11));
+        let mut t = t;
+        t.settle();
+        let second = t.voice(1);
+        assert_eq!(second.length, 8 * TICKS_PER_STEP);
+        assert_eq!(second.events.len(), 2);
         assert!(
             t.kit(1, &IN_ORDER).unwrap().1.on,
             "Add Track › Drums arrives on"
@@ -982,11 +1152,13 @@ mod tests {
 
     #[test]
     fn a_new_session_has_a_melody_track_and_a_drums_track_switched_off() {
-        let t = Tracker::default();
+        let mut t = Tracker::default();
+        t.settle();
         assert_eq!(t.slots(), vec![Slot::Melody(0), Slot::Drums(0)]);
-        let (pattern, params, _) = t.kit(0, &IN_ORDER).unwrap();
-        assert_eq!(pattern, KitPattern::default());
+        let (schedule, params, _) = t.kit(0, &IN_ORDER).unwrap();
+        assert_eq!(schedule, Schedule::from_kit(&KitPattern::default()));
         assert!(!params.on);
+        oracle::assert_notes_play_as_steps_did(&t);
     }
 
     #[test]
@@ -998,29 +1170,32 @@ mod tests {
             step.velocity = 64;
             step.nudge = -3;
         }
-        let t = Tracker {
+        let mut t = Tracker {
             tempo: 82.0,
             swing: 0.12,
             tracks: vec![first, track(4, 0b1)],
         };
+        t.settle();
+        let p = oracle::params(&t, 0);
         assert_eq!(
-            t.params(0),
-            StepParams {
-                on: true,
-                tempo_bpm: 82.0,
-                length: 8,
-                swing: 0.12,
-                pattern: 0b1001,
-                pitches: [7; STEPS],
-                holds: [2; STEPS],
-                velocities: [64; STEPS],
-                nudges: [-3; STEPS],
-            }
+            (p.tempo_bpm, p.swing, p.length, p.pattern),
+            (82.0, 0.12, 8, 0b1001)
         );
-        let second = t.params(1);
-        assert_eq!((second.length, second.pattern), (4, 0b1));
+        // The notes play what those steps did, 3 ms early where it can be.
+        assert_eq!(t.voice(0), Schedule::from_steps(&p));
+        let first = t.voice(0);
+        assert_eq!(first.events.len(), 2);
+        assert!(first
+            .events
+            .iter()
+            .all(|e| (e.pitch, e.length, e.velocity) == (7, 480, 64)));
+        let second = t.voice(1);
+        assert_eq!(
+            (second.length, second.events.len()),
+            (4 * TICKS_PER_STEP, 1)
+        );
         // A track that is not there plays nothing.
-        assert_eq!(t.params(5).pattern, 0);
+        assert!(t.voice(5).events.is_empty());
         let transport = t.transport();
         assert!(transport.on);
         assert_eq!((transport.tempo_bpm, transport.swing), (82.0, 0.12));
@@ -1070,17 +1245,25 @@ mod tests {
             velocity: 40,
             nudge: -12,
         };
-        let p = Tracker {
+        let mut t = Tracker {
             tracks: vec![t],
             ..Tracker::default()
         }
-        .sanitised()
-        .params(0);
-        assert_eq!(p.length, 64);
-        assert_eq!(p.pattern, 1 << 63);
+        .sanitised();
+        t.settle();
+        let s = t.voice(0);
+        assert_eq!(s.length, 64 * TICKS_PER_STEP);
+        assert_eq!(s, Schedule::from_steps(&oracle::params(&t, 0)));
         assert_eq!(
-            (p.pitches[63], p.holds[63], p.velocities[63], p.nudges[63]),
-            (-5, 8, 40, -12)
+            s.events,
+            vec![Event {
+                tick: 63 * TICKS_PER_STEP - 12 * 960 * 120 / 60_000,
+                length: 8 * TICKS_PER_STEP,
+                pitch: -5,
+                velocity: 40,
+                lane: 0,
+                swung: true,
+            }]
         );
     }
 
@@ -1119,9 +1302,124 @@ mod tests {
             step.on = i % 2 == 0;
             step.pitch = (i as i8) % 20;
         }
-        Tracker {
+        let mut t = Tracker {
             tracks: vec![t],
             ..Tracker::default()
+        };
+        t.settle();
+        t
+    }
+
+    /// How a whole-pattern edit worked on the steps, before the notes were
+    /// the truth: what the notes' edits are held to on a grid of steps.
+    impl Tracker {
+        fn apply_by_steps(mut self, track: usize, edit: &Edit) -> Self {
+            self = self.sanitised();
+            let Some(t) = self.tracks.get_mut(track).filter(|t| !t.is_drums()) else {
+                return self;
+            };
+            let bars = (t.length as usize / BAR).max(1);
+            let span = |bar: usize| bar * BAR..(bar + 1) * BAR;
+            match edit {
+                Edit::ClearBar { bar } if *bar < STEPS / BAR => {
+                    for step in &mut t.steps[span(*bar)] {
+                        *step = Step::default();
+                    }
+                }
+                Edit::PasteBar { bar, steps } if *bar < STEPS / BAR => {
+                    for (dst, src) in t.steps[span(*bar)].iter_mut().zip(steps) {
+                        *dst = *src;
+                    }
+                }
+                Edit::RepeatBar { from } if *from < STEPS / BAR => {
+                    let source: Vec<Step> = t.steps[span(*from)].to_vec();
+                    for bar in (0..bars).filter(|bar| bar != from) {
+                        t.steps[span(bar)].copy_from_slice(&source);
+                    }
+                }
+                Edit::Duplicate if (t.length as usize) * 2 <= STEPS => {
+                    let n = t.length as usize;
+                    t.steps.copy_within(..n, n);
+                    t.length *= 2;
+                }
+                Edit::Rotate { by } => {
+                    let n = (t.length as usize).min(STEPS);
+                    let by = by.rem_euclid(n as i32) as usize;
+                    t.steps[..n].rotate_right(by);
+                }
+                Edit::Transpose { semis, bar } => {
+                    let range = match bar {
+                        Some(b) if *b < STEPS / BAR => span(*b),
+                        Some(_) => 0..0,
+                        None => 0..STEPS,
+                    };
+                    for step in &mut t.steps[range] {
+                        step.pitch = (i32::from(step.pitch) + semis)
+                            .clamp(-i32::from(PITCH_RANGE), i32::from(PITCH_RANGE))
+                            as i8;
+                    }
+                }
+                _ => {}
+            }
+            self.sanitised()
+        }
+    }
+    #[test]
+    fn edits_on_notes_do_to_a_grid_what_edits_on_steps_did() {
+        let edits = [
+            Edit::ClearBar { bar: 0 },
+            Edit::ClearBar { bar: 1 },
+            Edit::ClearBar { bar: 9 },
+            Edit::PasteBar {
+                bar: 1,
+                steps: counted(16).tracks[0].steps[..BAR].to_vec(),
+            },
+            Edit::RepeatBar { from: 0 },
+            Edit::RepeatBar { from: 1 },
+            Edit::Duplicate,
+            Edit::Rotate { by: 1 },
+            Edit::Rotate { by: -3 },
+            Edit::Rotate { by: 40 },
+            Edit::Transpose {
+                semis: 5,
+                bar: None,
+            },
+            Edit::Transpose {
+                semis: -100,
+                bar: None,
+            },
+            Edit::Transpose {
+                semis: 2,
+                bar: Some(1),
+            },
+            Edit::Transpose {
+                semis: 2,
+                bar: Some(7),
+            },
+        ];
+        for length in [4, 8, 16, 32, 64] {
+            let mut base = counted(length);
+            for (i, step) in base.tracks[0].steps.iter_mut().enumerate() {
+                step.hold = (i % 5) as u8;
+                step.velocity = 20 + (i % 100) as u8;
+            }
+            base.settle();
+            for edit in &edits {
+                let mut by_notes = base.clone().apply(0, edit);
+                let by_steps = base.clone().apply_by_steps(0, edit);
+                assert_eq!(
+                    by_notes.tracks[0].steps, by_steps.tracks[0].steps,
+                    "{edit:?} on {length} steps"
+                );
+                assert_eq!(by_notes.tracks[0].length, by_steps.tracks[0].length);
+                // What the engine is handed is what the steps would have given.
+                by_notes.settle();
+                assert_eq!(
+                    by_notes.voice(0),
+                    Schedule::from_steps(&oracle::params(&by_steps, 0)),
+                    "{edit:?} on {length} steps, as played"
+                );
+            }
         }
     }
 

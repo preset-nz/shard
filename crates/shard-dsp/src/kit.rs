@@ -44,7 +44,7 @@
 //! Each synthesised drum is a few lines of synthesis, sized when its lane is
 //! built, with nothing allocated per hit.
 
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::rng::Rng;
 use crate::steps::STEPS;
@@ -141,86 +141,43 @@ impl Default for KitParams {
     }
 }
 
-/// Words of eight steps a byte each.
-const WORDS: usize = STEPS / 8;
-
-/// A drums track's grid and sound, shared between whatever edits it and the
-/// audio thread, the way `StepBank` shares a track's steps. Stored whole,
-/// read whole once a block.
+/// A drums track's sound, shared between whatever edits it and the audio
+/// thread, the way `StepBank` shares the transport. Stored whole, read whole
+/// once a block. Its hits cross as a `Schedule`, not through here (epic 63).
 pub struct KitBank {
-    length: AtomicU32,
-    /// The hits, a slot at a time, a byte a step, step one in the low byte.
-    hits: [[AtomicU64; WORDS]; MAX_LANES],
     on: AtomicBool,
     tune: AtomicU32,
     decay: AtomicU32,
 }
 
 impl KitBank {
-    pub fn new(p: &KitPattern, q: &KitParams) -> Self {
-        let bank = Self {
-            length: AtomicU32::new(0),
-            hits: std::array::from_fn(|_| std::array::from_fn(|_| AtomicU64::new(0))),
-            on: AtomicBool::new(false),
-            tune: AtomicU32::new(0),
-            decay: AtomicU32::new(0),
-        };
-        bank.store(p, q);
-        bank
+    pub fn new(q: &KitParams) -> Self {
+        Self {
+            on: AtomicBool::new(q.on),
+            tune: AtomicU32::new(q.tune.to_bits()),
+            decay: AtomicU32::new(q.decay.to_bits()),
+        }
     }
 
-    pub fn store(&self, p: &KitPattern, q: &KitParams) {
-        for (v, row) in p.hits.iter().enumerate() {
-            for w in 0..WORDS {
-                let word = row[w * 8..w * 8 + 8]
-                    .iter()
-                    .enumerate()
-                    .fold(0u64, |acc, (i, b)| acc | (u64::from(*b) << (i * 8)));
-                self.hits[v][w].store(word, Ordering::Relaxed);
-            }
-        }
-        self.length.store(p.length, Ordering::Relaxed);
+    pub fn store(&self, q: &KitParams) {
         self.on.store(q.on, Ordering::Relaxed);
         self.tune.store(q.tune.to_bits(), Ordering::Relaxed);
         self.decay.store(q.decay.to_bits(), Ordering::Relaxed);
     }
 
-    /// The sound alone, for the audio thread: the grid reaches it as a
-    /// `Schedule`, not through here.
     #[inline]
-    pub fn load_params(&self) -> KitParams {
+    pub fn load(&self) -> KitParams {
         KitParams {
             on: self.on.load(Ordering::Relaxed),
             tune: f32::from_bits(self.tune.load(Ordering::Relaxed)),
             decay: f32::from_bits(self.decay.load(Ordering::Relaxed)),
         }
     }
-
-    #[inline]
-    pub fn load(&self) -> (KitPattern, KitParams) {
-        let mut hits = [[0u8; STEPS]; MAX_LANES];
-        for (v, row) in hits.iter_mut().enumerate() {
-            for (i, hit) in row.iter_mut().enumerate() {
-                *hit = (self.hits[v][i / 8].load(Ordering::Relaxed) >> ((i % 8) * 8)) as u8;
-            }
-        }
-        (
-            KitPattern {
-                length: self.length.load(Ordering::Relaxed),
-                hits,
-            },
-            KitParams {
-                on: self.on.load(Ordering::Relaxed),
-                tune: f32::from_bits(self.tune.load(Ordering::Relaxed)),
-                decay: f32::from_bits(self.decay.load(Ordering::Relaxed)),
-            },
-        )
-    }
 }
 
 impl Default for KitBank {
     fn default() -> Self {
-        Self::new(&KitPattern::default(), &KitParams::default())
+        Self::new(&KitParams::default())
     }
 }
 
@@ -626,19 +583,15 @@ mod tests {
 
     #[test]
     fn a_kit_bank_hands_over_what_it_was_given() {
-        let p = KitPattern {
-            length: 32,
-            hits: std::array::from_fn(|v| std::array::from_fn(|i| ((i * 11 + v * 29) % 128) as u8)),
-        };
         let q = KitParams {
             on: true,
             tune: -3.0,
             decay: 1.3,
         };
         let bank = KitBank::default();
-        assert_eq!(bank.load(), (KitPattern::default(), KitParams::default()));
-        bank.store(&p, &q);
-        assert_eq!(bank.load(), (p, q));
+        assert_eq!(bank.load(), KitParams::default());
+        bank.store(&q);
+        assert_eq!(bank.load(), q);
     }
 
     #[test]

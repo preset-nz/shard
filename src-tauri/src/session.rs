@@ -89,7 +89,7 @@ use rhizome_pom::{Document, FileStore, PresetRef, Store};
 use serde::{Deserialize, Serialize};
 use shard_dsp::arrangement::{self, TRACK_GAIN_DEFAULT};
 use shard_dsp::fx::{self, Kind as Fx};
-use shard_dsp::kit::{KitParams, KitPattern, Lane, LaneKind, KICK, MAX_LANES};
+use shard_dsp::kit::{KitParams, Lane, LaneKind, KICK, MAX_LANES};
 use shard_dsp::params::{GENERATORS, PARAMS};
 use shard_dsp::steps::StepBank;
 use shard_dsp::{
@@ -130,8 +130,9 @@ pub const NO_VOICE: usize = usize::MAX;
 pub struct VoiceFeed {
     /// Its patch's values, indexed as `PARAMS`.
     pub bank: ParamBank,
-    /// Its track's steps.
-    pub steps: StepBank,
+    /// Whether its steps run: off for the audition's free loop. Its notes
+    /// cross as `schedule_swap`.
+    pub on: AtomicBool,
     /// How its generators read their materials.
     pub readings: ReadingBank,
     /// Its track's fader, as `f32` bits.
@@ -168,7 +169,7 @@ impl VoiceFeed {
     fn new() -> Self {
         Self {
             bank: ParamBank::new(),
-            steps: StepBank::new(StepParams::default()),
+            on: AtomicBool::new(StepParams::default().on),
             readings: ReadingBank::new(),
             gain: AtomicU32::new(TRACK_GAIN_DEFAULT.to_bits()),
             active: AtomicBool::new(false),
@@ -377,13 +378,16 @@ struct Voiced {
     values: Vec<f32>,
     modulation: Modulation,
     wires: Wires,
-    steps: Option<StepParams>,
+    /// Whether its steps run.
+    on: bool,
+    /// Its track's notes, built.
+    schedule: Option<Schedule>,
     gain: f32,
 }
 
-/// What a kit was last handed: its track's grid, sound and fader, or none
-/// while it is switched out.
-type KitVoiced = Option<(KitPattern, KitParams, f32)>;
+/// What a kit was last handed: its track's hits built as a schedule, its
+/// sound and fader, or none while it is switched out.
+type KitVoiced = Option<(Schedule, KitParams, f32)>;
 
 /// A track's mute and solo, as the session holds them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -607,7 +611,7 @@ impl Session {
                 plan: Plan::default(),
                 play_mode: PlayMode::Song,
                 voices: std::array::from_fn(|_| Voiced::default()),
-                kits: [None; KITS],
+                kits: std::array::from_fn(|_| None),
                 kit_lanes: [[None; MAX_LANES]; KITS],
                 kit_slots: [[None; MAX_LANES]; KITS],
                 selected_track: None,
@@ -757,11 +761,15 @@ impl Session {
         if all || materials || want.wires != was.wires || was.patch.is_none() {
             self.send_pool(i, pool, want.wires);
         }
-        if all || want.steps != was.steps {
-            if let Some(steps) = &want.steps {
-                feed.steps.store(steps);
-                *lock(&feed.schedule_swap) = Some(Schedule::from_steps(steps));
+        // The notes are built on the command thread and swapped in only when
+        // they differ, so an edit elsewhere never makes the cursor look again.
+        if all || want.schedule != was.schedule {
+            if let Some(schedule) = &want.schedule {
+                *lock(&feed.schedule_swap) = Some(schedule.clone());
             }
+        }
+        if all || want.on != was.on {
+            feed.on.store(want.on, Ordering::Relaxed);
         }
         if all || want.gain != was.gain {
             feed.gain.store(want.gain.to_bits(), Ordering::Relaxed);
@@ -795,7 +803,7 @@ impl Session {
         pool: &Pool,
     ) {
         let feed = &self.feeds.voices.kits[k];
-        let Some((pattern, params, gain)) = want else {
+        let Some((schedule, params, gain)) = want else {
             if all || was.is_some() {
                 feed.active.store(false, Ordering::Release);
             }
@@ -806,12 +814,12 @@ impl Session {
         feed.key
             .store(key.map_or(NO_KEY, |v| v as u8), Ordering::Relaxed);
         if all || want != was {
-            // The bank keeps the grid for whoever reads it back; the audio
-            // thread plays the schedule, built here.
-            if all || was.as_ref().is_none_or(|w| w.0 != *pattern) {
-                *lock(&feed.schedule_swap) = Some(Schedule::from_kit(pattern));
+            // The audio thread plays the schedule, built on this thread, and
+            // reads the sound from the bank each block.
+            if all || was.as_ref().is_none_or(|w| w.0 != *schedule) {
+                *lock(&feed.schedule_swap) = Some(schedule.clone());
             }
-            feed.bank.store(pattern, params);
+            feed.bank.store(params);
             feed.gain.store(gain.to_bits(), Ordering::Relaxed);
         }
         if all || was.is_none() {
@@ -1041,6 +1049,20 @@ impl Session {
     /// What the engine was last handed, selected onto the current patch.
     pub fn plan(&self) -> Plan {
         lock(&self.sent).plan.clone()
+    }
+
+    /// The notes voice `i` was last handed, built, and whether its steps
+    /// run; none while it is switched out.
+    #[cfg(test)]
+    pub(crate) fn handed_voice(&self, i: usize) -> Option<(bool, Schedule)> {
+        let v = &lock(&self.sent).voices[i];
+        v.patch.and(v.schedule.clone()).map(|s| (v.on, s))
+    }
+
+    /// What kit `k` was last handed: its hits built, its sound and fader.
+    #[cfg(test)]
+    pub(crate) fn handed_kit(&self, k: usize) -> KitVoiced {
+        lock(&self.sent).kits[k].clone()
     }
 
     // Values.
@@ -1329,6 +1351,14 @@ impl Session {
                 lane.label.clone_from(&was.label);
                 lane.kind.clone_from(&was.kind);
                 lane.material = was.material;
+            }
+        }
+        // The webview sends steps and hits, never notes: each track holds the
+        // notes it has, and `write_track` merges the steps and hits changed
+        // into them, so a note no step or hit was edited on is never touched.
+        for (a, b) in now.tracks.iter().zip(&mut next.tracks) {
+            if a.is_drums() == b.is_drums() {
+                b.notes.clone_from(&a.notes);
             }
         }
         // What a track plays is never this call's: a stale `patch` sent back
@@ -2979,30 +3009,35 @@ fn read_mix(tree: &Tree) -> HashMap<NodeId, TrackMix> {
         .collect()
 }
 
+/// What the audition plays: no notes.
+fn free_schedule() -> Schedule {
+    Schedule::with_capacity(0)
+}
+
 /// What every voice should play: the *k*-th melody track on voice *k*, its
 /// patch, steps and fader; and a selected patch no track plays on
 /// `AUDITION`, looping free, while that voice is spare and no track is
 /// selected.
 fn voicing(plan: &Plan, selected_track: Option<usize>, mode: PlayMode) -> [Voiced; VOICES] {
     let mut out: [Voiced; VOICES] = std::array::from_fn(|_| Voiced::default());
-    let of = |patch: NodeId, steps: StepParams, gain: f32| {
+    let of = |patch: NodeId, on: bool, schedule: Schedule, gain: f32| {
         plan.patch_plan(patch).map(|p| Voiced {
             patch: Some(patch),
             values: p.values.clone(),
             modulation: p.modulation.clone(),
             wires: p.wires,
-            steps: Some(steps),
+            on,
+            schedule: Some(schedule),
             gain,
         })
     };
     // On its own the current patch plays on `AUDITION`, steps off, at unity,
     // and nothing else does, track or no track.
     if mode.is_alone() {
-        let free = StepParams {
-            on: false,
-            ..plan.tracker.transport()
-        };
-        if let Some(v) = plan.current.and_then(|c| of(c, free, TRACK_GAIN_DEFAULT)) {
+        if let Some(v) = plan
+            .current
+            .and_then(|c| of(c, false, free_schedule(), TRACK_GAIN_DEFAULT))
+        {
             out[AUDITION] = v;
         }
         return out;
@@ -3018,7 +3053,7 @@ fn voicing(plan: &Plan, selected_track: Option<usize>, mode: PlayMode) -> [Voice
     for (k, (track, patch)) in melody.enumerate() {
         tracks += 1;
         if let Some(patch) = patch {
-            if let Some(v) = of(*patch, plan.tracker.params(k), track.gain) {
+            if let Some(v) = of(*patch, true, plan.tracker.voice(k), track.gain) {
                 out[k] = v;
             }
         }
@@ -3027,11 +3062,7 @@ fn voicing(plan: &Plan, selected_track: Option<usize>, mode: PlayMode) -> [Voice
         .current
         .filter(|c| selected_track.is_none() && !plan.track_patches.contains(&Some(*c)));
     if let Some(patch) = audition.filter(|_| tracks <= AUDITION) {
-        let free = StepParams {
-            on: false,
-            ..plan.tracker.transport()
-        };
-        if let Some(v) = of(patch, free, TRACK_GAIN_DEFAULT) {
+        if let Some(v) = of(patch, false, free_schedule(), TRACK_GAIN_DEFAULT) {
             out[AUDITION] = v;
         }
     }
