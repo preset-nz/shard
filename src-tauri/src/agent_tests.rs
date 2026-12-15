@@ -1674,3 +1674,185 @@ fn the_agent_refuses_where_there_is_no_ai_even_when_agent_json_says_on() {
     }
     assert!(mac_state(path).require_enabled().is_ok());
 }
+
+// Epic 63, story 6: every writer writes notes.
+
+/// A track's notes as (start, length, pitch, velocity, lane), the tree's
+/// words for them, so a test reads what the file holds.
+fn held(r: &crate::session_tests::Rig, track: usize) -> Vec<(u32, u32, i8, u8, Option<usize>)> {
+    r.session.tracker().tracks[track]
+        .notes
+        .iter()
+        .map(|n| (n.start, n.length, n.pitch, n.velocity, n.lane))
+        .collect()
+}
+
+#[test]
+fn a_melody_write_holds_a_note_longer_than_a_bar_and_places_one_between_steps() {
+    let r = rig();
+    let mut d = Draft::of(&r.session).unwrap();
+    call(
+        &mut d,
+        "set_melody",
+        json!({ "track": "Track 1", "length": 64, "steps": [
+            // A bar and a half, in whole sixteenths.
+            { "step": 1, "note": 45, "velocity": 100, "hold": 24 },
+            // Two bars, in quarter notes: 8.0 quarters is 32 sixteenths.
+            { "step": 33, "note": 48, "velocity": 90, "duration": 8.0 },
+            // Between steps, held for 2.5 sixteenths.
+            { "at": 26.5, "note": 50, "velocity": 80, "length": 2.5 },
+        ] }),
+    )
+    .unwrap();
+    d.apply(&r.session, "Agent: long").unwrap();
+    // Base 45 is the patch's root: pitch 0, then +3, +5.
+    let held = held(&r, 0);
+    assert_eq!(
+        held,
+        vec![
+            (0, 24 * 240, 0, 100, None),
+            (6000 + 120, 600, 5, 80, None),
+            (32 * 240, 7680, 3, 90, None),
+        ]
+    );
+    // The schedule has the same ticks, so the engine plays them as written.
+    let s = r.session.tracker().voice(0);
+    assert_eq!(
+        s.events
+            .iter()
+            .map(|e| (e.tick, e.length))
+            .collect::<Vec<_>>(),
+        vec![(0, 5760), (6120, 600), (7680, 7680)]
+    );
+    // The steps the strip shows are a view: step 1 holds the 16 it can.
+    let t = &r.session.tracker().tracks[0];
+    assert_eq!(t.steps[0].hold, 16);
+    assert_eq!(t.steps[0].pitch, 0);
+}
+
+#[test]
+fn read_song_lists_the_notes_the_steps_cannot_tell_and_sending_them_back_writes_the_same() {
+    let r = rig();
+    let mut d = Draft::of(&r.session).unwrap();
+    call(
+        &mut d,
+        "set_melody",
+        json!({ "track": "Track 1", "length": 32, "steps": [
+            { "step": 1, "note": 45, "velocity": 100, "hold": 22 },
+            { "at": 25.25, "note": 48, "velocity": 90, "length": 3.5 },
+        ] }),
+    )
+    .unwrap();
+    d.apply(&r.session, "Agent: long").unwrap();
+    let before = held(&r, 0);
+    let song = Draft::of(&r.session).unwrap().song();
+    let track = song["tracks"][0].clone();
+    assert!(
+        track["notes"].as_array().is_some_and(|n| n.len() == 2),
+        "{track}"
+    );
+    assert_eq!(track["notes"][0]["length"], 22.0);
+    assert_eq!(track["notes"][1]["at"], 25.25);
+    // Send the whole track as it was read, steps and notes together: the
+    // notes are the complete list, so they win.
+    let mut again = track.clone();
+    again["track"] = json!("Track 1");
+    let r2 = rig();
+    let mut d2 = Draft::of(&r2.session).unwrap();
+    call(&mut d2, "set_melody", again).unwrap();
+    d2.apply(&r2.session, "Agent: again").unwrap();
+    assert_eq!(held(&r2, 0), before);
+    // A line the steps tell whole has no notes beside them.
+    let plain = rig();
+    let mut d = Draft::of(&plain.session).unwrap();
+    call(
+        &mut d,
+        "set_melody",
+        json!({ "track": "Track 1", "steps": [{ "step": 1, "note": 45, "velocity": 100, "hold": 2 }] }),
+    )
+    .unwrap();
+    assert!(d.song()["tracks"][0].get("notes").is_none());
+}
+
+#[test]
+fn writing_the_same_melody_twice_touches_nothing_the_second_time() {
+    let r = rig();
+    let payload = json!({ "track": "Track 1", "steps": [
+        { "step": 1, "note": 45, "velocity": 100, "hold": 22 },
+        { "at": 9.5, "note": 48, "velocity": 90, "hold": 1 },
+    ] });
+    let mut d = Draft::of(&r.session).unwrap();
+    call(&mut d, "set_melody", payload.clone()).unwrap();
+    d.apply(&r.session, "Agent: first").unwrap();
+    let ids = |r: &crate::session_tests::Rig| -> Vec<_> {
+        r.session.tracker().tracks[0]
+            .notes
+            .iter()
+            .map(|n| n.node)
+            .collect()
+    };
+    let first = ids(&r);
+    let mut d = Draft::of(&r.session).unwrap();
+    call(&mut d, "set_melody", payload).unwrap();
+    d.apply(&r.session, "Agent: second").unwrap();
+    assert_eq!(ids(&r), first, "the same notes keep their nodes");
+}
+
+#[test]
+fn a_drums_write_places_hits_between_steps_and_replaces_them_on_the_next_write() {
+    let r = rig();
+    let mut d = Draft::of(&r.session).unwrap();
+    call(
+        &mut d,
+        "set_drums",
+        json!({ "track": "Drums 1", "hits": [
+            { "step": 1, "midi_note": 36, "velocity": 110 },
+            { "at": 4.5, "midi_note": 38, "velocity": 90 },
+            { "step": 5, "midi_note": 42, "velocity": 70 },
+        ] }),
+    )
+    .unwrap();
+    d.apply(&r.session, "Agent: drums").unwrap();
+    // Kick, snare, hat lanes by place, and the snare off the grid.
+    assert_eq!(
+        held(&r, 1),
+        vec![
+            (0, 0, 0, 110, Some(0)),
+            (3 * 240 + 120, 0, 0, 90, Some(1)),
+            (4 * 240, 0, 0, 70, Some(2)),
+        ]
+    );
+    let song = Draft::of(&r.session).unwrap().song();
+    let drums = &song["tracks"][1];
+    assert_eq!(drums["hits"].as_array().unwrap().len(), 2, "{drums}");
+    assert_eq!(drums["notes"].as_array().unwrap().len(), 3, "{drums}");
+    assert_eq!(drums["notes"][1]["at"], 4.5);
+    // A write replaces every kick, snare and hat hit, off the grid ones too.
+    let mut d = Draft::of(&r.session).unwrap();
+    call(
+        &mut d,
+        "set_drums",
+        json!({ "track": "Drums 1", "hits": [{ "step": 3, "midi_note": 36, "velocity": 100 }] }),
+    )
+    .unwrap();
+    d.apply(&r.session, "Agent: drums again").unwrap();
+    assert_eq!(held(&r, 1), vec![(2 * 240, 0, 0, 100, Some(0))]);
+}
+
+#[test]
+fn the_tools_take_a_place_between_steps_and_do_not_require_a_step() {
+    let d = Draft::of(&rig().session).unwrap();
+    for name in ["set_melody", "set_drums"] {
+        let items = &tool(&d, name).parameters["properties"][if name == "set_melody" {
+            "steps"
+        } else {
+            "hits"
+        }]["items"];
+        assert!(items["properties"]["at"].is_object(), "{name} takes at");
+        let required = items["required"].as_array().unwrap();
+        assert!(
+            !required.iter().any(|r| r == "step"),
+            "{name}: {required:?}"
+        );
+    }
+}

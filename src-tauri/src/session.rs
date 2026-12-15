@@ -1356,8 +1356,10 @@ impl Session {
         // The webview sends steps and hits, never notes: each track holds the
         // notes it has, and `write_track` merges the steps and hits changed
         // into them, so a note no step or hit was edited on is never touched.
+        // A writer that sends notes of its own (a sketch) is the exception:
+        // those are the track's, and its steps and hits show them.
         for (a, b) in now.tracks.iter().zip(&mut next.tracks) {
-            if a.is_drums() == b.is_drums() {
+            if a.is_drums() == b.is_drums() && b.notes.is_empty() {
                 b.notes.clone_from(&a.notes);
             }
         }

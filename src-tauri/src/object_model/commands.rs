@@ -39,15 +39,18 @@ use shard_dsp::fx::Kind as Fx;
 use shard_dsp::kit::{LaneKind, MAX_LANES};
 use shard_dsp::modulation::{MAX_RATE_HZ, MIN_RATE_HZ};
 use shard_dsp::params::PARAMS;
-use shard_dsp::steps::{HOLD_MAX, PITCH_RANGE, STEPS, VELOCITY_MAX};
+use shard_dsp::schedule::{PPQN, TICKS_PER_STEP};
+use shard_dsp::steps::{PITCH_RANGE, STEPS, VELOCITY_MAX};
 use shard_dsp::{KITS, VOICES};
 
 use super::{
     arrangement_node, spec, to_value, Shard, ShardEdit, LANES as OM_LANES, PATCH_LABEL, TRACKS,
     TRACK_PATCH,
 };
+use crate::notes;
 use crate::tracker::{
-    lane_kind, Kit, KitLane, Slot, Step, Track, Tracker, LENGTHS, STANDARD_LANES, SWING_MAX,
+    lane_kind, Kit, KitLane, Note as TrackNote, Slot, Track, Tracker, LENGTHS, STANDARD_LANES,
+    SWING_MAX,
 };
 
 pub const READ_SONG: &str = "shard.read_song";
@@ -279,7 +282,12 @@ pub(super) fn number(v: &Json) -> Option<f64> {
 
 #[derive(Debug, Deserialize)]
 struct Hit {
-    step: Json,
+    #[serde(default)]
+    step: Option<Json>,
+    /// Where it falls, in sixteenths counted from 1 and fractional, for a hit
+    /// between steps. Wins over `step`.
+    #[serde(default)]
+    at: Option<Json>,
     #[serde(default, alias = "note")]
     midi_note: Option<Json>,
     #[serde(default, alias = "drum", alias = "voice", alias = "instrument")]
@@ -290,11 +298,21 @@ struct Hit {
 
 #[derive(Debug, Deserialize)]
 struct Note {
-    step: Json,
+    #[serde(default)]
+    step: Option<Json>,
+    /// Where it starts, in sixteenths counted from 1 and fractional, for a
+    /// note between steps. Wins over `step`.
+    #[serde(default)]
+    at: Option<Json>,
     #[serde(alias = "midi_note", alias = "pitch")]
     note: Json,
     #[serde(default)]
     velocity: Option<Json>,
+    /// How long it lasts, in sixteenths, exact: what `read_song` answers.
+    /// Wins over `hold` and `duration`; 0 is the patch's own Hold time.
+    #[serde(default)]
+    length: Option<Json>,
+    /// In whole sixteenths.
     #[serde(default)]
     hold: Option<Json>,
     /// In quarter notes, as the eval's shape has it: 0.25 is one step.
@@ -350,8 +368,26 @@ fn step_of(v: &Json) -> Option<usize> {
         .map(|n| n as usize - 1)
 }
 
+/// Where a note or hit starts, in ticks from the pattern's beginning: `at`,
+/// sixteenths counted from 1 and fractional, else `step`, a whole one.
+/// None when it sends neither or sends one that isn't a place.
+fn start_of(step: Option<&Json>, at: Option<&Json>) -> Option<u32> {
+    match at {
+        Some(a) => number(a)
+            .filter(|n| *n >= 1.0)
+            .map(|n| ((n - 1.0) * f64::from(TICKS_PER_STEP)).round() as u32),
+        None => step.and_then(step_of).map(|s| s as u32 * TICKS_PER_STEP),
+    }
+}
+
+/// The step a start falls in, for the length a track needs to hold it.
+fn step_at(start: u32) -> usize {
+    (start / TICKS_PER_STEP) as usize
+}
+
 /// Refuses a payload with a step 0 whole: a sender counting from 0 has every
-/// step one early, so writing the rest would land them all wrong.
+/// step one early, so writing the rest would land them all wrong. The same
+/// for an `at` of 0.
 fn steps_from_one<'a>(steps: impl IntoIterator<Item = &'a Json>) -> Result<(), String> {
     if steps.into_iter().any(|v| number(v) == Some(0.0)) {
         return Err(
@@ -360,6 +396,22 @@ fn steps_from_one<'a>(steps: impl IntoIterator<Item = &'a Json>) -> Result<(), S
         );
     }
     Ok(())
+}
+
+/// A payload's `notes` key when it has one (what `read_song` answers when
+/// the steps don't tell a track whole), else `key`.
+fn list_key(p: &Json, key: &'static str) -> &'static str {
+    if p.get("notes").is_some() {
+        "notes"
+    } else {
+        key
+    }
+}
+
+/// A place in sixteenths counted from 1, to four decimals: a tick is a
+/// 240th of a sixteenth, so this is exact.
+fn sixteenths(ticks: u32) -> f64 {
+    (f64::from(ticks) / f64::from(TICKS_PER_STEP) * 10_000.0).round() / 10_000.0
 }
 
 // Drums.
@@ -440,8 +492,8 @@ fn add_missing_lanes(tx: &mut Edit<'_>, node: NodeId, kit: &Kit) -> rhizome_core
 }
 
 pub(super) fn set_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, String> {
-    let hits: Vec<Hit> = list(p, "hits")?;
-    steps_from_one(hits.iter().map(|h| &h.step))?;
+    let hits: Vec<Hit> = list(p, list_key(p, "hits"))?;
+    steps_from_one(hits.iter().flat_map(|h| h.step.iter().chain(&h.at)))?;
     let now = d.projection().tracker.clone();
     let target = resolve(&now, p, true)?;
     let place = match target {
@@ -458,12 +510,14 @@ pub(super) fn set_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, Str
     let name = place.map_or_else(|| new_name(&now, true), |i| track_names(&now)[i].clone());
     let label = name_of(&now, p, place)?;
 
-    let mut grid = [[0u8; STEPS]; 3];
+    // Each hit as (drum, start in ticks, velocity); the same drum twice on
+    // one start keeps the harder.
+    let mut grid: Vec<(usize, u32, u8)> = Vec::new();
     let (mut ignored_notes, mut bad, mut odd_lanes, mut past) =
         (Vec::new(), 0usize, 0usize, Vec::new());
     let mut written = Vec::new();
     for h in &hits {
-        let Some(step) = step_of(&h.step) else {
+        let Some(start) = start_of(h.step.as_ref(), h.at.as_ref()) else {
             bad += 1;
             continue;
         };
@@ -492,38 +546,67 @@ pub(super) fn set_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, Str
             }
         };
         let Some(lane) = lane else { continue };
-        if step >= STEPS {
-            past.push(step);
+        if step_at(start) >= STEPS {
+            past.push(start);
             continue;
         }
         let v = velocity(h.velocity.as_ref());
         if v > 0 {
-            grid[lane][step] = grid[lane][step].max(v);
-            written.push(step);
+            match grid.iter_mut().find(|g| (g.0, g.1) == (lane, start)) {
+                Some(g) => g.2 = g.2.max(v),
+                None => grid.push((lane, start, v)),
+            }
+            written.push(step_at(start));
         }
     }
     let keep = place.map_or(16, |i| now.tracks[i].length);
     let length = length_of(p, written.iter().max().copied(), keep);
     let cut = written.iter().filter(|s| **s as u32 >= length).count();
-    for row in &mut grid {
-        for hit in row.iter_mut().skip(length as usize) {
-            *hit = 0;
-        }
-    }
+    grid.retain(|g| g.1 < length * TICKS_PER_STEP);
 
     // Computed before any edit, so a track that can't hold the beat is left alone.
-    let kit_of = |old: Option<&Kit>| -> Result<Kit, String> {
+    // The kit, with its lanes made, and the notes the track holds once the
+    // write is done: the hits on a kick, snare or hat lane (off the grid
+    // ones too) are replaced, a material lane's are left, and the lanes'
+    // `hits` show the notes.
+    let held = |i: Option<usize>| i.map_or(&[][..], |i| &now.tracks[i].notes[..]);
+    let kit_of = |old: Option<&Kit>| -> Result<(Kit, Vec<TrackNote>), String> {
         let mut kit = old.cloned().unwrap_or_else(Kit::blank);
         kit.on = true;
-        fill_by_kind(&mut kit, &grid)?;
-        Ok(kit)
+        fill_by_kind(&mut kit, &[[0; STEPS]; 3])?;
+        let first = |k: usize| kit.lanes.iter().position(|l| l.kind == LANES[k]);
+        let mut out: Vec<TrackNote> = held(place)
+            .iter()
+            .filter(|n| {
+                n.lane
+                    .and_then(|l| kit.lanes.get(l))
+                    .is_some_and(|l| !LANES.contains(&l.kind.as_str()))
+            })
+            .copied()
+            .collect();
+        for &(k, start, v) in &grid {
+            out.push(TrackNote {
+                start,
+                velocity: v,
+                lane: first(k),
+                ..TrackNote::default()
+            });
+        }
+        notes::sort(&mut out);
+        notes::keep_nodes(held(place), &mut out);
+        for (at, lane) in kit.lanes.iter_mut().enumerate() {
+            lane.hits = notes::hits_view(&out, at);
+        }
+        Ok((kit, out))
     };
     let arr = arr_of(d)?;
     match place {
         Some(i) => {
             let mut next = now.clone();
             let t = &mut next.tracks[i];
-            t.drums = Some(kit_of(t.drums.as_ref())?);
+            let (kit, hits) = kit_of(t.drums.as_ref())?;
+            t.drums = Some(kit);
+            t.notes = hits;
             t.length = length;
             let next = next.sanitised();
             d.edit("Set Drums", |tx| {
@@ -539,10 +622,12 @@ pub(super) fn set_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, Str
             .map_err(|e| e.to_string())?;
         }
         None => {
+            let (kit, hits) = kit_of(None)?;
             let track = Track {
                 length,
                 label: label.clone().unwrap_or_default(),
-                drums: Some(kit_of(None)?),
+                drums: Some(kit),
+                notes: hits,
                 ..Track::blank()
             };
             d.edit("Set Drums", |tx| tx.add_track(arr, &track).map(|_| ()))
@@ -552,7 +637,7 @@ pub(super) fn set_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, Str
 
     let counts: Vec<String> = (0..3)
         .map(|l| {
-            let n = grid[l].iter().filter(|h| **h > 0).count();
+            let n = grid.iter().filter(|g| g.0 == l).count();
             format!("{} {n}", LANES[l])
         })
         .collect();
@@ -783,14 +868,10 @@ fn put_row(tx: &mut Edit<'_>, patch: NodeId, id: &str, v: f32) -> rhizome_core::
 }
 
 pub(super) fn melody(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<String, String> {
-    // The eval's shape called them notes.
-    let key = if p.get("steps").is_none() && p.get("notes").is_some() {
-        "notes"
-    } else {
-        "steps"
-    };
-    let notes: Vec<Note> = list(p, key)?;
-    steps_from_one(notes.iter().map(|n| &n.step))?;
+    // The eval's shape called them notes, and `read_song` answers `notes`
+    // when the steps don't tell a track whole: either way, the whole line.
+    let payload: Vec<Note> = list(p, list_key(p, "steps"))?;
+    steps_from_one(payload.iter().flat_map(|n| n.step.iter().chain(&n.at)))?;
     let now = d.projection().tracker.clone();
     let target = resolve(&now, p, false)?;
     let place = match target {
@@ -808,34 +889,49 @@ pub(super) fn melody(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<St
     let label = name_of(&now, p, place)?;
 
     let mut bad = 0usize;
-    let mut read: Vec<(usize, i32, u8, u8)> = Vec::new();
-    for n in &notes {
-        let (Some(step), Some(note)) = (step_of(&n.step), number(&n.note)) else {
+    let mut read: Vec<(u32, i32, u8, u32)> = Vec::new();
+    for n in &payload {
+        let (Some(start), Some(note)) = (start_of(n.step.as_ref(), n.at.as_ref()), number(&n.note))
+        else {
             bad += 1;
             continue;
         };
-        let hold = match (
+        // Exact: ticks, whatever the sender counted in. A length of its own
+        // may be 0, the patch's Hold; any other is at least one tick.
+        let ticks = match (
+            n.length.as_ref().and_then(number),
             n.hold.as_ref().and_then(number),
             n.duration.as_ref().and_then(number),
         ) {
-            (Some(h), _) => h.round(),
-            (None, Some(q)) => (q * 4.0).round(),
-            (None, None) => 1.0,
-        }
-        .clamp(1.0, f64::from(HOLD_MAX)) as u8;
+            (Some(l), _, _) => (l * f64::from(TICKS_PER_STEP)).round().max(0.0),
+            (None, Some(h), _) => h.round().max(1.0) * f64::from(TICKS_PER_STEP),
+            (None, None, Some(q)) => (q * f64::from(PPQN)).round(),
+            (None, None, None) => f64::from(TICKS_PER_STEP),
+        };
+        let longest = (STEPS as u32 * TICKS_PER_STEP) as f64;
+        let ticks = if ticks > longest { longest } else { ticks };
+        let explicit_zero = n.length.as_ref().and_then(number).is_some() && ticks == 0.0;
+        let length = if explicit_zero {
+            0
+        } else {
+            (ticks as u32).max(1)
+        };
         read.push((
-            step,
+            start,
             note.round() as i32,
             velocity(n.velocity.as_ref()),
-            hold,
+            length,
         ));
     }
-    let past = read.iter().filter(|r| r.0 >= STEPS).count();
-    read.retain(|r| r.0 < STEPS);
+    let past = read.iter().filter(|r| step_at(r.0) >= STEPS).count();
+    read.retain(|r| step_at(r.0) < STEPS);
     let keep = place.map_or(16, |i| now.tracks[i].length);
-    let length = length_of(p, read.iter().map(|r| r.0).max(), keep);
-    let cut = read.iter().filter(|r| r.0 as u32 >= length).count();
-    read.retain(|r| (r.0 as u32) < length);
+    let length = length_of(p, read.iter().map(|r| step_at(r.0)).max(), keep);
+    let cut = read
+        .iter()
+        .filter(|r| step_at(r.0) as u32 >= length)
+        .count();
+    read.retain(|r| (step_at(r.0) as u32) < length);
 
     let root = match place {
         Some(i) => root_of(d, d.projection().track_patches.get(i).copied().flatten()),
@@ -844,29 +940,42 @@ pub(super) fn melody(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<St
             false,
         ),
     };
-    let mut steps = vec![Step::default(); STEPS];
+    let mut held: Vec<TrackNote> = Vec::new();
     let (mut folded, mut doubled) = (0usize, 0usize);
-    for &(step, note, velocity, hold) in &read {
+    for &(start, note, velocity, ticks) in &read {
         let (pitch, f) = pitch_from(note, root.0);
         folded += usize::from(f);
-        if steps[step].on {
-            doubled += 1;
-        }
-        steps[step] = Step {
-            on: velocity > 0,
+        let made = TrackNote {
+            start,
+            length: ticks,
             pitch,
-            hold,
             velocity,
-            nudge: 0,
+            on: velocity > 0,
+            ..TrackNote::default()
         };
+        // Two notes on one start: a track plays one at a time, so the later
+        // one stays.
+        match held.iter_mut().find(|h| h.start == start) {
+            Some(h) => {
+                *h = made;
+                doubled += 1;
+            }
+            None => held.push(made),
+        }
     }
-    let count = steps.iter().filter(|s| s.on).count();
+    notes::sort(&mut held);
+    let old = place.map_or(&[][..], |i| &now.tracks[i].notes[..]);
+    notes::keep_nodes(old, &mut held);
+    // The steps are the view of the notes, so the write adds nothing to them.
+    let steps = notes::steps_view(&held, now.tempo);
+    let count = held.iter().filter(|n| n.on).count();
 
     let arr = arr_of(d)?;
     match place {
         Some(i) => {
             let mut next = now.clone();
             next.tracks[i].steps = steps;
+            next.tracks[i].notes = held;
             next.tracks[i].length = length;
             let next = next.sanitised();
             d.edit("Set Melody", |tx| {
@@ -882,6 +991,7 @@ pub(super) fn melody(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<St
             let track = Track {
                 length,
                 steps,
+                notes: held,
                 label: label.clone().unwrap_or_default(),
                 ..Track::blank()
             };
@@ -1034,17 +1144,44 @@ pub fn song(d: &Document<Shard>) -> Json {
                         hits.push(hit);
                     }
                 }
-                json!({
+                let mut out = json!({
                     "name": names[i],
                     "kind": "drums",
                     "on": kit.on,
                     "length": track.length,
                     "hits": hits,
-                })
+                });
+                // Hits the grid can't tell whole (off a step, or on a step
+                // twice over) are listed by where they fall.
+                let rows: Vec<&[u8]> = kit.lanes.iter().map(|l| &l.hits[..]).collect();
+                if !notes::hits_tell_all(&track.notes, &rows) {
+                    let mut list = Vec::new();
+                    for n in track.notes.iter().filter(|n| n.on && n.velocity > 0) {
+                        let Some(lane) = n.lane.and_then(|l| kit.lanes.get(l)) else {
+                            continue;
+                        };
+                        if n.start >= track.length * TICKS_PER_STEP {
+                            continue;
+                        }
+                        let first = kit.lanes.iter().find(|l| l.kind == lane.kind);
+                        let mut hit = json!({
+                            "at": sixteenths(n.start + TICKS_PER_STEP),
+                            "drum": lane.kind,
+                            "velocity": n.velocity,
+                        });
+                        if lane.kind == "material" || !first.is_some_and(|f| std::ptr::eq(f, lane))
+                        {
+                            hit["lane"] = json!(lane.label);
+                        }
+                        list.push(hit);
+                    }
+                    out["notes"] = json!(list);
+                }
+                out
             }
             None => {
                 let (root, _) = root_of(d, plan.track_patches.get(i).copied().flatten());
-                let notes: Vec<Json> = track
+                let on_steps: Vec<Json> = track
                     .steps
                     .iter()
                     .take(track.length as usize)
@@ -1059,13 +1196,36 @@ pub fn song(d: &Document<Shard>) -> Json {
                         })
                     })
                     .collect();
-                json!({
+                let mut out = json!({
                     "name": names[i],
                     "kind": "melody",
                     "length": track.length,
                     "root": root,
-                    "steps": notes,
-                })
+                    "steps": on_steps,
+                });
+                // A line the steps can't tell whole (a note held past 16
+                // sixteenths, or between steps) is listed note by note, with
+                // where each starts and how long it lasts, exactly. Send it
+                // back as `notes` and it is written as it is.
+                if !notes::steps_tell_all(&track.notes, &track.steps, t.tempo) {
+                    let list: Vec<Json> = track
+                        .notes
+                        .iter()
+                        .filter(|n| {
+                            n.lane.is_none() && n.on && n.start < track.length * TICKS_PER_STEP
+                        })
+                        .map(|n| {
+                            json!({
+                                "at": sixteenths(n.start + TICKS_PER_STEP),
+                                "note": root + i32::from(n.pitch),
+                                "velocity": n.velocity,
+                                "length": sixteenths(n.length),
+                            })
+                        })
+                        .collect();
+                    out["notes"] = json!(list);
+                }
+                out
             }
         })
         .collect();

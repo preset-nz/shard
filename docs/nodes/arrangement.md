@@ -2,13 +2,13 @@
 title: Arrangement
 node: arrangement
 group: arrangement
-summary: "The level above the patches: tempo, swing and the tracks of steps that play them."
+summary: "The level above the patches: tempo, swing and the tracks of notes that play them."
 ---
 
 # Arrangement
 
 <!-- generated:begin — preset-docs rewrites this block; write outside it -->
-The level above the patches: tempo, swing and the tracks of steps that play them.
+The level above the patches: tempo, swing and the tracks of notes that play them.
 
 | Control | Range | Default | What it does |
 |---|---|---|---|

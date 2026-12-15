@@ -16,7 +16,15 @@
 //! ```
 //!
 //! `tracker` is `Tracker`'s own shape: a track with `drums` is a drums track
-//! (epic 28, story d), the rest melody tracks, in order. A drums track's
+//! (epic 28, story d), the rest melody tracks, in order. A track may also
+//! list `notes` (epic 63), which are the track's content and win over its
+//! `steps` or lanes' `hits`, as `Note` says it: `start` and `length` in ticks
+//! (960 to a quarter note, 240 to a sixteenth, counted from 0), `pitch` in
+//! semitones from the patch's own pitch, `velocity`, `on`, and on a drums
+//! track `lane`, the place of the lane the hit is on. Any left out takes
+//! `Note`'s default (a velocity of 127, on, length 0 for the patch's own
+//! Hold time). A note held past 16 sixteenths, or between steps, can only
+//! be written this way. A drums track's
 //! `lanes` are hits by place on the four it is made with: Kick, Snare, Hat
 //! closed and Hat open (`tracker::STANDARD_LANES`). The session gets
 //! those tracks; a sketch that lists no drums track keeps a new session's,
@@ -51,22 +59,95 @@ use std::path::Path;
 use serde::Deserialize;
 use shard_dsp::fx;
 
+use crate::notes;
 use crate::session::Session;
 #[cfg(test)]
 use crate::tracker::IN_ORDER;
-use crate::tracker::{Track, Tracker};
+use crate::tracker::{Note, Track, Tracker};
 #[cfg(test)]
 use shard_dsp::schedule::TICKS_PER_STEP;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Sketch {
-    pub tracker: Option<Tracker>,
+    pub tracker: Option<SketchTracker>,
     pub patch: BTreeMap<String, f32>,
     pub effects: Vec<Effect>,
     pub arrangement: BTreeMap<String, f32>,
     pub patches: Vec<PatchSketch>,
     pub lanes: Vec<LaneSketch>,
+}
+
+/// `Tracker`, its tracks with their `notes` beside `steps`.
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub struct SketchTracker {
+    pub tempo: f32,
+    pub swing: f32,
+    pub tracks: Vec<SketchTrack>,
+}
+
+impl Default for SketchTracker {
+    fn default() -> Self {
+        let t = Tracker::default();
+        Self {
+            tempo: t.tempo,
+            swing: t.swing,
+            tracks: t.tracks.into_iter().map(SketchTrack::from).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SketchTrack {
+    #[serde(flatten)]
+    pub track: Track,
+    /// The track's notes; when there are any they are what it holds.
+    #[serde(default)]
+    pub notes: Vec<Note>,
+}
+
+impl From<Track> for SketchTrack {
+    fn from(track: Track) -> Self {
+        Self {
+            track,
+            notes: Vec::new(),
+        }
+    }
+}
+
+impl SketchTracker {
+    /// The tracker it describes. A track with notes has them as its content
+    /// and its steps (or lanes' hits) made to show them, at `shown_at`, the
+    /// tempo the session holds now, which is what the write compares by.
+    fn tracker(&self, shown_at: f32) -> Tracker {
+        let tracks = self
+            .tracks
+            .iter()
+            .map(|s| {
+                let mut t = s.track.clone();
+                if !s.notes.is_empty() {
+                    t.notes = s.notes.clone();
+                    notes::sanitise(&mut t.notes);
+                    notes::sort(&mut t.notes);
+                    match &mut t.drums {
+                        Some(kit) => {
+                            for (place, lane) in kit.lanes.iter_mut().enumerate() {
+                                lane.hits = notes::hits_view(&t.notes, place);
+                            }
+                        }
+                        None => t.steps = notes::steps_view(&t.notes, shown_at),
+                    }
+                }
+                t
+            })
+            .collect();
+        Tracker {
+            tempo: self.tempo,
+            swing: self.swing,
+            tracks,
+        }
+    }
 }
 
 /// One patch of several: a layer, played by the tracks it lists.
@@ -104,7 +185,7 @@ pub struct Effect {
 /// Writes `sketch` into `session`, which should be fresh.
 pub fn apply(sketch: &Sketch, session: &Session) -> Result<(), String> {
     if let Some(tracker) = &sketch.tracker {
-        let mut want = tracker.clone().sanitised();
+        let mut want = tracker.tracker(session.tracker().tempo).sanitised();
         if !want.tracks.iter().any(Track::is_drums) {
             want.tracks.push(Track::drums());
         }
@@ -411,4 +492,51 @@ fn a_sketch_writes_one_patch_a_layer_and_names_its_lanes() {
         ("Thud", "kick")
     );
     assert_eq!(kit.lanes[4].hits[0], 100);
+}
+
+#[test]
+fn a_sketch_writes_a_tracks_notes_beside_steps() {
+    // A bass note held 22 sixteenths, one between steps, a hit between steps
+    // on a drums lane; the steps and hits show them as the strip would.
+    let sketch: Sketch = serde_json::from_str(
+        r#"{ "tracker": { "tempo": 100, "tracks": [
+            { "length": 32, "notes": [
+                { "start": 0, "length": 5280, "pitch": -5, "velocity": 100 },
+                { "start": 5400, "length": 600, "pitch": 3 }
+            ] },
+            { "length": 16, "drums": { "on": true }, "notes": [
+                { "start": 0, "velocity": 110, "lane": 0 },
+                { "start": 840, "velocity": 80, "lane": 1 }
+            ] }
+        ] } }"#,
+    )
+    .unwrap();
+    let r = crate::session_tests::rig();
+    apply(&sketch, &r.session).unwrap();
+    let t = r.session.tracker();
+    let held: Vec<_> = t.tracks[0]
+        .notes
+        .iter()
+        .map(|n| (n.start, n.length, n.pitch))
+        .collect();
+    assert_eq!(held, vec![(0, 5280, -5), (5400, 600, 3)]);
+    assert_eq!(t.tracks[0].steps[0].hold, 16, "the strip shows what it can");
+    assert_eq!(t.tracks[0].steps[0].pitch, -5);
+    let hits: Vec<_> = t.tracks[1]
+        .notes
+        .iter()
+        .map(|n| (n.start, n.lane, n.velocity))
+        .collect();
+    assert_eq!(hits, vec![(0, Some(0), 110), (840, Some(1), 80)]);
+    let kit = t.tracks[1].drums.as_ref().unwrap();
+    assert_eq!(kit.lanes[0].hits[0], 110);
+    // Written to a file and opened again: the same notes.
+    let dir = std::env::temp_dir().join(format!("shard-sketch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("notes.shard");
+    r.session.save(&out).unwrap();
+    let again = crate::session_tests::rig();
+    again.session.open(&out).unwrap();
+    assert_eq!(again.session.tracker().tracks[0].notes, t.tracks[0].notes);
+    std::fs::remove_dir_all(&dir).ok();
 }

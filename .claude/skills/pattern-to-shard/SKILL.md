@@ -46,7 +46,7 @@ What it does:
 - **One track.** One track sounds today. `--track drums` picks one; the default is `bass`, else the first. Models add tracks nobody asked for.
 - **FM plays it.** `material.on` 0, `fm.on` 1, `fm.freq` the root's frequency.
   Step pitch is semitones from the root, within ±24. `--root` defaults to the lowest note.
-- **Notes hold.** `patch.length` is 2 (Hold) and each step's `hold` is its duration × 4, from 1 to 16.
+- **Notes hold.** `patch.length` is 2 (Hold) and each note's length is its duration in ticks (960 to a quarter note), so a `duration` of 8.0 holds two bars. The script writes the sketch's `notes`, not steps.
 - **`--set id=value`** for any patch parameter, `arrangement.*` for the arrangement. Ids, ranges and step
   names are in `crates/shard-dsp/src/params.rs`. FM type, filter type and the like are stepped indices.
 - **`--effect kind`** adds an effect to the patch's chain, in order (`drive`, `chorus`, `delay`, ...; the

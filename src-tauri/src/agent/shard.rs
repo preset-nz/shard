@@ -38,7 +38,7 @@ pub const SYSTEM: &str = r#"You are the groove engine inside a step sequencer. Y
 
 Translate themes and moods into dark electronic textures: EBM (driving sixteenth bass pulse, four-on-the-floor, 120-135 BPM), Glitch (broken, sparse, displaced hits), Trip-Hop (slow, smoky, heavy syncopation, lazy swing), Trap (skittering hi-hats, massive sub-bass, rapid rolls), Tricky/Illbient (offset patterns, industrial clanks, unpredictable rests), Dark Metal D&B (relentless 170+ BPM syncopated breakbeats, distorted driving basslines).
 
-For drums, use General MIDI notes: Kick (36), Snare (38), Closed Hat (42), Open Hat (46), Clap (39). Steps are sixteenths counted from 1, as Shard shows them: on a 16-step track, beats fall on 1, 5, 9 and 13. hold is in steps, so 1 is one sixteenth. Scale velocities (0-127) for ghost notes, accents and groove. Notes are MIDI numbers, middle C is C4 = 60: so E1 = 28, G1 = 31, A1 = 33, G2 = 43, G3 = 55. A bar is 16 steps, and a track holds at most 64 steps (4 bars): for more, write 64 and say they loop. When the user counts in steps, send steps, not bars. Write only the tracks asked for, one track per voice; a track plays one note at a time. If no voice is named, write one track.
+For drums, use General MIDI notes: Kick (36), Snare (38), Closed Hat (42), Open Hat (46), Clap (39). Steps are sixteenths counted from 1, as Shard shows them: on a 16-step track, beats fall on 1, 5, 9 and 13. hold is in steps, so 1 is one sixteenth, and a note can be held as long as the track, so a drone is one note. Scale velocities (0-127) for ghost notes, accents and groove. Notes are MIDI numbers, middle C is C4 = 60: so E1 = 28, G1 = 31, A1 = 33, G2 = 43, G3 = 55. A bar is 16 steps, and a track holds at most 64 steps (4 bars): for more, write 64 and say they loop. When the user counts in steps, send steps, not bars. Write only the tracks asked for, one track per voice; a track plays one note at a time. If no voice is named, write one track.
 
 Tracks have a place and may have a name. A place is Track 1, Track 2 and on for melody tracks, Drums 1, Drums 2 and on for drums tracks; a name is what the track is called, like "Sub bass". The song as it is now comes with each request, each track by its place and, when it has one, its name. Give a track's place or name as track to write over that track; leave track out to write a new one. Give every new track a short name of two or three words with name, like "Sub bass" or "Witch hats"; a new bass or melody track's sound gets the same name. Leave name out when writing over a track that already has the name you want.
 
@@ -51,6 +51,8 @@ const TRACK: &str = "The track to write over, by its place (\"Track 1\", \"Drums
 const NAME: &str = "What the track is called: two or three words (\"Sub bass\", \"Witch hats\"). Give every new track one; a new bass or melody track's sound gets it too. Leave it out to keep the track's name. Not another track's name or place, nor \"new\".";
 
 const STEP: &str = "counted from 1 to the track's length, as Shard shows them: on a 16-step track, beats fall on 1, 5, 9 and 13";
+
+const AT: &str = "instead of step, for a place between steps: sixteenths counted from 1, fractional, so 1.5 is halfway between steps 1 and 2";
 
 /// What a track write's answer ends with, so a model that has done what was
 /// asked stops rather than checking its work by writing it again.
@@ -187,7 +189,7 @@ pub fn tools() -> Tools {
         Tool {
             name: "set_drums",
             command: commands::SET_DRUMS,
-            description: "Write one whole drums track: kick, snare and hat hits on a step grid, steps counted from 1. Replaces every kick, snare and hat hit the track had; a material lane is left alone. Several drums may hit on one step.",
+            description: "Write one whole drums track: kick, snare and hat hits, steps counted from 1; a hit may fall between steps with at. Replaces every kick, snare and hat hit the track had; a material lane is left alone. Several drums may hit on one step.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -200,10 +202,11 @@ pub fn tools() -> Tools {
                             "type": "object",
                             "properties": {
                                 "step": { "type": "integer", "description": STEP },
+                                "at": { "type": "number", "description": AT },
                                 "midi_note": { "type": "integer", "description": "General MIDI drum note" },
                                 "velocity": { "type": "integer" },
                             },
-                            "required": ["step", "midi_note", "velocity"],
+                            "required": ["midi_note", "velocity"],
                         },
                     },
                 },
@@ -214,7 +217,7 @@ pub fn tools() -> Tools {
         Tool {
             name: "set_melody",
             command: commands::SET_MELODY,
-            description: "Write one whole melody track: a bass, lead or any pitched voice, one note at a time, steps counted from 1. Replaces every note the track had. A new track gets a sound of its own.",
+            description: "Write one whole melody track: a bass, lead or any pitched voice, one note at a time, steps counted from 1; a note may start between steps with at and last any length, a whole bar or more. Replaces every note the track had. A new track gets a sound of its own.",
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -227,11 +230,13 @@ pub fn tools() -> Tools {
                             "type": "object",
                             "properties": {
                                 "step": { "type": "integer", "description": STEP },
+                                "at": { "type": "number", "description": AT },
                                 "note": { "type": "integer", "description": "MIDI note" },
                                 "velocity": { "type": "integer" },
-                                "hold": { "type": "integer", "description": "steps the note lasts, 1 to 16" },
+                                "hold": { "type": "integer", "description": "whole steps the note lasts: 1 or more, up to the longest track's 64" },
+                                "length": { "type": "number", "description": "instead of hold, for a length between steps: sixteenths, fractional" },
                             },
-                            "required": ["step", "note", "velocity", "hold"],
+                            "required": ["note", "velocity", "hold"],
                         },
                     },
                 },

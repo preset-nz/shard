@@ -15,13 +15,13 @@
 //! - `/arrangements/arrangement`: the level above the patch. Tempo and swing;
 //!   tracks of two kinds in the one order `tracks` (epic 28). A melody
 //!   `track` plays the patch its reference `track.patch` names (the first
-//!   patch when it names none) at its fader `track.gain`, each step a child
-//!   named by its number and made only once it differs from a blank step. A
-//!   `drums` track (story d) holds its kit's switch, fader, tune, decay and
-//!   length, and its lanes (epic 49), listed in its order `lanes`, the
-//!   grid's: each a `lane` named `lane.label` playing the drum `lane.kind`
-//!   or, as `material`, the material its reference `lane.material` names,
-//!   its hits `beat` children made the same way as steps, a velocity each.
+//!   patch when it names none) at its fader `track.gain`, and its one
+//!   `pattern`, which holds its `note` children (epic 63; the steps are a
+//!   view of them). A `drums` track (story d) holds its kit's switch, fader,
+//!   tune and decay, its pattern, and its lanes (epic 49), listed in its
+//!   order `lanes`, the grid's: each a `lane` named `lane.label` playing the
+//!   drum `lane.kind` or, as `material`, the material its reference
+//!   `lane.material` names; a hit is a `note` naming its lane.
 //!   The *k*-th of each kind plays on
 //!   voice or kit *k* (`tracker::Slot`). A track of either kind may be
 //!   ducked by another (roadmap row 41): its reference `<kind>.duck` names
@@ -55,18 +55,18 @@ use serde_json::{json, Value as Json};
 use shard_dsp::arrangement::{self, TRACK_GAIN_DEFAULT, TRACK_GAIN_MAX};
 use shard_dsp::duck::{DEPTH_DEFAULT, RELEASE_DEFAULT_MS, RELEASE_MAX_MS, RELEASE_MIN_MS};
 use shard_dsp::fx::{self, Kind as Fx};
-use shard_dsp::kit::{LaneKind, DECAY_MAX, DECAY_MIN, HIT_MAX, MAX_LANES, TUNE_RANGE};
+use shard_dsp::kit::{LaneKind, DECAY_MAX, DECAY_MIN, MAX_LANES, TUNE_RANGE};
 use shard_dsp::modulation::{Shape as LfoShape, MAX_RATE_HZ, MIN_RATE_HZ};
 use shard_dsp::params::{ParamDef, Taper, Unit, GENERATORS, PARAMS};
 use shard_dsp::schedule::TICKS_PER_STEP;
 use shard_dsp::sources::OCTAVE_RANGE;
-use shard_dsp::steps::{HOLD_MAX, NUDGE_MAX_MS, PITCH_RANGE, STEPS, VELOCITY_MAX};
+use shard_dsp::steps::{PITCH_RANGE, STEPS, VELOCITY_MAX};
 
 use crate::materials::Pool;
 use crate::modulation::{pluck_curve, MODES, NEW_RATE_HZ, NEW_SHAPE};
 use crate::tracker::{
-    kind_name, lane_kind, Kit, Note, Step, Track, Tracker, KIND_NAMES, LENGTHS, SWING_MAX,
-    TEMPO_MAX, TEMPO_MIN,
+    kind_name, lane_kind, Kit, Note, Track, Tracker, KIND_NAMES, LENGTHS, SWING_MAX, TEMPO_MAX,
+    TEMPO_MIN,
 };
 use shard_dsp::KITS;
 
@@ -118,12 +118,10 @@ pub const GLOBALS: &str = "globals";
 pub const PATCH: &str = "patch";
 pub const ARRANGEMENT: &str = "arrangement";
 pub const TRACK: &str = "track";
-pub const STEP: &str = "step";
 /// A drums track (epic 28, story d).
 pub const DRUMS: &str = "drums";
 /// A lane of a drums track's kit (epic 49), and one of its hits.
 pub const LANE: &str = "lane";
-pub const BEAT: &str = "beat";
 /// A track's one pattern (epic 63), and a note in it: the notes the steps and
 /// the grid's hits are views of.
 pub const PATTERN: &str = "pattern";
@@ -183,8 +181,6 @@ pub const ARRANGEMENT_FORMAT: &str = "arrangement.format";
 pub const FORMAT: i64 = 2;
 /// The furthest a note's start or length can be, in ticks: far beyond any pattern.
 pub const NOTE_TICKS_MAX: i64 = 1 << 24;
-/// A hit's velocity, 1 to `HIT_MAX`: a step a lane does not hit has no beat.
-pub const BEAT_VELOCITY: &str = "beat.velocity";
 /// The patch a track plays, a reference to it. Unset, or naming a patch that
 /// has gone, the track plays the first patch.
 pub const TRACK_PATCH: &str = "track.patch";
@@ -347,7 +343,7 @@ pub enum Role {
     Fixed,
     /// What a link follows: an LFO or a mod envelope.
     Modulator,
-    /// Holds the rest: the arrangement, a track and its steps, a sample.
+    /// Holds the rest: the arrangement, a track and its pattern, a sample.
     Structure,
 }
 
@@ -359,9 +355,7 @@ enum Under {
     Arrangement,
     /// A patch or the arrangement: effects and the filter.
     Either,
-    Track,
     Drums,
-    Lane,
     /// A melody or a drums track: its pattern.
     AnyTrack,
     /// A pattern: its notes.
@@ -546,14 +540,6 @@ fn link_values() -> Vec<ValueSpec> {
     ]
 }
 
-/// The step number a step or beat is named by, 1 to `STEPS`.
-pub fn step_number(node: &Node<'_>) -> Option<usize> {
-    node.name()
-        .parse::<usize>()
-        .ok()
-        .filter(|n| (1..=STEPS).contains(n))
-}
-
 fn lives_under(node: &Node<'_>, under: Under) -> std::result::Result<(), String> {
     let parent = node.parent().ok_or("it has no parent")?;
     let ok = match under {
@@ -561,9 +547,7 @@ fn lives_under(node: &Node<'_>, under: Under) -> std::result::Result<(), String>
         Under::Patch => parent.type_name() == PATCH,
         Under::Arrangement => parent.type_name() == ARRANGEMENT,
         Under::Either => matches!(parent.type_name(), PATCH | ARRANGEMENT),
-        Under::Track => parent.type_name() == TRACK,
         Under::Drums => parent.type_name() == DRUMS,
-        Under::Lane => parent.type_name() == LANE,
         Under::AnyTrack => is_track(&parent),
         Under::Pattern => parent.type_name() == PATTERN,
         Under::PatchOrGlobals => {
@@ -859,13 +843,6 @@ fn is_modulator(node: &Node<'_>) -> bool {
     matches!(node.type_name(), LFO | MOD_ENV)
 }
 
-fn length_holds(node: &Node<'_>, key: &str) -> std::result::Result<(), String> {
-    match node.value(key) {
-        Some(Value::Int(n)) if LENGTHS.iter().any(|l| i64::from(*l) == n) => Ok(()),
-        other => Err(format!("{key} must be one of {LENGTHS:?}, not {other:?}")),
-    }
-}
-
 fn checked(
     t: NodeType,
     under: Under,
@@ -1127,7 +1104,7 @@ pub fn kinds() -> Vec<KindDecl> {
     let arr = words(
         arr,
         "Arrangement",
-        "The level above the patches: tempo, swing and the tracks of steps that play them.",
+        "The level above the patches: tempo, swing and the tracks of notes that play them.",
         "arrangement",
     );
     push(
@@ -1143,7 +1120,6 @@ pub fn kinds() -> Vec<KindDecl> {
 
     // A track, with its fader, the patch it plays (epic 28) and its mute and
     // solo, which only a saved file carries (`TRACK_MUTE`).
-    let track = Track::default();
     let t = NodeType::new(TRACK)
         .in_categories(&[ARRANGEMENTS])
         .float(
@@ -1152,12 +1128,6 @@ pub fn kinds() -> Vec<KindDecl> {
             float(TRACK_GAIN_DEFAULT),
         )
         .described("Level", "The track's fader; 1 leaves the patch as it is.")
-        .int("track.length", 4..=STEPS as i64, i64::from(track.length))
-        .described(
-            "Length",
-            "Superseded by the track's pattern, which sets how long it plays; older files are upgraded and nothing reads this.",
-        )
-        .unit("steps")
         .text(TRACK_LABEL, "")
         .described("Name", "What the track is called; empty shows its place.")
         .bool(TRACK_MUTE, false)
@@ -1175,12 +1145,11 @@ pub fn kinds() -> Vec<KindDecl> {
     let t = words(
         t,
         "Track",
-        "A row of steps that plays one patch as a melody.",
+        "A pattern of notes that plays one patch as a melody.",
         "arrangement",
     );
     push(
         checked(t, Under::Arrangement, |n| {
-            length_holds(n, "track.length")?;
             duck_holds(n)?;
             match n.resolve(TRACK_PATCH) {
                 Some(p) if p.type_name() != PATCH => {
@@ -1188,53 +1157,6 @@ pub fn kinds() -> Vec<KindDecl> {
                 }
                 _ => Ok(()),
             }
-        }),
-        Role::Structure,
-        false,
-        None,
-    );
-
-    let step = Step::default();
-    let t = NodeType::new(STEP)
-        .in_categories(&[ARRANGEMENTS])
-        .bool("step.on", step.on)
-        .described("On", "Whether the step plays a note.")
-        .int(
-            "step.pitch",
-            -i64::from(PITCH_RANGE)..=i64::from(PITCH_RANGE),
-            i64::from(step.pitch),
-        )
-        .described("Pitch", "How far the note is moved from the sample's own pitch.")
-        .unit("st")
-        .int("step.hold", 0..=i64::from(HOLD_MAX), i64::from(step.hold))
-        .described(
-            "Hold",
-            "How many sixteenths the note is held before its release, when the patch's Length is Hold.",
-        )
-        .int(
-            "step.velocity",
-            0..=i64::from(VELOCITY_MAX),
-            i64::from(step.velocity),
-        )
-        .described("Velocity", "How hard the note is hit, as MIDI counts it.")
-        .int(
-            "step.nudge",
-            -i64::from(NUDGE_MAX_MS)..=i64::from(NUDGE_MAX_MS),
-            i64::from(step.nudge),
-        )
-        .described("Nudge", "Moves the note earlier or later than the grid.")
-        .unit("ms");
-    let t = words(
-        t,
-        "Step",
-        "One position in a track's row: whether it plays, and how.",
-        "arrangement",
-    );
-    push(
-        checked(t, Under::Track, |n| {
-            step_number(n)
-                .map(|_| ())
-                .ok_or_else(|| format!("a step is named 1 to {STEPS}"))
         }),
         Role::Structure,
         false,
@@ -1271,12 +1193,6 @@ pub fn kinds() -> Vec<KindDecl> {
             "Decay",
             "How long each drum rings; below 1 is tighter, above is longer.",
         )
-        .int("drums.length", 4..=STEPS as i64, i64::from(track.length))
-        .described(
-            "Length",
-            "Superseded by the track's pattern, which sets how long it plays; older files are upgraded and nothing reads this.",
-        )
-        .unit("steps")
         .text(DRUMS_LABEL, "")
         .described("Name", "What the track is called; empty shows its place.")
         .bool(DRUMS_MUTE, false)
@@ -1298,7 +1214,6 @@ pub fn kinds() -> Vec<KindDecl> {
     );
     push(
         checked(t, Under::Arrangement, |n| {
-            length_holds(n, "drums.length")?;
             duck_holds(n)?;
             order_holds(n, LANES, |c| c.type_name() == LANE)?;
             if n.order(LANES).len() > MAX_LANES {
@@ -1326,31 +1241,10 @@ pub fn kinds() -> Vec<KindDecl> {
     let t = words(
         t,
         "Lane",
-        "One row of a drums track's grid: a named drum and the steps it hits on.",
+        "One row of a drums track's grid: a named drum and the hits it plays.",
         "arrangement",
     );
     push(checked(t, Under::Drums, none), Role::Structure, false, None);
-
-    let t = NodeType::new(BEAT)
-        .in_categories(&[ARRANGEMENTS])
-        .int(BEAT_VELOCITY, 1..=i64::from(HIT_MAX), i64::from(HIT_MAX))
-        .described("Velocity", "How hard the lane's drum hits on this step.");
-    let t = words(
-        t,
-        "Beat",
-        "One step a lane hits on, and how hard.",
-        "arrangement",
-    );
-    push(
-        checked(t, Under::Lane, |n| {
-            step_number(n)
-                .map(|_| ())
-                .ok_or_else(|| format!("a beat is named 1 to {STEPS}"))
-        }),
-        Role::Structure,
-        false,
-        None,
-    );
 
     // A track's pattern and its notes (epic 63): the content the steps and
     // the grid's hits are views of.
