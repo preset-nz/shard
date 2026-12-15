@@ -68,6 +68,7 @@ use crate::modulation::{Globals, ModSet};
 use crate::note::Alone;
 use crate::params::ParamBank;
 use crate::rng::salt;
+use crate::schedule::Schedule;
 use crate::smooth::OnePole;
 use crate::sources::{Generator, Reading};
 use crate::steps::{StepParams, Transport, BAR};
@@ -706,6 +707,19 @@ impl Engine {
         self.voices[i].set_steps(p);
     }
 
+    /// Whether voice `i` follows its steps. Once a block, beside the
+    /// schedule it plays (`set_voice_schedule`).
+    pub fn set_voice_on(&mut self, i: usize, on: bool) {
+        self.voices[i].set_steps_on(on);
+    }
+
+    /// Swap in the schedule voice `i` plays and hand back the old one: built
+    /// on the command thread, swapped at a block boundary, and the old one
+    /// dropped anywhere but here. Nothing allocates.
+    pub fn set_voice_schedule(&mut self, i: usize, next: Schedule) -> Schedule {
+        self.voices[i].set_schedule(next)
+    }
+
     /// The arrangement's half of the steps, once a block: whether they run,
     /// the tempo and the swing.
     pub fn set_transport(&mut self, p: &StepParams) {
@@ -913,7 +927,7 @@ impl Engine {
 
     /// The step voice `i`'s track is in, or none while it is off.
     pub fn voice_step(&self, i: usize) -> Option<u32> {
-        self.voices[i].clock().current()
+        self.voices[i].cursor().current()
     }
 
     /// Bars of the transport completed since the steps started, or none

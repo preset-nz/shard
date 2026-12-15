@@ -16,7 +16,7 @@ use shard_dsp::arrangement;
 use shard_dsp::rt::{no_alloc, GuardedAlloc};
 use shard_dsp::{
     adsr_curve, Engine, EnvSpec, Generator, Globals, GrainSpawn, LfoSpec, Mix, ModSet, ParamBank,
-    Reading, Shape, StepParams, Tap, Taper, KITS, PARAMS, VOICES,
+    Reading, Schedule, Shape, StepParams, Tap, Taper, KITS, PARAMS, VOICES,
 };
 
 #[global_allocator]
@@ -735,6 +735,57 @@ fn held_steps_never_touch_the_allocator() {
         caught, 0,
         "held steps touched the allocator {caught} time(s)"
     );
+}
+
+#[test]
+fn swapping_a_schedule_while_playing_never_touches_the_allocator() {
+    // Schedules are built on the command thread and swapped in at a block
+    // boundary; the old one is handed back and dropped outside the guard.
+    // They differ in length and in notes, off the grid and held long, and
+    // swap while notes sound.
+    let mut e = Engine::new(SR, 256);
+    e.set_source(tone(48_000));
+    let bank = ParamBank::new();
+    bank.set_by_id("patch.length", 2.0);
+    bank.set_by_id("patch.hold", 80.0);
+    bank.set_by_id("grain.on", 1.0);
+    e.set_steps(StepParams {
+        on: true,
+        tempo_bpm: 240.0,
+        pattern: 0x8888,
+        ..Default::default()
+    });
+    e.set_playing(true);
+    let mut out = vec![0.0f32; 512];
+    let mut retired: Vec<Schedule> = Vec::new();
+
+    for round in 0..300 {
+        let mut next = Schedule::from_steps(&StepParams {
+            on: true,
+            tempo_bpm: 240.0,
+            length: [4, 8, 16, 32, 64][round % 5],
+            pattern: 0x5555_5555_5555_5555u64 >> (round % 3),
+            ..Default::default()
+        });
+        // A note held 22 sixteenths, and one off the grid, past the others.
+        next.events.push(shard_dsp::Event {
+            tick: 37,
+            length: 22 * 240,
+            pitch: (round % 7) as i8 - 3,
+            velocity: 100,
+            lane: 0,
+            swung: false,
+        });
+        next.events.sort_by_key(|ev| ev.tick);
+        let (old, caught) = no_alloc(|| {
+            let old = e.set_voice_schedule(0, next);
+            e.process_block(&mut out, &bank);
+            old
+        });
+        assert_eq!(caught, 0, "a swap touched the allocator in round {round}");
+        retired.push(old);
+    }
+    drop(retired);
 }
 
 #[test]

@@ -31,10 +31,11 @@ use crate::noise::{Noise, NoiseParams};
 use crate::note::{Alone, Length};
 use crate::params::{index_of, ParamBank};
 use crate::player::Player;
+use crate::schedule::{Cursor, Schedule, TICKS_PER_STEP};
 use crate::scrub::Scrub;
 use crate::smooth::{OnePole, Ramp};
 use crate::sources::{Generator, Reading};
-use crate::steps::{Beat, StepClock, StepParams, Transport};
+use crate::steps::{Beat, StepParams, Transport, PITCH_RANGE, STEPS, VELOCITY_MAX};
 
 /// How long a change of velocity takes to arrive, in ms.
 const VELOCITY_MS: f32 = 3.0;
@@ -357,9 +358,15 @@ pub(crate) struct Voice {
     idle: bool,
     fresh: bool,
     /// This track's step clock: its pattern, length and triggers.
-    steps: StepClock,
-    /// What the steps play, from the tracker above the patch. See `set_steps`.
-    step_params: StepParams,
+    cursor: Cursor,
+    /// What the steps play: the track's notes, as a schedule. It is swapped
+    /// in whole (`set_schedule`) or refilled in place (`set_steps`).
+    schedule: Schedule,
+    /// Whether this voice follows its steps, as the tracker last handed it in.
+    steps_on: bool,
+    /// A new schedule has come in: the cursor finds its place in it at the
+    /// next frame.
+    resync: bool,
     /// The pass a step cut short, fading out under the new one.
     tail: Player,
     /// Samples of that fade still to run; zero when there is no tail.
@@ -554,8 +561,10 @@ impl Voice {
             idle: index != 0,
             fresh: false,
             salt,
-            steps: StepClock::new(sample_rate),
-            step_params: StepParams::default(),
+            cursor: Cursor::new(),
+            schedule: Schedule::with_capacity(STEPS),
+            steps_on: false,
+            resync: false,
             tail: Player::new(sample_rate),
             tail_left: 0.0,
             pass_ratio: 1.0,
@@ -713,17 +722,17 @@ impl Voice {
         self.auditioning = false;
         // The steps stop with the tape, so no step stays lit, and the next
         // block starts them again from step one.
-        self.steps.set_running(false);
+        self.cursor.set_running(false);
         self.tail_left = 0.0;
         // Under the steps nothing sounds until a step does, so play does not
         // pick up the pass the transport stopped in.
-        if playing && !was_playing && self.step_params.on {
+        if playing && !was_playing && self.steps_on {
             self.player.finish();
         }
         if playing && !was_playing {
             self.note.pending = true;
             // On its own, play starts the patch from the top, every time.
-            if self.alone != Alone::Song && !self.step_params.on {
+            if self.alone != Alone::Song && !self.steps_on {
                 self.player.rewind();
             }
         }
@@ -786,12 +795,27 @@ impl Voice {
     }
 
     /// This track's step clock, for the step it is in and how far it has run.
-    pub(crate) fn clock(&self) -> &StepClock {
-        &self.steps
+    pub(crate) fn cursor(&self) -> &Cursor {
+        &self.cursor
     }
 
+    /// Refills the schedule in place from `p`, with no allocation.
     pub(crate) fn set_steps(&mut self, p: StepParams) {
-        self.step_params = p;
+        self.steps_on = p.on;
+        self.schedule.refill_from_steps(&p);
+        self.resync = true;
+    }
+
+    /// Whether the voice follows its steps.
+    pub(crate) fn set_steps_on(&mut self, on: bool) {
+        self.steps_on = on;
+    }
+
+    /// Swaps in a schedule built on the command thread and hands back the
+    /// old one, for anywhere but here to drop.
+    pub(crate) fn set_schedule(&mut self, next: Schedule) -> Schedule {
+        self.resync = true;
+        std::mem::replace(&mut self.schedule, next)
     }
 
     /// Everything a block works out once, before its frames. Only while the
@@ -911,7 +935,7 @@ impl Voice {
         let env_on_target = gate(self.slots.env_on);
         // Whether this voice follows the steps: its own switch, as the
         // tracker last handed it in, and the transport running them.
-        let stepped = self.step_params.on && transport.running();
+        let stepped = self.steps_on && transport.running();
         // Just woken from idle: nothing of before is heard, and nothing
         // glides in from values the patch had then.
         if core::mem::take(&mut self.fresh) {
@@ -950,7 +974,7 @@ impl Voice {
             } else {
                 self.player.rewind();
             }
-            self.steps.set_running(false);
+            self.cursor.set_running(false);
             self.pass_ratio = 1.0;
             self.pass_semis = 0.0;
             self.vel.set(1.0);
@@ -960,13 +984,13 @@ impl Voice {
         }
         // Switched on mid-pass, the steps take over from the loop: the pass
         // in flight fades out as a tail, and nothing sounds until a step does.
-        if stepped && !self.steps.running() && self.player.sounding() {
+        if stepped && !self.cursor.running() && self.player.sounding() {
             self.tail = self.player;
             self.tail_left = self.player.seam_samples();
             self.tail_ratio = self.pass_ratio;
             self.player.finish();
         }
-        self.steps.set_running(stepped);
+        self.cursor.set_running(stepped);
         // Under the steps a pass plays once (Georg, 2026-09-14); without them
         // it loops, and no step's pitch outlives them.
         let steps_off = !stepped;
@@ -1113,7 +1137,6 @@ impl Voice {
         let length = b.length;
         let target = b.target;
         let fx = &b.fx;
-        let steps = &self.step_params;
         let sr = f64::from(self.sample_rate);
         let grain_source = &self.grain_source[b.grain_lo..b.grain_hi];
         let source = if b.player_wired {
@@ -1133,8 +1156,17 @@ impl Voice {
         // but flat, which is the default) still puts an edge on the tail
         // and on the cloud. Open, roadmap row 4.
         self.fired = 0.0;
-        if let Some(k) = self.steps.tick(steps, beat, swing) {
-            self.fired = steps.velocity_of(k);
+        if core::mem::take(&mut self.resync) {
+            self.cursor.resync(&self.schedule, beat, swing);
+        }
+        // Several events can fall in one frame only when a swung note waits
+        // for the one before it; the last is the one that sounds.
+        let mut fired = None;
+        self.cursor
+            .tick(&self.schedule, beat, swing, |e| fired = Some(*e));
+        if let Some(e) = fired {
+            let velocity = f32::from(e.velocity.min(VELOCITY_MAX)) / f32::from(VELOCITY_MAX);
+            self.fired = velocity;
             // A pass that has played out has nothing to fade, and must
             // not replace a tail that is still fading.
             if self.player.sounding() {
@@ -1142,13 +1174,14 @@ impl Voice {
                 self.tail_left = self.player.seam_samples();
                 self.tail_ratio = self.pass_ratio;
             }
-            (self.pass_ratio, self.pass_semis) = steps.pitch_of(k);
-            self.vel_target = steps.velocity_of(k);
-            // A step with its own hold gates its note for that many
-            // sixteenths, instead of the patch's Hold time.
-            let hold = steps.hold_of(k);
-            if length == Length::Hold && hold > 0 {
-                let gate = f64::from(hold) * f64::from(beat.len);
+            let semis = f32::from(e.pitch.clamp(-PITCH_RANGE, PITCH_RANGE));
+            self.pass_ratio = (semis / 12.0).exp2();
+            self.pass_semis = semis;
+            self.vel_target = velocity;
+            // A note with its own length gates it for that many ticks,
+            // instead of the patch's Hold time.
+            if length == Length::Hold && e.length > 0 {
+                let gate = (f64::from(e.length) / f64::from(TICKS_PER_STEP)) * f64::from(beat.len);
                 let released = gate + b.note_release;
                 let end = released + f64::from(BYPASS_MS) * 0.001 * sr;
                 self.note.start(gate, released, end);
@@ -1432,7 +1465,7 @@ impl Voice {
             self.idle = true;
             self.granular.clear();
             self.tail_left = 0.0;
-            self.steps.set_running(false);
+            self.cursor.set_running(false);
         }
     }
 }
