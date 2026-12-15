@@ -13,6 +13,8 @@ title: Shard nodes
 - [Drums](drums.md): A drum kit played by a grid, a lane of hits for each drum.
 - [Lane](lane.md): One row of a drums track's grid: a named drum and the steps it hits on.
 - [Output](master.md): The arrangement's master level and limiter, after every track and effect.
+- [Note](note.md): One note in a pattern; in a drums track's pattern, one hit on a lane.
+- [Pattern](pattern.md): The notes a track plays, over a length of time, looped.
 - [Step](step.md): One position in a track's row: whether it plays, and how.
 - [Track](track.md): A row of steps that plays one patch as a melody.
 

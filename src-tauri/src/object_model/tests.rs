@@ -94,7 +94,13 @@ fn a_new_session_holds_what_a_new_session_holds_today() {
     assert_eq!(drums.value("drums.on"), Some(Value::Bool(false)));
     let lanes = drums.order(LANES);
     assert_eq!(lanes.len(), 4, "Kick, Snare, Hat closed and Hat open");
-    assert!(lanes[0].children().any(|b| b.type_name() == BEAT));
+    let pattern = drums.children().find(|c| c.type_name() == PATTERN).unwrap();
+    assert!(
+        pattern.children().any(|n| n.type_name() == NOTE
+            && n.resolve(NOTE_LANE).map(|l| l.id()) == Some(lanes[0].id())),
+        "a hit on the first lane is a note naming it"
+    );
+    assert_eq!(a.value(ARRANGEMENT_FORMAT), Some(Value::Int(FORMAT)));
     assert!(a.child("kit").is_none(), "no kit beside the tracks");
     assert_eq!(a.child("amp").unwrap().type_name(), MASTER);
     assert!(a.order(CHAIN).is_empty());
@@ -238,7 +244,7 @@ fn every_kind_leads_as_its_role_says() {
             }
             Role::Structure => {
                 assert!(
-                    switch.is_none() || t.name() == TRACK || t.name() == STEP,
+                    switch.is_none() || t.name() == TRACK || t.name() == STEP || t.name() == NOTE,
                     "{} has no switch",
                     t.name()
                 )
@@ -325,6 +331,10 @@ fn kinds_live_only_where_they_belong() {
         ("/arrangements/arrangement", LFO),
         ("/patches/patch", DRUMS),
         ("/patches/patch", BEAT),
+        ("/patches/patch", PATTERN),
+        ("/patches/patch", NOTE),
+        ("/arrangements/arrangement", NOTE),
+        ("/arrangements/arrangement/track", NOTE),
         ("/patches/patch", MASTER),
         ("/patches/patch", TRACK),
     ];
@@ -364,17 +374,27 @@ fn a_track_is_a_length_a_track_can_have() {
         .unwrap()
         .order(TRACKS)[0]
         .id();
+    let pattern = doc
+        .tree()
+        .get(track)
+        .unwrap()
+        .children()
+        .find(|c| c.type_name() == PATTERN)
+        .unwrap()
+        .id();
     doc.edit("Length", |tx| {
-        tx.set_value(track, "track.length", Value::Int(32))
+        tx.set_value(pattern, PATTERN_LENGTH, Value::Int(32 * 240))
     })
     .unwrap();
-    assert!(doc
-        .edit("Length", |tx| tx.set_value(
-            track,
-            "track.length",
-            Value::Int(12)
-        ))
-        .is_err());
+    for bad in [12 * 240, 32 * 240 + 1] {
+        assert!(doc
+            .edit("Length", |tx| tx.set_value(
+                pattern,
+                PATTERN_LENGTH,
+                Value::Int(bad)
+            ))
+            .is_err());
+    }
 }
 
 #[test]

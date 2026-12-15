@@ -40,12 +40,14 @@ use shard_dsp::params::{ParamDef, PARAMS};
 use shard_dsp::steps::STEPS;
 use shard_dsp::{Globals, ModSet, ParamBank};
 
+use super::notes::{self, NoteRec};
 use super::*;
 use crate::materials::{MaterialRecord, Pool, Wires};
 use crate::modulation::{
     build_globals, EnvelopeRecord, LfoRecord, LinkRecord, Modulation, Refused,
 };
-use crate::tracker::{Duck, Kit, KitLane, Step, Track, Tracker};
+use crate::tracker::{Duck, Kit, KitLane, Track, Tracker};
+use shard_dsp::schedule::TICKS_PER_STEP;
 
 /// What the engine reads, compiled from a session.
 #[derive(Clone, Debug, PartialEq)]
@@ -524,31 +526,45 @@ fn read_duck(t: Node<'_>, order: &[Node<'_>]) -> Duck {
     }
 }
 
+/// A track's pattern length in sixteenths, and its notes. A track with no
+/// pattern, which a file from a hand or a script can be, plays 16 and holds
+/// none.
+fn read_pattern(t: Node<'_>) -> (u32, Vec<NoteRec>) {
+    match notes::pattern_of(t) {
+        Some(p) => {
+            let ticks = match p.value(PATTERN_LENGTH) {
+                Some(Value::Int(n)) if n > 0 => n as u32,
+                _ => Track::default().length * TICKS_PER_STEP,
+            };
+            (
+                (ticks / TICKS_PER_STEP).clamp(1, STEPS as u32),
+                notes::read_notes(p),
+            )
+        }
+        None => (Track::default().length, Vec::new()),
+    }
+}
+
 /// A drums track node as a track: the inverse of `ShardEdit::write_track`.
+/// Each lane's hits are the notes that name it, as the grid shows them.
 fn read_drums(t: Node<'_>) -> Track {
+    let (length, notes) = read_pattern(t);
     let kit = Kit {
         on: t.value("drums.on") == Some(Value::Bool(true)),
         tune: float(&t, "drums.tune"),
         decay: float(&t, "drums.decay"),
         lanes: lanes(t)
             .into_iter()
-            .map(|l| {
-                let mut hits = vec![0; STEPS];
-                for b in l.children().filter(|c| c.type_name() == BEAT) {
-                    let Some(n) = step_number(&b) else { continue };
-                    hits[n - 1] = int(&b, BEAT_VELOCITY) as u8;
-                }
-                KitLane {
-                    label: text(&l, LANE_LABEL),
-                    kind: text(&l, LANE_KIND),
-                    hits,
-                    material: None,
-                }
+            .map(|l| KitLane {
+                label: text(&l, LANE_LABEL),
+                kind: text(&l, LANE_KIND),
+                hits: notes::hits_view(&notes, l.id()),
+                material: None,
             })
             .collect(),
     };
     Track {
-        length: int(&t, "drums.length") as u32,
+        length,
         gain: float(&t, "drums.gain"),
         label: text(&t, DRUMS_LABEL).trim().to_string(),
         drums: Some(kit),
@@ -559,6 +575,7 @@ fn read_drums(t: Node<'_>) -> Track {
 /// The arrangement as a tracker: the inverse of `ShardEdit::add_arrangement`.
 pub fn read_tracker(arr: Node<'_>) -> Tracker {
     let order = arr.order(TRACKS);
+    let tempo = float(&arr, "arrangement.tempo");
     let tracks = order
         .iter()
         .map(|&t| {
@@ -569,24 +586,14 @@ pub fn read_tracker(arr: Node<'_>) -> Tracker {
                     ..read_drums(t)
                 };
             }
-            let mut steps = vec![Step::default(); STEPS];
-            for s in t.children().filter(|c| c.type_name() == STEP) {
-                let Some(n) = step_number(&s) else { continue };
-                steps[n - 1] = Step {
-                    on: s.value("step.on") == Some(Value::Bool(true)),
-                    pitch: int(&s, "step.pitch") as i8,
-                    hold: int(&s, "step.hold") as u8,
-                    velocity: int(&s, "step.velocity") as u8,
-                    nudge: int(&s, "step.nudge") as i8,
-                };
-            }
+            let (length, recs) = read_pattern(t);
             Track {
-                length: int(&t, "track.length") as u32,
+                length,
                 gain: float(&t, TRACK_GAIN),
                 // A runtime id, which `compile` fills in.
                 patch: None,
                 label: text(&t, TRACK_LABEL).trim().to_string(),
-                steps,
+                steps: notes::steps_view(&recs, tempo),
                 drums: None,
                 duck,
             }
@@ -594,7 +601,7 @@ pub fn read_tracker(arr: Node<'_>) -> Tracker {
         .collect();
 
     Tracker {
-        tempo: float(&arr, "arrangement.tempo"),
+        tempo,
         swing: float(&arr, "arrangement.swing"),
         tracks,
     }

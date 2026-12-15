@@ -475,6 +475,8 @@ export interface LoadReport {
   sample_missing: boolean;
   /** A controller map the patch wanted and this Mac does not have. */
   map_missing: string | null;
+  /** The file was an older format and upgraded as it opened. Nothing shows it yet. */
+  upgraded: boolean;
   /** LFOs and links the engine could not use. They stay in the patch. */
   refused: Refused[];
 }
