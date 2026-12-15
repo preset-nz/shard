@@ -94,7 +94,7 @@ use shard_dsp::params::{GENERATORS, PARAMS};
 use shard_dsp::steps::StepBank;
 use shard_dsp::{
     Alone, Duck, DuckBank, Generator, Globals, KitBank, Mix, ModSet, ParamBank, ReadingBank,
-    StepParams, KITS, VOICES,
+    Schedule, StepParams, KITS, VOICES,
 };
 
 use crate::mapping::MapRef;
@@ -155,6 +155,10 @@ pub struct VoiceFeed {
     /// A modulation set waiting for the audio thread, and one it gave back.
     pub mod_swap: Mutex<Option<ModSet>>,
     pub mod_retired: Mutex<Option<ModSet>>,
+    /// A schedule of its track's notes waiting for the audio thread, and the
+    /// one it gave back.
+    pub schedule_swap: Mutex<Option<Schedule>>,
+    pub schedule_retired: Mutex<Option<Schedule>>,
     /// New materials waiting, by `Generator::index`, and old ones given back.
     pub swap: Mutex<SourceSlots>,
     pub retired: Mutex<SourceSlots>,
@@ -174,6 +178,8 @@ impl VoiceFeed {
             duck: DuckBank::default(),
             mod_swap: Mutex::new(None),
             mod_retired: Mutex::new(None),
+            schedule_swap: Mutex::new(None),
+            schedule_retired: Mutex::new(None),
             swap: Mutex::new([None, None]),
             retired: Mutex::new([None, None]),
         }
@@ -295,6 +301,8 @@ impl Voices {
         for v in &self.voice {
             drop(lock(&v.mod_swap));
             drop(lock(&v.mod_retired));
+            drop(lock(&v.schedule_swap));
+            drop(lock(&v.schedule_retired));
             drop(lock(&v.swap));
             drop(lock(&v.retired));
         }
@@ -313,6 +321,7 @@ impl Voices {
         for v in &self.voice {
             drop(std::mem::take(&mut *lock(&v.retired)));
             drop(lock(&v.mod_retired).take());
+            drop(lock(&v.schedule_retired).take());
         }
         for k in &self.kits {
             drop(std::mem::take(&mut *lock(&k.lane_retired)));
@@ -725,6 +734,7 @@ impl Session {
         if all || want.steps != was.steps {
             if let Some(steps) = &want.steps {
                 feed.steps.store(steps);
+                *lock(&feed.schedule_swap) = Some(Schedule::from_steps(steps));
             }
         }
         if all || want.gain != was.gain {

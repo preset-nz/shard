@@ -23,7 +23,8 @@ use shard_dsp::arrangement;
 use shard_dsp::params::{ParamDef, Taper, Unit, PARAMS};
 use shard_dsp::rt::{self, BlockTimer};
 use shard_dsp::{
-    Alone, Engine, Generator, Globals, GrainLog, GrainSpawn, Mix, ModSet, ParamBank, KITS, VOICES,
+    Alone, Engine, Generator, Globals, GrainLog, GrainSpawn, Mix, ModSet, ParamBank, Schedule,
+    KITS, VOICES,
 };
 
 mod agent;
@@ -2342,6 +2343,8 @@ impl Audio {
 pub(crate) struct Held {
     retiring: [SourceSlots; VOICES],
     mods: [Option<ModSet>; VOICES],
+    /// The schedules the engine gave back, by voice.
+    schedules: [Option<Schedule>; VOICES],
     /// The global LFOs the engine gave back.
     globals: Option<Globals>,
     /// Each voice's `VoiceFeed::placed` as last seen, and each kit's.
@@ -2356,6 +2359,7 @@ impl Held {
         Self {
             retiring: std::array::from_fn(|_| [None, None]),
             mods: std::array::from_fn(|_| None),
+            schedules: std::array::from_fn(|_| None),
             globals: None,
             placed: [0; VOICES],
             kit_placed: [0; KITS],
@@ -2438,7 +2442,22 @@ pub(crate) fn hand_over(
                 }
             }
         }
-        engine.set_voice_steps(i, feed.steps.load());
+        // A schedule of the track's notes arrives the same way, with its own
+        // pair of slots. The cursor finds its place in it on the next frame.
+        if let Some(old) = held.schedules[i].take() {
+            match feed.schedule_retired.try_lock() {
+                Ok(mut slot) if slot.is_none() => *slot = Some(old),
+                _ => held.schedules[i] = Some(old),
+            }
+        }
+        if held.schedules[i].is_none() {
+            if let Ok(mut pending) = feed.schedule_swap.try_lock() {
+                if let Some(next) = pending.take() {
+                    held.schedules[i] = Some(engine.set_voice_schedule(i, next));
+                }
+            }
+        }
+        engine.set_voice_on(i, feed.steps.load().on);
         let (player, grain) = feed.readings.load();
         engine.set_voice_readings(i, player, grain);
         engine.set_voice_gain(i, feed.gain());

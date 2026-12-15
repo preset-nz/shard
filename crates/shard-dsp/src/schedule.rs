@@ -216,6 +216,27 @@ impl Cursor {
             .unwrap_or(s.events.len());
     }
 
+    /// Find the place in a schedule that has just been swapped in or refilled
+    /// while the cursor runs: the events not yet reached (this frame's among
+    /// them) are still to come, and the pass carries on, so a changed length
+    /// doesn't replay the loop's start. Does nothing before the first frame,
+    /// where `tick` places the cursor itself.
+    pub fn resync(&mut self, s: &Schedule, beat: &Beat, swing: f32) {
+        if !self.running || self.joining {
+            return;
+        }
+        let swing = swing.clamp(0.0, 0.5);
+        let steps = (s.length / TICKS_PER_STEP).max(1);
+        let pos = beat.in_loop(steps);
+        self.pass = Some(beat.step / u64::from(steps));
+        // The last frame read `pos - 1`: what it reached has already fired.
+        self.next = s
+            .events
+            .iter()
+            .position(|e| Self::onset(e, beat.len, swing) > pos - 1.0)
+            .unwrap_or(s.events.len());
+    }
+
     /// This frame, at `beat` on the transport, which swings by `swing`. Calls
     /// `fire` for each event whose onset the frame reaches. Allocates nothing.
     #[inline]
@@ -669,5 +690,38 @@ mod tests {
         assert_eq!(s.events.len(), 64);
         s.refill_from_steps(&StepParams::default());
         assert_eq!((s.events.capacity(), s.events.as_ptr()), (cap, ptr));
+    }
+
+    #[test]
+    fn a_swapped_schedule_picks_up_where_the_transport_is() {
+        // Four steps, swapped for sixteen halfway through a pass: nothing
+        // already passed fires again, and what is still ahead does.
+        let p = StepParams {
+            length: 16,
+            pattern: 0b1111_1111_1111_1111,
+            ..Default::default()
+        };
+        let mut r = Rig::new(&p);
+        r.c.set_running(true);
+        let step = 6_000usize; // a sixteenth at 120 bpm
+        let mut early = 0;
+        for _ in 0..(step * 2 + 10) {
+            early += r.fired().len();
+        }
+        assert_eq!(early, 3, "steps 0, 1 and 2");
+        let longer = StepParams {
+            length: 32,
+            pattern: 0xFFFF_FFFF,
+            ..p
+        };
+        r.s = Schedule::from_steps(&longer);
+        r.c.resync(&r.s, r.t.beat(), r.t.swing());
+        let mut fired = Vec::new();
+        for f in 0..(step * 2) {
+            if !r.fired().is_empty() {
+                fired.push(f);
+            }
+        }
+        assert_eq!(fired, vec![step - 10, step * 2 - 10], "steps 3 and 4 only");
     }
 }
