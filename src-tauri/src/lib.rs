@@ -75,6 +75,9 @@ mod source;
 mod tracker;
 #[cfg(test)]
 mod tracks_tests;
+pub mod upgrade;
+#[cfg(test)]
+mod upgrade_tests;
 
 /// Debug builds count every allocator call made inside the audio callback,
 /// and `meters` reports the running total. Release builds keep the plain

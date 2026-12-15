@@ -16,7 +16,7 @@ A drum kit played by a grid, a lane of hits for each drum.
 | Level | 0 to 2 | 1 | The track's fader; 1 leaves the kit as it is. |
 | Tune | -12 st to 12 st | 0 st | Moves the whole kit up or down in pitch. |
 | Decay | 0.25 to 4 | 1 | How long each drum rings; below 1 is tighter, above is longer. |
-| Length | 4 steps to 64 steps | 16 steps | How many steps the track plays before it goes round again. |
+| Length | 4 steps to 64 steps | 16 steps | Superseded by the track's pattern, which sets how long it plays; older files are upgraded and nothing reads this. |
 | Name | text | empty | What the track is called; empty shows its place. |
 | Mute | on or off | off | Silences the track. Kept in the file, not in the undo history. |
 | Solo | on or off | off | Plays only the soloed tracks. Kept in the file, not in the undo history. |

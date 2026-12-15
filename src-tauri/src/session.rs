@@ -472,6 +472,10 @@ pub struct LoadReport {
     pub refused: Vec<Refused>,
     /// The name of a controller map the patch wanted and this Mac lacks.
     pub map_missing: Option<String>,
+    /// Set when the file was an older format and was upgraded as it opened
+    /// (`crate::upgrade`). Nothing shows it yet; the file on disk is as it was
+    /// until the next save.
+    pub upgraded: bool,
 }
 
 /// A patch as the scene view lists it.
@@ -508,11 +512,19 @@ pub struct ApplyReport {
 /// writes them, except that a save hands over the text to write in place of
 /// the live tree's, the tree with its mutes and solos (`Session::save`).
 /// Shared with the session, which sets the text just before saving.
-struct MixedStore(Arc<Mutex<Option<String>>>);
+///
+/// A read upgrades an older file's text before rhizome parses it
+/// (`crate::upgrade`), and says so in the flag it shares with the session.
+/// The file on disk stays as it was until the next save.
+struct MixedStore(Arc<Mutex<Option<String>>>, Arc<AtomicBool>);
 
 impl Store for MixedStore {
     fn read(&self, path: &Path) -> std::io::Result<String> {
-        FileStore.read(path)
+        let text = FileStore.read(path)?;
+        let upgraded = crate::upgrade::upgrade(&text)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        self.1.store(upgraded != text, Ordering::Relaxed);
+        Ok(upgraded)
     }
 
     fn write(&mut self, path: &Path, text: &str) -> std::io::Result<()> {
@@ -551,6 +563,8 @@ pub struct Session {
     /// The text the next save writes, the tree with its mutes and solos
     /// (`MixedStore`).
     pending: Arc<Mutex<Option<String>>>,
+    /// Whether the last file read was upgraded (`MixedStore`).
+    upgraded: Arc<AtomicBool>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -584,7 +598,9 @@ impl Session {
     /// A new session at its defaults, handed to the engine whole.
     pub fn new(feeds: Feeds, drone: Arc<Loaded>, sample_rate: f32) -> Result<Self, String> {
         let pending = Arc::new(Mutex::new(None));
-        let doc = Document::<Shard>::new(MixedStore(Arc::clone(&pending))).map_err(err)?;
+        let upgraded = Arc::new(AtomicBool::new(false));
+        let doc = Document::<Shard>::new(MixedStore(Arc::clone(&pending), Arc::clone(&upgraded)))
+            .map_err(err)?;
         let session = Self {
             doc: Mutex::new(doc),
             sent: Mutex::new(Sent {
@@ -609,6 +625,7 @@ impl Session {
             untitled: AtomicU32::new(1),
             changed: OnceLock::new(),
             pending,
+            upgraded,
         };
         session.sync(&lock(&session.doc), true);
         Ok(session)
@@ -1492,7 +1509,27 @@ impl Session {
             .get(lane)
             .ok_or_else(|| format!("there is no lane {}", lane + 1))?;
         let label = self.lane_label(node);
-        self.edit(&format!("Remove {label}"), None, |tx| tx.remove(node))?;
+        self.edit(&format!("Remove {label}"), None, |tx| {
+            // The hits that name the lane go with it, in the same step.
+            let hits: Vec<NodeId> = tx
+                .at(node)
+                .and_then(|l| l.parent())
+                .and_then(om::notes::pattern_of)
+                .map(|p| {
+                    p.children()
+                        .filter(|n| {
+                            n.type_name() == om::NOTE
+                                && n.resolve(om::NOTE_LANE).map(|l| l.id()) == Some(node)
+                        })
+                        .map(|n| n.id())
+                        .collect()
+                })
+                .unwrap_or_default();
+            for hit in hits {
+                tx.remove(hit)?;
+            }
+            tx.remove(node)
+        })?;
         Ok(())
     }
 
@@ -2848,6 +2885,7 @@ impl Session {
     /// error.
     pub fn open(&self, path: &Path) -> Result<LoadReport, String> {
         let (doc, load) = Document::<Shard>::open(self.store(), path).map_err(err)?;
+        let upgraded = self.upgraded.load(Ordering::Relaxed);
         let pool = doc.projection().pool.clone();
         for m in &pool.materials {
             // A file that has gone is simply absent from the cache.
@@ -2857,6 +2895,7 @@ impl Session {
             applied: doc.tree().len(),
             unknown: load.issues.iter().map(ToString::to_string).collect(),
             refused: doc.projection().refused(),
+            upgraded,
             ..LoadReport::default()
         };
         {
@@ -2894,7 +2933,7 @@ impl Session {
 
     /// The store every document of this session saves through.
     fn store(&self) -> MixedStore {
-        MixedStore(Arc::clone(&self.pending))
+        MixedStore(Arc::clone(&self.pending), Arc::clone(&self.upgraded))
     }
 }
 

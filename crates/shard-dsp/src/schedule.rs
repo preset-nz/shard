@@ -52,6 +52,31 @@ pub fn swung_at(tick: u32) -> bool {
     nearest % 2 == 1 && tick.abs_diff(nearest * TICKS_PER_STEP) <= REACH
 }
 
+/// Ticks in a millisecond at `tempo_bpm`.
+#[inline]
+fn ticks_per_ms(tempo_bpm: f32) -> f32 {
+    tempo_bpm.clamp(20.0, 300.0) * (PPQN as f32 / 60_000.0)
+}
+
+/// A step's nudge, in milliseconds, as ticks at the tempo, held to `REACH`.
+/// The one conversion the schedule, the file's upgrade and the steps view
+/// share, so they can't drift apart.
+pub fn nudge_ticks(ms: i8, tempo_bpm: f32) -> i32 {
+    let ms = ms.clamp(-crate::steps::NUDGE_MAX_MS, crate::steps::NUDGE_MAX_MS);
+    (f32::from(ms) * ticks_per_ms(tempo_bpm))
+        .round()
+        .clamp(-(REACH as f32), REACH as f32) as i32
+}
+
+/// A note's distance from its step, in ticks, as the milliseconds a nudge
+/// shows at the tempo: `nudge_ticks`' inverse, held to the nudge limit.
+pub fn ticks_nudge(ticks: i32, tempo_bpm: f32) -> i8 {
+    let max = f32::from(crate::steps::NUDGE_MAX_MS);
+    (ticks as f32 / ticks_per_ms(tempo_bpm))
+        .round()
+        .clamp(-max, max) as i8
+}
+
 /// A pattern's events, sorted by tick, and its length in ticks.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Schedule {
@@ -92,19 +117,12 @@ impl Schedule {
         let length = p.length.clamp(1, STEPS as u32);
         self.events.clear();
         self.length = length * TICKS_PER_STEP;
-        // A nudge is stored in milliseconds, and a millisecond is this many
-        // ticks at the tempo.
-        let ticks_per_ms = p.tempo_bpm.clamp(20.0, 300.0) * (PPQN as f32 / 60_000.0);
         for k in 0..length {
             if (p.pattern >> k) & 1 == 0 || self.events.len() == self.events.capacity() {
                 continue;
             }
             let i = k as usize;
-            let nudge = (f32::from(
-                p.nudges[i].clamp(-crate::steps::NUDGE_MAX_MS, crate::steps::NUDGE_MAX_MS),
-            ) * ticks_per_ms)
-                .round()
-                .clamp(-(REACH as f32), REACH as f32) as i32;
+            let nudge = nudge_ticks(p.nudges[i], p.tempo_bpm);
             let nudge = if k == 0 { nudge.max(0) } else { nudge };
             let tick = (k * TICKS_PER_STEP) as i32 + nudge;
             let tick = tick as u32;
@@ -267,6 +285,26 @@ impl Cursor {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_nudge_is_ticks_at_the_tempo_and_back() {
+        // 100 bpm: 1.6 ticks to the millisecond.
+        assert_eq!(nudge_ticks(-10, 100.0), -16);
+        assert_eq!(nudge_ticks(0, 100.0), 0);
+        // Held to the reach, a fifth of a step.
+        assert_eq!(nudge_ticks(50, 300.0), REACH as i32);
+        assert_eq!(nudge_ticks(-50, 300.0), -(REACH as i32));
+        // Below about 63 bpm a tick is coarser than a millisecond and the trip
+        // loses some, which is why an edit compares what a step shows, never
+        // the ticks.
+        for tempo in [82.0, 100.0, 120.0, 200.0] {
+            for ms in -15..=15i8 {
+                let back = ticks_nudge(nudge_ticks(ms, tempo), tempo);
+                // Whole milliseconds survive wherever a tick is finer than one.
+                assert_eq!(back, ms, "{ms} ms at {tempo} bpm");
+            }
+        }
+    }
+
     use super::*;
     use crate::steps::{Transport, VELOCITY_MAX};
 

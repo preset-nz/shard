@@ -56,6 +56,7 @@ use shard_dsp::fx::{self, Kind as Fx};
 use shard_dsp::kit::{LaneKind, DECAY_MAX, DECAY_MIN, HIT_MAX, MAX_LANES, TUNE_RANGE};
 use shard_dsp::modulation::{Shape as LfoShape, MAX_RATE_HZ, MIN_RATE_HZ};
 use shard_dsp::params::{ParamDef, Taper, Unit, GENERATORS, PARAMS};
+use shard_dsp::schedule::{nudge_ticks, TICKS_PER_STEP};
 use shard_dsp::sources::OCTAVE_RANGE;
 use shard_dsp::steps::{HOLD_MAX, NUDGE_MAX_MS, PITCH_RANGE, STEPS, VELOCITY_MAX};
 
@@ -72,6 +73,7 @@ mod compile;
 #[cfg(test)]
 mod compile_tests;
 pub mod generate;
+pub mod notes;
 #[cfg(test)]
 mod tests;
 
@@ -120,6 +122,10 @@ pub const DRUMS: &str = "drums";
 /// A lane of a drums track's kit (epic 49), and one of its hits.
 pub const LANE: &str = "lane";
 pub const BEAT: &str = "beat";
+/// A track's one pattern (epic 63), and a note in it: the notes the steps and
+/// the grid's hits are views of.
+pub const PATTERN: &str = "pattern";
+pub const NOTE: &str = "note";
 pub const MASTER: &str = "master";
 pub const LFO: &str = "lfo";
 pub const MOD_ENV: &str = "mod-env";
@@ -154,6 +160,27 @@ pub const LANE_KIND: &str = "lane.kind";
 /// The material a `material` lane plays (story d), a reference to it.
 /// Unset, or naming a material that has gone, the lane is silent.
 pub const LANE_MATERIAL: &str = "lane.material";
+/// How long a pattern is, in ticks (`TICKS_PER_STEP` to a sixteenth).
+pub const PATTERN_LENGTH: &str = "pattern.length";
+/// A note's place in its pattern and how long it is held, in ticks. Length
+/// zero is the patch's own Hold, and on a hit, play out.
+pub const NOTE_START: &str = "note.start";
+pub const NOTE_LENGTH: &str = "note.length";
+pub const NOTE_PITCH: &str = "note.pitch";
+/// 0 to `VELOCITY_MAX`; a hit's is 1 to `HIT_MAX`.
+pub const NOTE_VELOCITY: &str = "note.velocity";
+/// Whether the note plays. A step switched off keeps its note, silent.
+pub const NOTE_ON: &str = "note.on";
+/// The lane a hit is on, a reference to a `lane` of the drums track its
+/// pattern belongs to. Unset on a melody note.
+pub const NOTE_LANE: &str = "note.lane";
+/// The file's shape, a value on the arrangement: 1 holds steps and beats, 2
+/// notes. A session is made at `FORMAT` and a file below it is upgraded on
+/// open (`crate::upgrade`).
+pub const ARRANGEMENT_FORMAT: &str = "arrangement.format";
+pub const FORMAT: i64 = 2;
+/// The furthest a note's start or length can be, in ticks: far beyond any pattern.
+pub const NOTE_TICKS_MAX: i64 = 1 << 24;
 /// A hit's velocity, 1 to `HIT_MAX`: a step a lane does not hit has no beat.
 pub const BEAT_VELOCITY: &str = "beat.velocity";
 /// The patch a track plays, a reference to it. Unset, or naming a patch that
@@ -333,6 +360,10 @@ enum Under {
     Track,
     Drums,
     Lane,
+    /// A melody or a drums track: its pattern.
+    AnyTrack,
+    /// A pattern: its notes.
+    Pattern,
     /// A patch, or the globals category: LFOs.
     PatchOrGlobals,
 }
@@ -531,6 +562,8 @@ fn lives_under(node: &Node<'_>, under: Under) -> std::result::Result<(), String>
         Under::Track => parent.type_name() == TRACK,
         Under::Drums => parent.type_name() == DRUMS,
         Under::Lane => parent.type_name() == LANE,
+        Under::AnyTrack => is_track(&parent),
+        Under::Pattern => parent.type_name() == PATTERN,
         Under::PatchOrGlobals => {
             parent.type_name() == PATCH || (parent.is_category() && parent.name() == GLOBALS)
         }
@@ -1083,6 +1116,11 @@ pub fn kinds() -> Vec<KindDecl> {
         .described(
             "Swing",
             "How far the even steps are pushed late, as a fraction of a sixteenth; 0 is straight.",
+        )
+        .int(ARRANGEMENT_FORMAT, 1..=FORMAT, 1)
+        .described(
+            "Format",
+            "Which shape the file's tracks are in: 1 holds steps, 2 holds notes. A new session is 2; an older file is upgraded when it opens.",
         );
     let arr = words(
         arr,
@@ -1115,7 +1153,7 @@ pub fn kinds() -> Vec<KindDecl> {
         .int("track.length", 4..=STEPS as i64, i64::from(track.length))
         .described(
             "Length",
-            "How many steps the track plays before it goes round again.",
+            "Superseded by the track's pattern, which sets how long it plays; older files are upgraded and nothing reads this.",
         )
         .unit("steps")
         .text(TRACK_LABEL, "")
@@ -1234,7 +1272,7 @@ pub fn kinds() -> Vec<KindDecl> {
         .int("drums.length", 4..=STEPS as i64, i64::from(track.length))
         .described(
             "Length",
-            "How many steps the track plays before it goes round again.",
+            "Superseded by the track's pattern, which sets how long it plays; older files are upgraded and nothing reads this.",
         )
         .unit("steps")
         .text(DRUMS_LABEL, "")
@@ -1306,6 +1344,105 @@ pub fn kinds() -> Vec<KindDecl> {
             step_number(n)
                 .map(|_| ())
                 .ok_or_else(|| format!("a beat is named 1 to {STEPS}"))
+        }),
+        Role::Structure,
+        false,
+        None,
+    );
+
+    // A track's pattern and its notes (epic 63): the content the steps and
+    // the grid's hits are views of.
+    let t = NodeType::new(PATTERN)
+        .in_categories(&[ARRANGEMENTS])
+        .int(
+            PATTERN_LENGTH,
+            i64::from(LENGTHS[0] * TICKS_PER_STEP)..=i64::from(STEPS as u32 * TICKS_PER_STEP),
+            i64::from(Track::default().length * TICKS_PER_STEP),
+        )
+        .described(
+            "Length",
+            "How long the track plays before it goes round again: 4, 8, 16, 32 or 64 sixteenths.",
+        )
+        .unit("ticks");
+    let t = words(
+        t,
+        "Pattern",
+        "The notes a track plays, over a length of time, looped.",
+        "arrangement",
+    );
+    push(
+        checked(t, Under::AnyTrack, |n| {
+            match n.value(PATTERN_LENGTH) {
+            Some(Value::Int(l))
+                if LENGTHS
+                    .iter()
+                    .any(|s| i64::from(s * TICKS_PER_STEP) == l) =>
+            {
+                Ok(())
+            }
+            other => Err(format!(
+                "{PATTERN_LENGTH} must be {LENGTHS:?} sixteenths of {TICKS_PER_STEP} ticks, not {other:?}"
+            )),
+        }
+        }),
+        Role::Structure,
+        false,
+        Some(1),
+    );
+
+    let note_ticks = 0..=NOTE_TICKS_MAX;
+    let t = NodeType::new(NOTE)
+        .in_categories(&[ARRANGEMENTS])
+        .bool(NOTE_ON, true)
+        .described("On", "Whether the note plays. A step switched off keeps its note, silent.")
+        .int(NOTE_START, note_ticks.clone(), 0)
+        .described("Start", "Where the note begins in its pattern, in ticks; 240 to a sixteenth.")
+        .unit("ticks")
+        .int(NOTE_LENGTH, note_ticks, 0)
+        .described(
+            "Length",
+            "How long the note is held, in ticks. Zero is the patch's own Hold time, and a hit plays out.",
+        )
+        .unit("ticks")
+        .int(
+            NOTE_PITCH,
+            -i64::from(PITCH_RANGE)..=i64::from(PITCH_RANGE),
+            0,
+        )
+        .described("Pitch", "How far the note is moved from the sample's own pitch.")
+        .unit("st")
+        .int(
+            NOTE_VELOCITY,
+            0..=i64::from(VELOCITY_MAX),
+            i64::from(VELOCITY_MAX),
+        )
+        .described("Velocity", "How hard the note is hit, as MIDI counts it; a hit is 1 or more.")
+        .reference(NOTE_LANE);
+    let t = words(
+        t,
+        "Note",
+        "One note in a pattern; in a drums track's pattern, one hit on a lane.",
+        "arrangement",
+    );
+    push(
+        checked(t, Under::Pattern, |n| {
+            let hit = match n.resolve(NOTE_LANE) {
+                None => false,
+                Some(l) if l.type_name() != LANE => {
+                    return Err(format!("{} is no lane", l.path()));
+                }
+                Some(l) => {
+                    let drums = n.parent().and_then(|p| p.parent()).map(|d| d.id());
+                    if l.parent().map(|d| d.id()) != drums {
+                        return Err("a hit names a lane of its own track".into());
+                    }
+                    true
+                }
+            };
+            match n.value(NOTE_VELOCITY) {
+                Some(Value::Int(0)) if hit => Err("a hit has a velocity of 1 or more".into()),
+                _ => Ok(()),
+            }
         }),
         Role::Structure,
         false,
@@ -1522,8 +1659,10 @@ pub trait ShardEdit {
     /// differs.
     fn set_track_label(&mut self, node: NodeId, label: &str) -> Result<()>;
     /// One track's steps or grid, length, fader and kit, writing only what
-    /// differs. A drums track's lanes have their hits written by place, and
-    /// no lane is ever added, removed, renamed or replayed here.
+    /// differs: the steps and hits are written as notes in its pattern
+    /// (`notes`), touching only the notes a step or hit shows differently.
+    /// A drums track's lanes have their hits written by place, and no lane
+    /// is ever added, removed, renamed or replayed here.
     fn write_track(&mut self, node: NodeId, track: &Track) -> Result<()>;
     /// A track's sidechain depth, release and Key only, writing only what
     /// differs. Who keys it is `Session::set_track_duck`'s, never written
@@ -1536,44 +1675,159 @@ pub trait ShardEdit {
     fn add_pool(&mut self, pool: &Pool) -> Result<Vec<(u64, NodeId)>>;
 }
 
-/// A step or beat: made when it stops being blank, removed when it becomes
-/// blank again, its fields written where they differ.
-trait PutCell {
-    fn put_cell<const N: usize>(
+/// What `write_track` writes notes with.
+trait NoteWrites {
+    /// The track's pattern, made when it has none.
+    fn pattern_for(&mut self, track: NodeId) -> Result<NodeId>;
+    /// `write_track`, its nudges typed at `write_tempo` when it is given.
+    fn write_track_at(
         &mut self,
-        owner: NodeId,
-        kind: &str,
-        index: usize,
-        blank: bool,
-        fields: [(&str, Value); N],
+        node: NodeId,
+        track: &Track,
+        write_tempo: Option<f32>,
     ) -> Result<()>;
+    fn write_steps(
+        &mut self,
+        pattern: NodeId,
+        steps: &[Step],
+        shown_at: f32,
+        written_at: f32,
+    ) -> Result<()>;
+    fn write_hits(&mut self, pattern: NodeId, lane: NodeId, hits: &[u8]) -> Result<()>;
 }
 
-impl PutCell for Edit<'_> {
-    fn put_cell<const N: usize>(
+impl NoteWrites for Edit<'_> {
+    fn write_track_at(
         &mut self,
-        owner: NodeId,
-        kind: &str,
-        index: usize,
-        blank: bool,
-        fields: [(&str, Value); N],
+        node: NodeId,
+        track: &Track,
+        write_tempo: Option<f32>,
     ) -> Result<()> {
-        let name = (index + 1).to_string();
-        let cell = self.at(owner).and_then(|o| o.child(&name)).map(|c| c.id());
-        match (cell, blank) {
-            (None, true) => Ok(()),
-            (Some(c), true) => self.remove(c),
-            (cell, false) => {
-                let c = match cell {
-                    Some(c) => c,
-                    None => self.add(owner, kind, &name)?,
-                };
-                for (key, value) in fields {
-                    self.put(c, key, value)?;
+        // The tempo the tree holds is the one the steps are shown at, so it
+        // is what a step's view is compared by. A nudge being written is
+        // typed at the tempo this write sets, when it sets one.
+        let shown_at = self
+            .at(node)
+            .and_then(|n| n.parent())
+            .and_then(|a| a.value("arrangement.tempo"))
+            .as_ref()
+            .and_then(as_f32)
+            .unwrap_or(Tracker::default().tempo);
+        let written_at = write_tempo.unwrap_or(shown_at);
+        let pattern = self.pattern_for(node)?;
+        self.put(pattern, PATTERN_LENGTH, int(track.length * TICKS_PER_STEP))?;
+        if let Some(kit) = &track.drums {
+            self.put(node, "drums.on", Value::Bool(kit.on))?;
+            self.put(node, "drums.gain", Value::Float(float(track.gain)))?;
+            self.put(node, "drums.tune", Value::Float(float(kit.tune)))?;
+            self.put(node, "drums.decay", Value::Float(float(kit.decay)))?;
+            self.write_duck(node, DRUMS_DUCK, track)?;
+            let lanes: Vec<NodeId> = self
+                .at(node)
+                .map(|n| n.order(LANES).iter().map(|l| l.id()).collect())
+                .unwrap_or_default();
+            for (&l, lane) in lanes.iter().zip(&kit.lanes) {
+                self.write_hits(pattern, l, &lane.hits)?;
+            }
+            return Ok(());
+        }
+        self.put(node, TRACK_GAIN, Value::Float(float(track.gain)))?;
+        self.write_duck(node, TRACK_DUCK, track)?;
+        self.write_steps(pattern, &track.steps, shown_at, written_at)
+    }
+
+    fn pattern_for(&mut self, track: NodeId) -> Result<NodeId> {
+        match self.at(track).and_then(notes::pattern_of) {
+            Some(p) => Ok(p.id()),
+            None => self.add_unique(track, PATTERN, PATTERN),
+        }
+    }
+
+    /// The notes of a melody track made to show `steps`. Only a step whose
+    /// view differs from what is wanted is touched, and only the fields that
+    /// differ: a note held 22 sixteenths, or off the grid, survives any edit
+    /// beside it, and a hold or a nudge that wasn't edited keeps its exact
+    /// ticks.
+    fn write_steps(
+        &mut self,
+        pattern: NodeId,
+        steps: &[Step],
+        shown_at: f32,
+        written_at: f32,
+    ) -> Result<()> {
+        let recs = self.at(pattern).map(notes::read_notes).unwrap_or_default();
+        let chosen = notes::chosen(&recs, |n| n.lane.is_none());
+        let blank = Step::default();
+        for (k, pick) in chosen.iter().enumerate() {
+            let want = steps.get(k).copied().unwrap_or(blank);
+            let at = (k as u32 * TICKS_PER_STEP) as i64;
+            match *pick {
+                Some(i) => {
+                    let have = notes::step_of(&recs[i], k, shown_at);
+                    if have == want {
+                        continue;
+                    }
+                    let node = recs[i].node;
+                    if want == blank {
+                        self.remove(node)?;
+                        continue;
+                    }
+                    self.put(node, NOTE_ON, Value::Bool(want.on))?;
+                    self.put(node, NOTE_PITCH, int(want.pitch))?;
+                    self.put(node, NOTE_VELOCITY, int(want.velocity))?;
+                    if want.hold != have.hold {
+                        self.put(
+                            node,
+                            NOTE_LENGTH,
+                            int(u32::from(want.hold) * TICKS_PER_STEP),
+                        )?;
+                    }
+                    if want.nudge != have.nudge {
+                        let start = at + i64::from(nudge_ticks(want.nudge, written_at));
+                        self.put(node, NOTE_START, int(start.max(0)))?;
+                    }
                 }
-                Ok(())
+                None if want == blank => {}
+                None => {
+                    let node = self.add_unique(pattern, NOTE, NOTE)?;
+                    let start = at + i64::from(nudge_ticks(want.nudge, written_at));
+                    self.put(node, NOTE_ON, Value::Bool(want.on))?;
+                    self.put(node, NOTE_START, int(start.max(0)))?;
+                    self.put(
+                        node,
+                        NOTE_LENGTH,
+                        int(u32::from(want.hold) * TICKS_PER_STEP),
+                    )?;
+                    self.put(node, NOTE_PITCH, int(want.pitch))?;
+                    self.put(node, NOTE_VELOCITY, int(want.velocity))?;
+                }
             }
         }
+        Ok(())
+    }
+
+    /// The hits on `lane` made to show `hits`, as `write_steps` does.
+    fn write_hits(&mut self, pattern: NodeId, lane: NodeId, hits: &[u8]) -> Result<()> {
+        let recs = self.at(pattern).map(notes::read_notes).unwrap_or_default();
+        let chosen = notes::chosen(&recs, |n| n.lane == Some(lane));
+        for (k, pick) in chosen.iter().enumerate() {
+            let want = hits.get(k).copied().unwrap_or(0).min(HIT_MAX);
+            let have = pick.map_or(0, |i| recs[i].velocity);
+            if have == want {
+                continue;
+            }
+            match (*pick, want) {
+                (Some(i), 0) => self.remove(recs[i].node)?,
+                (Some(i), v) => self.put(recs[i].node, NOTE_VELOCITY, int(v))?,
+                (None, v) => {
+                    let node = self.add_unique(pattern, NOTE, NOTE)?;
+                    self.put(node, NOTE_START, int(k as u32 * TICKS_PER_STEP))?;
+                    self.put(node, NOTE_VELOCITY, int(v))?;
+                    self.set_ref(node, NOTE_LANE, Ref::here(lane))?;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1688,6 +1942,9 @@ impl ShardEdit for Edit<'_> {
         )?;
         self.add(arr, "filter", "filter")?;
         self.add(arr, MASTER, "amp")?;
+        // The tempo before the tracks, which write their nudges at it.
+        self.put(arr, "arrangement.tempo", Value::Float(float(tracker.tempo)))?;
+        self.put(arr, ARRANGEMENT_FORMAT, int(FORMAT))?;
         for track in &tracker.tracks {
             self.add_track(arr, track)?;
         }
@@ -1728,9 +1985,6 @@ impl ShardEdit for Edit<'_> {
     }
 
     fn write_tracker(&mut self, arr: NodeId, tracker: &Tracker) -> Result<()> {
-        self.put(arr, "arrangement.tempo", Value::Float(float(tracker.tempo)))?;
-        self.put(arr, "arrangement.swing", Value::Float(float(tracker.swing)))?;
-
         let existing: Vec<NodeId> = self
             .at(arr)
             .map(|a| a.order(TRACKS).iter().map(|n| n.id()).collect())
@@ -1738,48 +1992,17 @@ impl ShardEdit for Edit<'_> {
         for (node, track) in existing.iter().zip(&tracker.tracks) {
             let drums = self.at(*node).map(|n| n.type_name() == DRUMS);
             if drums == Some(track.is_drums()) {
-                self.write_track(*node, track)?;
+                self.write_track_at(*node, track, Some(float(tracker.tempo) as f32))?;
             }
         }
-        Ok(())
+        // The tempo last: the tracks compare and write their nudges at the
+        // tempo the tree had, so a Set Tempo moves no note.
+        self.put(arr, "arrangement.tempo", Value::Float(float(tracker.tempo)))?;
+        self.put(arr, "arrangement.swing", Value::Float(float(tracker.swing)))
     }
 
     fn write_track(&mut self, node: NodeId, track: &Track) -> Result<()> {
-        if let Some(kit) = &track.drums {
-            self.put(node, "drums.on", Value::Bool(kit.on))?;
-            self.put(node, "drums.gain", Value::Float(float(track.gain)))?;
-            self.put(node, "drums.tune", Value::Float(float(kit.tune)))?;
-            self.put(node, "drums.decay", Value::Float(float(kit.decay)))?;
-            self.put(node, "drums.length", int(track.length))?;
-            self.write_duck(node, DRUMS_DUCK, track)?;
-            let lanes: Vec<NodeId> = self
-                .at(node)
-                .map(|n| n.order(LANES).iter().map(|l| l.id()).collect())
-                .unwrap_or_default();
-            for (&l, lane) in lanes.iter().zip(&kit.lanes) {
-                for i in 0..STEPS {
-                    let hit = lane.hits.get(i).copied().unwrap_or(0);
-                    self.put_cell(l, BEAT, i, hit == 0, [(BEAT_VELOCITY, int(hit))])?;
-                }
-            }
-            return Ok(());
-        }
-        self.put(node, "track.length", int(track.length))?;
-        self.put(node, TRACK_GAIN, Value::Float(float(track.gain)))?;
-        self.write_duck(node, TRACK_DUCK, track)?;
-        let blank = Step::default();
-        for i in 0..STEPS {
-            let s = track.steps.get(i).copied().unwrap_or(blank);
-            let fields = [
-                ("step.on", Value::Bool(s.on)),
-                ("step.pitch", int(s.pitch)),
-                ("step.hold", int(s.hold)),
-                ("step.velocity", int(s.velocity)),
-                ("step.nudge", int(s.nudge)),
-            ];
-            self.put_cell(node, STEP, i, s == blank, fields)?;
-        }
-        Ok(())
+        self.write_track_at(node, track, None)
     }
 
     fn write_duck(&mut self, node: NodeId, keys: DuckKeys, track: &Track) -> Result<()> {

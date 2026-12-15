@@ -191,7 +191,13 @@ fn a_tracker_round_trips_through_the_tree() {
         pitch: -7,
         hold: HOLD_MAX,
         velocity: 40,
+        nudge: 12,
+    };
+    // Early, which the first step can't be: nothing starts before its pattern.
+    first.steps[2] = Step {
+        on: true,
         nudge: -12,
+        ..Step::default()
     };
     first.steps[STEPS - 1] = Step {
         on: true,
@@ -531,4 +537,275 @@ fn every_patch_saves_and_opens_with_its_order_and_the_tracks_patch() {
         .collect();
     assert_eq!(names, ["Patch 1", "Patch 2"]);
     assert_eq!(track_patch(&back).map(|p| p.id()), Some(second));
+}
+
+// ---- notes (epic 63, story 4) ----
+
+use super::notes::{self, NoteRec};
+
+fn track_node(doc: &Document<Shard>, place: usize) -> NodeId {
+    doc.tree()
+        .at("/arrangements/arrangement")
+        .unwrap()
+        .order(TRACKS)[place]
+        .id()
+}
+
+fn notes_of(doc: &Document<Shard>, track: NodeId) -> Vec<NoteRec> {
+    notes::read_notes(notes::pattern_of(doc.tree().get(track).unwrap()).unwrap())
+}
+
+fn write(doc: &mut Document<Shard>, f: impl FnOnce(&mut Tracker)) {
+    let arr = id(doc, "/arrangements/arrangement");
+    let mut t = doc.projection().tracker.clone();
+    f(&mut t);
+    doc.edit("Edit", |tx| tx.write_tracker(arr, &t)).unwrap();
+}
+
+/// A new session with its steps and hits cleared: the default tracks hold a
+/// starting pattern.
+fn blank_session() -> Document<Shard> {
+    let mut doc = new_session();
+    write(&mut doc, |t| {
+        for track in &mut t.tracks {
+            track.steps = vec![Step::default(); STEPS];
+            for lane in track.drums.iter_mut().flat_map(|k| &mut k.lanes) {
+                lane.hits = vec![0; STEPS];
+            }
+        }
+    });
+    doc
+}
+
+/// Notes a file or a script can hold and the steps can't: one held 22
+/// sixteenths, and some between the grid's steps.
+fn with_loose_notes(doc: &mut Document<Shard>, track: NodeId) {
+    let pattern = notes::pattern_of(doc.tree().get(track).unwrap())
+        .unwrap()
+        .id();
+    doc.edit("Loose", |tx| {
+        let long = tx.add_unique(pattern, NOTE, NOTE)?;
+        tx.set_value(long, NOTE_LENGTH, Value::Int(22 * 240))?;
+        tx.set_value(long, NOTE_PITCH, Value::Int(-12))?;
+        // Beyond any step's reach: 100 ticks is 52 from the first step and
+        // 140 from the second.
+        for (start, pitch) in [(100, 3), (2 * 240 + 130, 4)] {
+            let n = tx.add_unique(pattern, NOTE, NOTE)?;
+            tx.set_value(n, NOTE_START, Value::Int(start))?;
+            tx.set_value(n, NOTE_PITCH, Value::Int(pitch))?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_step_edit_keeps_every_note_it_did_not_touch_exactly() {
+    let mut doc = blank_session();
+    let track = track_node(&doc, 0);
+    with_loose_notes(&mut doc, track);
+    let before = notes_of(&doc, track);
+    assert_eq!(before.len(), 3);
+    // The long note shows as step 1, held to the limit, the others unseen.
+    let shown = doc.projection().tracker.tracks[0].steps.clone();
+    assert!(shown[0].on && shown[0].hold == HOLD_MAX && shown[0].pitch == -12);
+    assert_eq!(shown.iter().filter(|s| **s != Step::default()).count(), 1);
+
+    // Paint a step beside them, and change the long note's pitch.
+    write(&mut doc, |t| {
+        t.tracks[0].steps[8] = Step {
+            on: true,
+            ..Step::default()
+        };
+        t.tracks[0].steps[0].pitch = 7;
+    });
+    let after = notes_of(&doc, track);
+    assert_eq!(after.len(), 4);
+    for b in &before {
+        let a = after
+            .iter()
+            .find(|a| a.node == b.node)
+            .expect("it is still there");
+        let want = if b.length == 22 * 240 {
+            NoteRec { pitch: 7, ..*b }
+        } else {
+            *b
+        };
+        assert_eq!(*a, want, "only the pitch edit moved a note");
+    }
+    assert_eq!(after.iter().find(|n| n.start == 8 * 240).unwrap().length, 0);
+
+    // Editing its hold is what sets its length.
+    write(&mut doc, |t| t.tracks[0].steps[0].hold = 3);
+    assert_eq!(
+        notes_of(&doc, track)
+            .iter()
+            .find(|n| n.node == before[0].node || n.length == 3 * 240)
+            .unwrap()
+            .length,
+        3 * 240
+    );
+    // Clearing a step removes its note, and only that one.
+    write(&mut doc, |t| t.tracks[0].steps[8] = Step::default());
+    assert_eq!(notes_of(&doc, track).len(), 3);
+}
+
+#[test]
+fn a_step_switched_off_keeps_its_note_silent() {
+    let mut doc = blank_session();
+    let track = track_node(&doc, 0);
+    let on = Step {
+        on: true,
+        pitch: 5,
+        hold: 2,
+        velocity: 70,
+        nudge: 0,
+    };
+    write(&mut doc, |t| t.tracks[0].steps[3] = on);
+    write(&mut doc, |t| t.tracks[0].steps[3].on = false);
+    let n = notes_of(&doc, track);
+    assert_eq!(n.len(), 1);
+    assert!(!n[0].on);
+    assert_eq!((n[0].pitch, n[0].length, n[0].velocity), (5, 480, 70));
+    write(&mut doc, |t| t.tracks[0].steps[3].on = true);
+    assert_eq!(doc.projection().tracker.tracks[0].steps[3], on);
+}
+
+#[test]
+fn a_nudge_is_ticks_at_the_tempo_and_a_tempo_change_moves_no_note() {
+    let mut doc = blank_session();
+    let track = track_node(&doc, 0);
+    write(&mut doc, |t| {
+        t.tempo = 100.0;
+        t.tracks[0].steps[2] = Step {
+            on: true,
+            nudge: -10,
+            ..Step::default()
+        };
+    });
+    // -10 ms at 100 bpm is -16 ticks.
+    assert_eq!(notes_of(&doc, track)[0].start, 2 * 240 - 16);
+    let before = notes_of(&doc, track);
+    // Set Tempo sends the steps back as they were shown, at the new tempo.
+    write(&mut doc, |t| t.tempo = 150.0);
+    assert_eq!(
+        notes_of(&doc, track),
+        before,
+        "a tempo change rewrites no note"
+    );
+    // Shown at the new tempo: the same ticks, fewer milliseconds.
+    assert_eq!(doc.projection().tracker.tracks[0].steps[2].nudge, -7);
+    // And sent back as shown, still no note moved.
+    write(&mut doc, |_| {});
+    assert_eq!(notes_of(&doc, track), before);
+}
+
+#[test]
+fn the_first_step_cannot_start_before_its_pattern() {
+    let mut doc = blank_session();
+    let track = track_node(&doc, 0);
+    write(&mut doc, |t| {
+        t.tracks[0].steps[0] = Step {
+            on: true,
+            nudge: -12,
+            ..Step::default()
+        }
+    });
+    assert_eq!(notes_of(&doc, track)[0].start, 0);
+}
+
+#[test]
+fn a_hit_is_a_note_naming_its_lane_and_a_loose_one_is_unseen() {
+    let mut doc = blank_session();
+    let drums = track_node(&doc, 1);
+    let lanes: Vec<NodeId> = lanes(doc.tree().get(drums).unwrap())
+        .iter()
+        .map(|l| l.id())
+        .collect();
+    write(&mut doc, |t| {
+        let kit = t.tracks[1].drums.as_mut().unwrap();
+        kit.lanes[2].hits[4] = 90;
+    });
+    let hits: Vec<NoteRec> = notes_of(&doc, drums)
+        .into_iter()
+        .filter(|n| n.lane == Some(lanes[2]))
+        .collect();
+    assert_eq!(hits.len(), 1);
+    assert_eq!((hits[0].start, hits[0].velocity), (4 * 240, 90));
+
+    // A hit off the grid, on lane 2, shows on no step and survives an edit.
+    let pattern = notes::pattern_of(doc.tree().get(drums).unwrap())
+        .unwrap()
+        .id();
+    doc.edit("Loose", |tx| {
+        let n = tx.add_unique(pattern, NOTE, NOTE)?;
+        tx.set_value(n, NOTE_START, Value::Int(5 * 240 + 100))?;
+        tx.set_ref(n, NOTE_LANE, Ref::here(lanes[2]))
+    })
+    .unwrap();
+    assert_eq!(
+        doc.projection().tracker.tracks[1]
+            .drums
+            .as_ref()
+            .unwrap()
+            .lanes[2]
+            .hits
+            .iter()
+            .filter(|h| **h != 0)
+            .count(),
+        1
+    );
+    write(&mut doc, |t| {
+        t.tracks[1].drums.as_mut().unwrap().lanes[2].hits[4] = 0;
+    });
+    let left = notes_of(&doc, drums);
+    assert!(
+        left.iter().any(|n| n.start == 5 * 240 + 100),
+        "the loose hit stays"
+    );
+    assert!(!left
+        .iter()
+        .any(|n| n.start == 4 * 240 && n.lane == Some(lanes[2])));
+}
+
+#[test]
+fn a_hit_names_a_lane_of_its_own_track_only() {
+    let mut doc = blank_session();
+    let drums = track_node(&doc, 1);
+    let melody = track_node(&doc, 0);
+    let lane = lanes(doc.tree().get(drums).unwrap())[0].id();
+    let mel_pattern = notes::pattern_of(doc.tree().get(melody).unwrap())
+        .unwrap()
+        .id();
+    assert!(doc
+        .edit("Hit", |tx| {
+            let n = tx.add_unique(mel_pattern, NOTE, NOTE)?;
+            tx.set_ref(n, NOTE_LANE, Ref::here(lane))
+        })
+        .is_err());
+    let pattern = notes::pattern_of(doc.tree().get(drums).unwrap())
+        .unwrap()
+        .id();
+    assert!(doc
+        .edit("Hit", |tx| {
+            let n = tx.add_unique(pattern, NOTE, NOTE)?;
+            tx.set_value(n, NOTE_VELOCITY, Value::Int(0))?;
+            tx.set_ref(n, NOTE_LANE, Ref::here(lane))
+        })
+        .is_err());
+}
+
+#[test]
+fn a_track_with_no_pattern_plays_sixteen_and_a_write_makes_one() {
+    let mut doc = blank_session();
+    let track = track_node(&doc, 0);
+    let pattern = notes::pattern_of(doc.tree().get(track).unwrap())
+        .unwrap()
+        .id();
+    doc.edit("Strip", |tx| tx.remove(pattern)).unwrap();
+    let t = &doc.projection().tracker.tracks[0];
+    assert_eq!(t.length, 16);
+    assert!(t.steps.iter().all(|s| *s == Step::default()));
+    write(&mut doc, |t| t.tracks[0].steps[1].on = true);
+    assert_eq!(notes_of(&doc, track).len(), 1);
 }

@@ -13,7 +13,7 @@ A row of steps that plays one patch as a melody.
 | Control | Range | Default | What it does |
 |---|---|---|---|
 | Level | 0 to 2 | 1 | The track's fader; 1 leaves the patch as it is. |
-| Length | 4 steps to 64 steps | 16 steps | How many steps the track plays before it goes round again. |
+| Length | 4 steps to 64 steps | 16 steps | Superseded by the track's pattern, which sets how long it plays; older files are upgraded and nothing reads this. |
 | Name | text | empty | What the track is called; empty shows its place. |
 | Mute | on or off | off | Silences the track. Kept in the file, not in the undo history. |
 | Solo | on or off | off | Plays only the soloed tracks. Kept in the file, not in the undo history. |

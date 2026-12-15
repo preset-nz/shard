@@ -78,8 +78,14 @@ drums tracks (`drums` nodes, story d). The *k*-th melody track plays its own
 patch on engine voice *k*, through its own feed (`session::VoiceFeed`: bank,
 steps, readings, fader, switch and swap slots); the *k*-th drums track plays
 engine kit *k* through `session::KitFeed`. A drums track's lanes (epic 49)
-are `lane` nodes in its order `lanes`, the grid's, each owning its hits as
-`beat` children; a new drums track is written with four. Each lane node
+are `lane` nodes in its order `lanes`, the grid's; a new drums track is written with four.
+**Notes are what a track holds** (epic 63, format 2): each track has one
+`pattern` child, and each step or hit is a `note` in it (a hit names its lane
+by `note.lane`). The webview and the engine's step words still see `steps` and
+each lane's `hits`, read out of the notes by `object_model::notes` and written
+back touching only the notes that changed, so a note off the grid survives an
+edit beside it. A file below `arrangement.format` 2 is upgraded as text before
+rhizome reads it (`upgrade.rs`); never read a `.shard` any other way. Each lane node
 holds one kit slot for its life (`Sent::kit_slots`), so the grid's order
 never reaches the engine. Map a track's place to its voice
 or kit only through `tracker::Slot` (`Tracker::slots`), never by index. The **current patch** (epic 10) is the session's, not the
