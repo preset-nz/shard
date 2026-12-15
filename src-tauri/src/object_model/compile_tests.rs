@@ -54,8 +54,11 @@ fn a_new_session_compiles_to_todays_banks_bit_for_bit() {
     let mut tracker = plan.tracker.clone();
     assert!(tracker.tracks[0].patch.is_some());
     tracker.tracks[0].patch = None;
-    assert_eq!(tracker, Tracker::default());
-    assert_eq!(plan.tracker.params(0), Tracker::default().params(0));
+    // Its notes are what the default's steps and hits make.
+    let mut fresh = Tracker::default();
+    fresh.settle();
+    assert_eq!(tracker, fresh);
+    crate::tracker::oracle::assert_notes_play_as_steps_did(&plan.tracker);
     assert_eq!(plan.modulation, crate::modulation::Modulation::default());
 }
 
@@ -234,7 +237,9 @@ fn a_tracker_round_trips_through_the_tree() {
     let (arr, _) = tree
         .edit("Arrangement", |tx| tx.add_arrangement(&tracker))
         .unwrap();
-    assert_eq!(read_tracker(tree.get(arr).unwrap()), tracker);
+    let mut want = tracker.clone();
+    want.settle();
+    assert_eq!(read_tracker(tree.get(arr).unwrap()), want);
 }
 
 #[test]
@@ -388,14 +393,26 @@ fn writing_a_tracker_writes_only_what_differs() {
     t.tracks[0].steps[7].pitch = 5;
     let (_, commit) = doc.edit("Steps", |tx| tx.write_tracker(arr, &t)).unwrap();
     assert!(commit.is_some());
-    assert_eq!(doc.projection().tracker, t);
+    let mut want = t.clone();
+    want.settle();
+    assert_eq!(doc.projection().tracker, want);
 
-    let (_, again) = doc.edit("Steps", |tx| tx.write_tracker(arr, &t)).unwrap();
+    // The tracker as the session holds it, sent back: no edit.
+    let held = doc.projection().tracker.clone();
+    let (_, again) = doc
+        .edit("Steps", |tx| tx.write_tracker(arr, &held))
+        .unwrap();
     assert!(again.is_none(), "the same tracker is no edit");
 
-    doc.edit("Steps", |tx| tx.write_tracker(arr, &blank))
+    // Steps sent back as they were: the blank step's note goes, the rest stay.
+    let mut cleared = held.clone();
+    cleared.tracks[0].steps[7] = Step::default();
+    doc.edit("Steps", |tx| tx.write_tracker(arr, &cleared))
         .unwrap();
-    assert_eq!(doc.projection().tracker, blank);
+    let mut back = doc.projection().tracker.clone();
+    back.tempo = blank.tempo;
+    assert_eq!(back.tracks[0].steps, blank.tracks[0].steps);
+    assert_eq!(back.tracks[0].notes, blank.tracks[0].notes);
     let track = doc.tree().get(arr).unwrap().order(TRACKS)[0];
     assert!(track.child("8").is_none(), "a blank step leaves no node");
 }
@@ -541,7 +558,8 @@ fn every_patch_saves_and_opens_with_its_order_and_the_tracks_patch() {
 
 // ---- notes (epic 63, story 4) ----
 
-use super::notes::{self, NoteRec};
+use super::notes;
+use crate::tracker::Note as NoteRec;
 
 fn track_node(doc: &Document<Shard>, place: usize) -> NodeId {
     doc.tree()
@@ -552,7 +570,9 @@ fn track_node(doc: &Document<Shard>, place: usize) -> NodeId {
 }
 
 fn notes_of(doc: &Document<Shard>, track: NodeId) -> Vec<NoteRec> {
-    notes::read_notes(notes::pattern_of(doc.tree().get(track).unwrap()).unwrap())
+    let node = doc.tree().get(track).unwrap();
+    let lanes: Vec<NodeId> = lanes(node).iter().map(|l| l.id()).collect();
+    notes::read_notes(notes::pattern_of(node).unwrap(), &lanes)
 }
 
 fn write(doc: &mut Document<Shard>, f: impl FnOnce(&mut Tracker)) {
@@ -728,7 +748,7 @@ fn a_hit_is_a_note_naming_its_lane_and_a_loose_one_is_unseen() {
     });
     let hits: Vec<NoteRec> = notes_of(&doc, drums)
         .into_iter()
-        .filter(|n| n.lane == Some(lanes[2]))
+        .filter(|n| n.lane == Some(2))
         .collect();
     assert_eq!(hits.len(), 1);
     assert_eq!((hits[0].start, hits[0].velocity), (4 * 240, 90));
@@ -763,9 +783,7 @@ fn a_hit_is_a_note_naming_its_lane_and_a_loose_one_is_unseen() {
         left.iter().any(|n| n.start == 5 * 240 + 100),
         "the loose hit stays"
     );
-    assert!(!left
-        .iter()
-        .any(|n| n.start == 4 * 240 && n.lane == Some(lanes[2])));
+    assert!(!left.iter().any(|n| n.start == 4 * 240 && n.lane == Some(2)));
 }
 
 #[test]
@@ -808,4 +826,207 @@ fn a_track_with_no_pattern_plays_sixteen_and_a_write_makes_one() {
     assert!(t.steps.iter().all(|s| *s == Step::default()));
     write(&mut doc, |t| t.tracks[0].steps[1].on = true);
     assert_eq!(notes_of(&doc, track).len(), 1);
+}
+
+// ---- notes are the truth (epic 63, story 5) ----
+
+/// A session holding what steps can't: a bass note held 22 sixteenths, two
+/// notes between the grid's steps, and drum hits off the grid on the kit's
+/// lanes. The same session is `sketches/notes/long-and-off-grid.shard`.
+fn long_and_off_grid(r: &crate::session_tests::Rig) {
+    // Start from empty tracks: the default ones hold a starting pattern.
+    let mut t = r.session.tracker();
+    for track in &mut t.tracks {
+        track.steps = vec![Step::default(); STEPS];
+        for lane in track.drums.iter_mut().flat_map(|k| &mut k.lanes) {
+            lane.hits = vec![0; STEPS];
+        }
+        // Drums that sound, and a tempo at which 22 sixteenths is 5.5 s.
+        if let Some(kit) = &mut track.drums {
+            kit.on = true;
+        }
+    }
+    t.tempo = 60.0;
+    r.session.set_tracker(t).unwrap();
+    // A bass that holds each note for its length, so the long one is heard
+    // long: an FM tone, gated by the note.
+    for (id, value) in [
+        ("material.on", 0.0),
+        ("fm.on", 1.0),
+        ("fm.freq", 55.0),
+        ("fm.index", 2.0),
+        ("patch.length", 2.0),
+        ("env.on", 1.0),
+        ("env.attack", 5.0),
+        ("env.release", 80.0),
+    ] {
+        r.session.set_param(id, value).unwrap();
+    }
+    let (bass, drums, lanes) = r.session.read(|doc| {
+        let (bass, drums) = (track_node(doc, 0), track_node(doc, 1));
+        let lanes: Vec<NodeId> = lanes(doc.tree().get(drums).unwrap())
+            .iter()
+            .map(|l| l.id())
+            .collect();
+        (bass, drums, lanes)
+    });
+    let (bass_pattern, drum_pattern) = r.session.read(|doc| {
+        let of = |t| notes::pattern_of(doc.tree().get(t).unwrap()).unwrap().id();
+        (of(bass), of(drums))
+    });
+    r.session
+        .edit("Loose notes", None, |tx| {
+            let long = tx.add_unique(bass_pattern, NOTE, NOTE)?;
+            tx.set_value(long, NOTE_LENGTH, Value::Int(22 * 240))?;
+            tx.set_value(long, NOTE_PITCH, Value::Int(-12))?;
+            // Beyond any step's reach: 100 ticks is 52 from the first step
+            // and 140 from the second.
+            for (start, pitch) in [(100, 3), (2 * 240 + 130, 4)] {
+                let n = tx.add_unique(bass_pattern, NOTE, NOTE)?;
+                tx.set_value(n, NOTE_START, Value::Int(start))?;
+                tx.set_value(n, NOTE_PITCH, Value::Int(pitch))?;
+            }
+            // Two hits on the grid, and three that no step shows.
+            for (start, lane, velocity) in [
+                (0, 0, 127),
+                (8 * 240, 1, 110),
+                (5 * 240 + 100, 2, 90),
+                (9 * 240 - 70, 2, 70),
+                (13 * 240 + 120, 1, 100),
+            ] {
+                let n = tx.add_unique(drum_pattern, NOTE, NOTE)?;
+                tx.set_value(n, NOTE_START, Value::Int(start))?;
+                tx.set_value(n, NOTE_VELOCITY, Value::Int(velocity))?;
+                tx.set_ref(n, NOTE_LANE, Ref::here(lanes[lane]))?;
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn held(r: &crate::session_tests::Rig, track: usize) -> Vec<crate::tracker::Note> {
+    r.session.tracker().tracks[track].notes.clone()
+}
+
+#[test]
+fn notes_no_step_can_show_survive_every_edit_undo_and_save() {
+    use crate::tracker::Edit;
+    let dir = std::env::temp_dir().join(format!("shard-notes-truth-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("loose.shard");
+    let r = crate::session_tests::rig();
+    long_and_off_grid(&r);
+    r.session.save(&file).unwrap();
+    let r = crate::session_tests::rig();
+    r.session.open(&file).unwrap();
+    let bass = held(&r, 0);
+    let drums = held(&r, 1);
+    assert_eq!((bass.len(), drums.len()), (3, 5));
+    // Steps show the long note as step 1 and a hit by step, and no more.
+    let shown = r.session.tracker();
+    assert_eq!(shown.tracks[0].steps.iter().filter(|s| s.on).count(), 1);
+    assert_eq!(shown.tracks[0].steps[0].hold, HOLD_MAX);
+
+    // What the engine is handed is the notes: the long one at its length, the
+    // others at their own ticks, off the grid.
+    let play = shown.voice(0);
+    let ticks: Vec<(u32, u32)> = play.events.iter().map(|e| (e.tick, e.length)).collect();
+    assert_eq!(
+        ticks,
+        vec![(0, 22 * 240), (100, 0), (2 * 240 + 130, 0)],
+        "each note at its own tick and length"
+    );
+    let slots = [0, 1, 2, 3];
+    let (hits, _, _) = shown.kit(0, &slots).unwrap();
+    let at: Vec<(u32, u8)> = hits.events.iter().map(|e| (e.tick, e.lane)).collect();
+    assert_eq!(
+        at,
+        vec![
+            (0, 0),
+            (5 * 240 + 100, 2),
+            (8 * 240, 1),
+            (9 * 240 - 70, 2),
+            (13 * 240 + 120, 1)
+        ]
+    );
+
+    // A step edit beside them leaves them be.
+    let mut next = r.session.tracker();
+    next.tracks[0].steps[8].on = true;
+    r.session.set_tracker(next).unwrap();
+    let after = held(&r, 0);
+    assert_eq!(after.len(), 4);
+    for n in &bass {
+        assert!(after.contains(n), "{n:?} is still as it was");
+    }
+    r.session.undo().unwrap();
+    assert_eq!(held(&r, 0), bass, "undone, exactly");
+
+    // Every whole-pattern edit: the long note keeps its length, the off-grid
+    // ones their distance from their step, unless the edit is meant to move
+    // them.
+    for edit in [
+        Edit::Transpose {
+            semis: 3,
+            bar: None,
+        },
+        Edit::Rotate { by: 2 },
+        Edit::RepeatBar { from: 0 },
+        Edit::ClearBar { bar: 1 },
+        Edit::Duplicate,
+    ] {
+        r.session.edit_tracker(0, &edit).unwrap();
+        let now = held(&r, 0);
+        assert!(
+            now.iter().any(|n| n.length == 22 * 240),
+            "{edit:?} kept the long note"
+        );
+        assert!(
+            now.iter().filter(|n| n.start % 240 == 100).count() >= 1,
+            "{edit:?} kept a note 100 ticks off its step"
+        );
+        r.session.undo().unwrap();
+        assert_eq!(held(&r, 0), bass, "{edit:?} undone, exactly");
+    }
+
+    // Saved and opened again, nothing moved.
+    let again = dir.join("again.shard");
+    r.session.save(&again).unwrap();
+    let c = crate::session_tests::rig();
+    c.session.open(&again).unwrap();
+    assert_eq!(held(&c, 0), bass);
+    assert_eq!(held(&c, 1), drums);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `sketches/notes/long-and-off-grid.shard`, the file to open in the window
+/// to see a long note and off-grid hits. A check writes nothing: it holds the
+/// committed file to what `long_and_off_grid` builds, note for note.
+/// `SHARD_WRITE_SKETCHES=1 cargo test long_and_off_grid` rewrites it.
+#[test]
+fn the_long_and_off_grid_sketch_is_what_the_test_builds() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("sketches/notes/long-and-off-grid.shard");
+    if std::env::var_os("SHARD_WRITE_SKETCHES").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let r = crate::session_tests::rig();
+        long_and_off_grid(&r);
+        r.session.save(&path).unwrap();
+    }
+    let want = crate::session_tests::rig();
+    long_and_off_grid(&want);
+
+    let have = crate::session_tests::rig();
+    let report = have
+        .session
+        .open(&path)
+        .expect("run with SHARD_WRITE_SKETCHES=1 to write it");
+    assert!(report.unknown.is_empty() && report.refused.is_empty());
+    for track in 0..2 {
+        assert_eq!(held(&have, track), held(&want, track), "track {track}");
+    }
+    let bass = held(&have, 0);
+    assert!(bass.iter().any(|n| n.length == 22 * 240));
 }

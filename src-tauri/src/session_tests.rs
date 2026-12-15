@@ -223,14 +223,10 @@ fn a_pattern_edit_is_one_undo_and_one_that_changes_nothing_is_none() {
         .edit_tracker(0, &tracker::Edit::ClearBar { bar: 0 })
         .unwrap();
     assert!(!r.session.tracker().tracks[0].steps[0].on);
-    assert_eq!(
-        r.voice(0).steps.load().pattern & 0xFFFF,
-        0,
-        "the engine hears it"
-    );
+    assert_eq!(r.voice_steps(0).pattern & 0xFFFF, 0, "the engine hears it");
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Clear a bar"));
     assert_eq!(r.session.tracker(), before);
-    assert_eq!(r.voice(0).steps.load().pattern & 0xFFFF, 0x1111);
+    assert_eq!(r.voice_steps(0).pattern & 0xFFFF, 0x1111);
 
     // A bar that is already empty, or does not exist, leaves no step.
     r.session
@@ -247,7 +243,7 @@ fn every_track_plays_its_steps_and_selecting_is_not_an_edit() {
     let r = rig();
     // There is no mode: the first track's voice follows its steps, on a
     // transport that always runs.
-    assert!(r.voice(0).steps.load().on, "the engine plays the steps");
+    assert!(r.voice_steps(0).on, "the engine plays the steps");
     assert!(r.voices.transport.load().on);
     assert!(r.voice(0).active.load(std::sync::atomic::Ordering::Relaxed));
     r.session.select_track(0).unwrap();
@@ -264,7 +260,7 @@ fn every_track_plays_its_steps_and_selecting_is_not_an_edit() {
         .edit_tracker(0, &tracker::Edit::ClearBar { bar: 0 })
         .unwrap();
     r.session.undo().unwrap();
-    assert!(r.voice(0).steps.load().on);
+    assert!(r.voice_steps(0).on);
     assert!(
         r.session.tracker().tracks[0].steps[0].on,
         "and restored the steps"

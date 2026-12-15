@@ -55,6 +55,8 @@ use crate::session::Session;
 #[cfg(test)]
 use crate::tracker::IN_ORDER;
 use crate::tracker::{Track, Tracker};
+#[cfg(test)]
+use shard_dsp::schedule::TICKS_PER_STEP;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -282,10 +284,15 @@ fn a_sketch_writes_its_tracker_values_and_chain() {
     assert_eq!(r.arrangement.get_by_id("arrangement.amp.gain"), Some(0.7));
     let t = r.session.tracker();
     assert_eq!(t.tracks[0].gain, 0.8);
-    let (grid, sound, gain) = t.kit(0, &IN_ORDER).expect("the drums track");
+    let (hits, sound, gain) = t.kit(0, &IN_ORDER).expect("the drums track");
+    let on_lane_0 = |tick| hits.events.iter().find(|e| e.lane == 0 && e.tick == tick);
     assert_eq!(
-        (grid.length, grid.hits[0][0], grid.hits[0][1]),
-        (32, 110, 0)
+        (
+            hits.length / TICKS_PER_STEP,
+            on_lane_0(0).map(|e| e.velocity),
+            on_lane_0(TICKS_PER_STEP).is_some()
+        ),
+        (32, Some(110), false)
     );
     assert_eq!((sound.on, sound.tune, gain), (true, -2.0, 0.7));
     let order = fx::order_of(&r.bank);

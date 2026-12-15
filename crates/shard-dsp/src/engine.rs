@@ -3268,6 +3268,57 @@ mod tests {
         assert!(v[360..399].iter().all(|p| *p == 0.0));
     }
 
+    #[test]
+    fn a_note_held_twenty_two_sixteenths_sounds_for_twenty_two() {
+        // A note from a schedule, as the app hands one: no step can hold
+        // this long. At 120 bpm a sixteenth is 125 ms, so 22 of them are
+        // 2.75 s, 550 blocks, in a 32-step loop of 800.
+        use crate::schedule::{Event, Schedule, TICKS_PER_STEP};
+        let mut e = Engine::new(48_000.0, 64);
+        e.set_source(tone(96_000));
+        let play = StepParams {
+            on: true,
+            length: 32,
+            ..Default::default()
+        };
+        e.set_transport(&play);
+        e.set_voice_on(0, true);
+        e.set_voice_schedule(
+            0,
+            Schedule::from_notes(
+                32 * TICKS_PER_STEP,
+                [Event {
+                    tick: 0,
+                    length: 22 * TICKS_PER_STEP,
+                    pitch: 0,
+                    velocity: 127,
+                    lane: 0,
+                    swung: false,
+                }],
+            ),
+        );
+        let bank = ParamBank::new();
+        set(&bank, "material.on", 0.0);
+        set(&bank, "fm.on", 1.0);
+        set(&bank, "fm.index", 0.0);
+        set(&bank, "patch.length", HOLD);
+        set(&bank, "patch.hold", 100.0);
+        set(&bank, "env.on", 0.0);
+        e.set_playing(true);
+        let mut out = vec![0.0; 480];
+        let v: Vec<f32> = (0..790)
+            .map(|_| {
+                e.process_block(&mut out, &bank);
+                out.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+            })
+            .collect();
+        assert!(v[5..545].iter().all(|p| *p > 0.5), "the long note broke up");
+        assert!(
+            v[560..785].iter().all(|p| *p == 0.0),
+            "sound after its 22 sixteenths"
+        );
+    }
+
     /// Peaks per 5 ms block of two held steps, a half bar apart, with the
     /// given velocities (steps one and nine).
     fn two_velocities(first: u8, second: u8) -> Vec<f32> {

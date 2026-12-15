@@ -60,7 +60,7 @@ fn alone_voices_the_current_patch_on_audition_even_when_a_track_plays_it() {
             "{mode:?}: a kit plays"
         );
         assert_eq!(size(&r, AUDITION), 120.0, "{mode:?}: the current patch");
-        let steps = r.voice(AUDITION).steps.load();
+        let steps = r.voice_steps(AUDITION);
         assert!(!steps.on, "{mode:?}: steps are off");
         assert_eq!(r.voice(AUDITION).gain(), 1.0, "{mode:?}: unity");
         assert_eq!(r.voices.shown(), Some(AUDITION));
@@ -94,7 +94,7 @@ fn alone_plays_even_with_every_voice_on_a_track() {
     r.session.set_play_mode(PlayMode::Loop);
     assert!(active(&r, AUDITION));
     assert!((0..AUDITION).all(|i| !active(&r, i)));
-    assert!(!r.voice(AUDITION).steps.load().on);
+    assert!(!r.voice_steps(AUDITION).on);
 }
 
 #[test]
