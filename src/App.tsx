@@ -151,13 +151,14 @@ import { NodeCard } from '@/components/NodeCard';
 import { PaneHeader } from '@/components/PaneHeader';
 import type { ParamRowContext } from '@/components/ParamRow';
 import { PatchPreview } from '@/components/PatchPreview';
-import { PatternEditor } from '@/components/PatternEditor';
+import { type MelodyView, PatternEditor } from '@/components/PatternEditor';
 import { SceneView } from '@/components/SceneView';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { type LaneUi, StepStrip } from '@/components/StepStrip';
 import { TrackFader } from '@/components/TrackFader';
 import { editorClipOf, editTargets, selectedClip } from '@/components/timeline/clipCommands';
 import { barFloor } from '@/components/timeline/gestures';
+import { PatternRoll, type RollFocus, type RollHandle } from '@/components/timeline/PatternRoll';
 import type { LaneActions } from '@/components/timeline/TimelineLane';
 import { TimelineView } from '@/components/timeline/TimelineView';
 import { BAR_TICKS } from '@/components/timeline/timelineMath';
@@ -217,6 +218,10 @@ const PATTERN_COMMANDS = [
   'rotate-back',
   'rotate-forward',
 ].map((id) => `pattern-${id}`);
+/** Those that act on the whole pattern, and so work from the roll too. */
+const WHOLE_PATTERN = new Set(
+  ['duplicate', 'rotate-back', 'rotate-forward'].map((id) => `pattern-${id}`),
+);
 
 /**
  * What the middle shows: a track's steps (`tracker`) or a patch's lanes
@@ -449,6 +454,15 @@ export default function App() {
   const timelineActionsRef = useRef<LaneActions | null>(null);
   // Whether the timeline has the focus: then Delete and Duplicate are the clip's.
   const [timelineFocused, setTimelineFocused] = useState(false);
+  // A melody pattern as steps or as a roll, and whether the roll has the focus.
+  const [melodyView, setMelodyView] = usePersistedState<MelodyView>(
+    'shard.track.melodyView',
+    'steps',
+  );
+  const [rollFocus, setRollFocus] = useState<RollFocus>(null);
+  const rollRef = useRef<RollHandle>(null);
+  const rollEditedRef = useRef<() => void>(() => {});
+  const onRollEdited = useCallback(() => rollEditedRef.current(), []);
   const editTimelineRef = useRef<(edit: ClipEdit) => void>(() => {});
   const onTimelineEdit = useCallback((edit: ClipEdit) => editTimelineRef.current(edit), []);
   const onTimelineSeek = useCallback((tick: number) => {
@@ -1307,6 +1321,10 @@ export default function App() {
     }
   };
   editTimelineRef.current = (edit) => void editTimeline(edit);
+  // A note edit: the steps and the clips read the pattern again.
+  rollEditedRef.current = () => {
+    getTracker().then(showTracker, (e) => setError(String(e)));
+  };
   deselectClipRef.current = () => {
     if (mode !== 'tracker' || editorClip === null) return false;
     void selectTimelineClip(null);
@@ -1520,6 +1538,7 @@ export default function App() {
     trackView: mode === 'tracker',
     typing,
     timelineFocused,
+    roll: rollFocus,
     clip,
     patch: patchSelected !== null,
     other:
@@ -1552,7 +1571,10 @@ export default function App() {
     switch (id) {
       case 'view-zoom-in':
       case 'view-zoom-out':
-        if (timelineShown) {
+        if (rollFocus) {
+          if (id === 'view-zoom-in') rollRef.current?.zoomIn();
+          else rollRef.current?.zoomOut();
+        } else if (timelineShown) {
           if (id === 'view-zoom-in') timelineView.handle.current?.zoomIn();
           else timelineView.handle.current?.zoomOut();
         } else if (waveZoomable) {
@@ -1567,7 +1589,8 @@ export default function App() {
         }
         break;
       case 'view-zoom-fit':
-        if (timelineShown) timelineView.handle.current?.fit();
+        if (rollFocus) rollRef.current?.fit();
+        else if (timelineShown) timelineView.handle.current?.fit();
         else if (waveZoomable) setWaveView(FIT);
         break;
       case 'view-ruler-seconds':
@@ -1645,6 +1668,10 @@ export default function App() {
         break;
       case 'edit.delete':
         if (deleteClip()) break;
+        if (rollFocus) {
+          rollRef.current?.deleteNote();
+          break;
+        }
         if (node?.fx) removeEffect(node);
         else if (deletablePatch) void deletePatchRow(deletablePatch.id);
         else if (deletableLane !== null) void removeLaneRow(deletableLane);
@@ -1743,7 +1770,11 @@ export default function App() {
   const timelineNames = useMemo<string[]>(() => JSON.parse(namesKey), [namesKey]);
   const drumsKey = JSON.stringify((tracker?.tracks ?? []).map((t) => t.drums != null));
   const timelineDrums = useMemo<boolean[]>(() => JSON.parse(drumsKey), [drumsKey]);
+  // The current patch is the selected track's.
+  const patternRoot = pool.materials.find((m) => m.id === pool.wires.material)?.root ?? null;
   const commandTable = useCommandTable();
+  const rollShown =
+    melodyView === 'roll' && editorShown && tracker?.tracks[selectedTrack]?.drums == null;
   const selectedMute = meter.mix[selectedTrack]?.mute ?? false;
   const selectedSolo = meter.mix[selectedTrack]?.solo ?? false;
   // Repeat Bar copies a bar into the ones after it, so a one-bar pattern has
@@ -1773,8 +1804,11 @@ export default function App() {
       'track.mute': mode === 'tracker',
       'track.solo': mode === 'tracker',
       'track.clip-contents': mode === 'tracker',
-      ...Object.fromEntries(PATTERN_COMMANDS.map((id) => [id, editorShown])),
-      'pattern-repeat': editorShown && canRepeatBar,
+      // The bar commands go by the step last on: the roll has none.
+      ...Object.fromEntries(
+        PATTERN_COMMANDS.map((id) => [id, editorShown && (!rollShown || WHOLE_PATTERN.has(id))]),
+      ),
+      'pattern-repeat': editorShown && !rollShown && canRepeatBar,
       'view-collapse-song': mode === 'tracker',
       'view-collapse-editor': mode === 'tracker',
       'view-swap-panes': mode === 'tracker',
@@ -1832,6 +1866,7 @@ export default function App() {
     waveZoomable,
     canRepeatBar,
     editorShown,
+    rollShown,
     songCollapsed,
     editorCollapsed,
     editorOnTop,
@@ -2591,24 +2626,44 @@ export default function App() {
                       })
                     }
                     onPage={(first) => void turnPage(first)}
+                    view={melodyView}
+                    onView={setMelodyView}
                     collapsed={editorCollapsed}
                     onCollapsed={setEditorCollapsed}
                   >
-                    <StepStrip
-                      tracker={tracker}
-                      index={selectedTrack}
-                      step={meter.steps[selectedTrack] ?? -1}
-                      // The current patch is the selected track's.
-                      root={pool.materials.find((m) => m.id === pool.wires.material)?.root ?? null}
-                      materials={pool.materials}
-                      onLanePlays={(lane, kind, material) =>
-                        void pickLanePlays(selectedTrack, lane, kind, material)
-                      }
-                      onEdit={(edit) => void editTrackerView(selectedTrack, edit)}
-                      onChange={(next) => void changeTracker(next)}
-                      onPage={(first) => void turnPage(first)}
-                      lanes={laneUi}
-                    />
+                    {/* Kept while the roll shows: it runs the Pattern menu. */}
+                    <div className={rollShown ? 'hidden' : undefined}>
+                      <StepStrip
+                        tracker={tracker}
+                        index={selectedTrack}
+                        step={meter.steps[selectedTrack] ?? -1}
+                        root={patternRoot}
+                        materials={pool.materials}
+                        onLanePlays={(lane, kind, material) =>
+                          void pickLanePlays(selectedTrack, lane, kind, material)
+                        }
+                        onEdit={(edit) => void editTrackerView(selectedTrack, edit)}
+                        onChange={(next) => void changeTracker(next)}
+                        onPage={(first) => void turnPage(first)}
+                        lanes={laneUi}
+                      />
+                    </div>
+                    {rollShown && editorClip.pattern !== null && (
+                      <PatternRoll
+                        key={editorClip.pattern}
+                        ref={rollRef}
+                        pattern={editorClip.pattern}
+                        version={tracker}
+                        clips={timelineView.timeline.tracks[selectedTrack].clips.filter(
+                          (c) => c.pattern === editorClip.pattern,
+                        )}
+                        playhead={timelineView.playhead}
+                        root={patternRoot}
+                        onEdited={onRollEdited}
+                        onError={setError}
+                        onFocusChange={setRollFocus}
+                      />
+                    )}
                   </PatternEditor>
                 ) : (
                   <>

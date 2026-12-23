@@ -9,6 +9,20 @@ import { StepStrip } from './StepStrip';
 import { clipsUsing, editorClipOf } from './timeline/clipCommands';
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }));
+// A kit's pattern: a hit on a step, one nudged, one halfway between two.
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: () =>
+    Promise.resolve({
+      drums: true,
+      lanes: 1,
+      length: 3840,
+      notes: [
+        [0, 0, 0, 0],
+        [270, 0, 0, 0],
+        [1300, 0, 0, 0],
+      ],
+    }),
+}));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -143,6 +157,27 @@ describe('the editor under the song', () => {
     expect(editorClipOf(timeline, 0)).toBeNull();
     expect(editorClipOf({ ...timeline, selected: 12 }, 1)).toBeNull();
     expect(editorClipOf({ ...timeline, selected: 12 }, 0)?.id).toBe(12);
+  });
+
+  it('has Steps and Roll on a melody pattern', () => {
+    render(10, trackOf({}));
+    expect(button('Steps')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('Roll')?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('marks a hit between the steps, and not one a step shows', async () => {
+    const drums = {
+      on: true,
+      tune: 0,
+      decay: 0,
+      lanes: [{ label: 'Kick', kind: 'kick', material: null, hits: [127, 127] }],
+    } as unknown as Track['drums'];
+    await act(async () => render(10, trackOf({ drums })));
+    const marks = [...host.querySelectorAll<HTMLElement>('[data-off-grid]')];
+    expect(marks.map((m) => m.dataset.offGrid)).toEqual(['1300']);
+    // In the sixth step's cell, five twelfths along it.
+    expect(marks[0].closest('button')?.getAttribute('aria-label')).toBe('Kick, step 6');
+    expect(Number.parseFloat(marks[0].style.left)).toBeCloseTo((100 / 240) * 100);
   });
 
   it('counts the clips of one pattern only', () => {

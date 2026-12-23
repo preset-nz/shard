@@ -15,11 +15,12 @@
 //!
 //! Reading and writing the tree is `object_model::notes`.
 
+use serde::Deserialize;
 use shard_dsp::kit::HIT_MAX;
 use shard_dsp::schedule::{nudge_ticks, ticks_nudge, Event, Schedule, REACH, TICKS_PER_STEP};
 use shard_dsp::steps::{HOLD_MAX, PITCH_RANGE, STEPS, VELOCITY_MAX};
 
-use crate::tracker::{Note, Step, BAR};
+use crate::tracker::{Note, Step, BAR, LENGTH_MAX};
 
 /// The step a note start is in reach of, if any, counted from the pattern's
 /// start.
@@ -293,6 +294,254 @@ pub fn events<'a>(
 /// A schedule of `notes`, `length` sixteenths long.
 pub fn schedule(notes: &[Note], drums: bool, slots: &[usize], length: u32) -> Schedule {
     Schedule::from_notes(length * TICKS_PER_STEP, events(notes, drums, slots))
+}
+
+// One-note edits, as the roll makes them (epic 64, story k).
+
+/// One edit to one note of a melody pattern. Times are in ticks from the
+/// pattern's start. A note is named by its runtime id from the webview and by
+/// its node here. Unless `free` (Cmd held), a time the edit changes lands on a
+/// sixteenth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum NoteEdit<Id = u64> {
+    Add {
+        start: u32,
+        length: u32,
+        pitch: i8,
+        #[serde(default)]
+        free: bool,
+    },
+    Move {
+        note: Id,
+        start: u32,
+        pitch: i8,
+        #[serde(default)]
+        free: bool,
+    },
+    Resize {
+        note: Id,
+        length: u32,
+        #[serde(default)]
+        free: bool,
+    },
+    Delete {
+        note: Id,
+    },
+}
+
+/// The shortest a note can be drawn or stretched to with Cmd held.
+pub const FREE_MIN: u32 = TICKS_PER_STEP / 8;
+
+impl<Id: Copy> NoteEdit<Id> {
+    /// The name of the undo step.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Add { .. } => "Add Note",
+            Self::Move { .. } => "Move Note",
+            Self::Resize { .. } => "Resize Note",
+            Self::Delete { .. } => "Delete Note",
+        }
+    }
+
+    /// The same edit naming its note another way.
+    pub fn try_map<T>(
+        &self,
+        f: impl FnOnce(Id) -> Result<T, String>,
+    ) -> Result<NoteEdit<T>, String> {
+        Ok(match *self {
+            Self::Add {
+                start,
+                length,
+                pitch,
+                free,
+            } => NoteEdit::Add {
+                start,
+                length,
+                pitch,
+                free,
+            },
+            Self::Move {
+                note,
+                start,
+                pitch,
+                free,
+            } => NoteEdit::Move {
+                note: f(note)?,
+                start,
+                pitch,
+                free,
+            },
+            Self::Resize { note, length, free } => NoteEdit::Resize {
+                note: f(note)?,
+                length,
+                free,
+            },
+            Self::Delete { note } => NoteEdit::Delete { note: f(note)? },
+        })
+    }
+}
+
+/// The nearest sixteenth.
+fn snapped(tick: u32) -> u32 {
+    tick.saturating_add(TICKS_PER_STEP / 2) / TICKS_PER_STEP * TICKS_PER_STEP
+}
+
+fn clamp_pitch(pitch: i8) -> i8 {
+    pitch.clamp(-PITCH_RANGE, PITCH_RANGE)
+}
+
+/// Where a note put at `start` goes in a pattern `length` ticks long: inside
+/// it, and on a sixteenth unless `free`.
+fn placed(start: u32, length: u32, free: bool) -> u32 {
+    let last = length.saturating_sub(1);
+    if free {
+        start.min(last)
+    } else {
+        snapped(start).min(last / TICKS_PER_STEP * TICKS_PER_STEP)
+    }
+}
+
+/// A held length for a note at `start`: its end on a sixteenth past the start,
+/// or with `free` wherever it was put.
+fn stretched(start: u32, held: u32, free: bool) -> u32 {
+    let held = held.min(LENGTH_MAX * TICKS_PER_STEP);
+    if free {
+        held.max(FREE_MIN)
+    } else {
+        let next = start / TICKS_PER_STEP * TICKS_PER_STEP + TICKS_PER_STEP;
+        snapped(start.saturating_add(held)).max(next) - start
+    }
+}
+
+/// The ticks a note takes: one with no length of its own, the patch's Hold,
+/// counts as its step.
+fn span(n: &Note) -> (u32, u32) {
+    let held = if n.length == 0 {
+        TICKS_PER_STEP
+    } else {
+        n.length
+    };
+    (n.start, n.start.saturating_add(held))
+}
+
+fn overlap(a: (u32, u32), b: (u32, u32)) -> bool {
+    a.0 < b.1 && b.0 < a.1
+}
+
+/// Makes room for note `at`, which took the ticks `before` (none, it is new).
+/// A track plays one note at a time, so a note it now runs over, and didn't
+/// before, is cut short: one starting earlier ends where it begins, one
+/// starting under it begins where it ends, and one covered entirely is
+/// removed. A switched-off note in the step it now starts on goes too, or the
+/// steps would show that in its place. Answers where note `at` now is.
+fn make_room(notes: &mut Vec<Note>, at: usize, before: Option<(u32, u32)>, length: u32) -> usize {
+    let mine = span(&notes[at]);
+    let step = step_in_reach(mine.0);
+    let mut kept = Vec::with_capacity(notes.len());
+    let mut now = 0;
+    for (i, mut n) in std::mem::take(notes).into_iter().enumerate() {
+        if i == at {
+            now = kept.len();
+        } else if !is_melody(&n) {
+        } else if !n.on {
+            if step.is_some() && step_in_reach(n.start) == step {
+                continue;
+            }
+        } else {
+            let theirs = span(&n);
+            if overlap(theirs, mine) && !before.is_some_and(|b| overlap(theirs, b)) {
+                if theirs.0 < mine.0 {
+                    n.length = mine.0 - theirs.0;
+                } else if theirs.1 > mine.1 && mine.1 < length {
+                    if n.length > 0 {
+                        n.length = theirs.1 - mine.1;
+                    }
+                    n.start = mine.1;
+                } else {
+                    continue;
+                }
+            }
+        }
+        kept.push(n);
+    }
+    *notes = kept;
+    now
+}
+
+/// Makes `edit` to the notes of a melody pattern `length` ticks long, `is`
+/// telling which note an edit names. Every value the edit doesn't change stays
+/// as it was. Answers the place of the note added, moved or stretched, none
+/// for a delete; a note that isn't there is refused.
+pub fn edit_note<Id: Copy>(
+    notes: &mut Vec<Note>,
+    length: u32,
+    edit: &NoteEdit<Id>,
+    is: impl Fn(&Note, Id) -> bool,
+) -> Result<Option<usize>, String> {
+    let find = |notes: &[Note], id: Id| {
+        notes
+            .iter()
+            .position(|n| is_melody(n) && is(n, id))
+            .ok_or_else(|| "that note is no longer in the pattern".to_string())
+    };
+    Ok(match *edit {
+        NoteEdit::Add {
+            start,
+            length: held,
+            pitch,
+            free,
+        } => {
+            let start = placed(start, length, free);
+            notes.push(Note {
+                start,
+                length: stretched(start, held, free),
+                pitch: clamp_pitch(pitch),
+                ..Note::default()
+            });
+            let at = notes.len() - 1;
+            Some(make_room(notes, at, None, length))
+        }
+        NoteEdit::Move {
+            note,
+            start,
+            pitch,
+            free,
+        } => {
+            let at = find(notes, note)?;
+            let before = span(&notes[at]);
+            // A move that changes only the pitch leaves an off-grid start be.
+            if start != notes[at].start {
+                notes[at].start = placed(start, length, free);
+            }
+            notes[at].pitch = clamp_pitch(pitch);
+            // Only a change in time runs over anything.
+            Some(if span(&notes[at]) == before {
+                at
+            } else {
+                make_room(notes, at, Some(before), length)
+            })
+        }
+        NoteEdit::Resize {
+            note,
+            length: held,
+            free,
+        } => {
+            let at = find(notes, note)?;
+            let before = span(&notes[at]);
+            if held == notes[at].length {
+                Some(at)
+            } else {
+                notes[at].length = stretched(notes[at].start, held, free);
+                Some(make_room(notes, at, Some(before), length))
+            }
+        }
+        NoteEdit::Delete { note } => {
+            let at = find(notes, note)?;
+            notes.remove(at);
+            None
+        }
+    })
 }
 
 // Whole-pattern edits, on notes. Each acts on a melody track's notes.

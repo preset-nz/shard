@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import {
   type Kit,
   type MaterialView,
+  patternNotes,
   type Step,
   type Track,
   type Tracker,
@@ -92,6 +93,7 @@ function DrumsStrip({
   kit,
 }: StripProps & { kit: Kit }) {
   const track = tracker.tracks[index];
+  const offGrid = useOffGridHits(track.pattern, tracker);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: keys bubble up from the focusable cells
     <div
@@ -101,6 +103,7 @@ function DrumsStrip({
       }}
     >
       <KitGrid
+        offGrid={offGrid}
         kit={kit}
         first={track.first}
         length={track.length}
@@ -113,6 +116,42 @@ function DrumsStrip({
       />
     </div>
   );
+}
+
+/** How far off a sixteenth a hit is still its step's. `REACH` in Rust. */
+const REACH = 48;
+const STEP_TICKS = 240;
+
+/**
+ * Each lane's hits that no step shows, in ticks: read from the pattern's notes
+ * whenever the tracker is. They are drawn, and the grid doesn't move them.
+ */
+function useOffGridHits(pattern: number | null | undefined, tracker: Tracker): number[][] {
+  const [hits, setHits] = useState<number[][]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new tracker says to read again
+  useEffect(() => {
+    let gone = false;
+    const read = async () => {
+      if (pattern === null || pattern === undefined) return [];
+      const { notes, lanes } = await patternNotes(pattern);
+      const out: number[][] = Array.from({ length: lanes }, () => []);
+      for (const [start, , , lane] of notes) {
+        const off = Math.abs(start - Math.round(start / STEP_TICKS) * STEP_TICKS);
+        if (off > REACH) out[lane]?.push(start);
+      }
+      return out;
+    };
+    read().then(
+      (next) => {
+        if (!gone) setHits(next);
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [pattern, tracker]);
+  return hits;
 }
 
 /** Page Up and Page Down turn a long pattern four bars at a time. */
@@ -453,6 +492,7 @@ const nextHit = (v: number) => (v === 0 ? HIT_MAX : v === HIT_MAX ? HIT_GHOST : 
  * track's card.
  */
 function KitGrid({
+  offGrid,
   kit,
   first,
   length,
@@ -463,6 +503,8 @@ function KitGrid({
   onLanePlays,
   onChange,
 }: {
+  /** Each lane's hits between the steps, in ticks. */
+  offGrid: number[][];
   kit: Kit;
   /** The step the page starts at, and the pattern's length, in steps. */
   first: number;
@@ -525,6 +567,8 @@ function KitGrid({
                   const v = lane.hits[i] ?? 0;
                   const playing = step === i;
                   const label = `${lane.label}, step ${first + i + 1}`;
+                  const from = (first + i) * STEP_TICKS;
+                  const off = (offGrid[n] ?? []).filter((t) => t >= from && t < from + STEP_TICKS);
                   return (
                     <button
                       key={i}
@@ -538,14 +582,24 @@ function KitGrid({
                       }
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => setHit(n, i, nextHit(v))}
-                      className={`h-5 min-w-0 flex-1 rounded-sm border transition-colors ${beat(k)} ${
+                      className={`relative h-5 min-w-0 flex-1 rounded-sm border transition-colors ${beat(k)} ${
                         v === 0
                           ? 'border-border hover:bg-muted'
                           : v >= HIT_MAX
                             ? 'border-primary bg-primary'
                             : 'border-primary bg-primary/40'
                       } ${playing ? 'ring-2 ring-foreground ring-offset-1 ring-offset-background' : ''}`}
-                    />
+                    >
+                      {off.map((t) => (
+                        <span
+                          key={t}
+                          data-off-grid={t}
+                          title="A hit between steps. It plays where it is, and the grid doesn't move it."
+                          className="absolute inset-y-0 w-0.5 rounded-sm bg-foreground"
+                          style={{ left: `${((t - from) / STEP_TICKS) * 100}%` }}
+                        />
+                      ))}
+                    </button>
                   );
                 })}
                 <Rest from={cells.length} />
