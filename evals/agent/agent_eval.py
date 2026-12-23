@@ -9,10 +9,12 @@ and reasoning setting, `--reps` times, and appends one JSON line per answer to
 `results/<timestamp>.jsonl` as it goes, so a stopped run keeps what it has.
 `report` prints a Markdown summary of any number of result files.
 
-The hard checks mirror what Shard's tracker accepts (`Tracker::sanitised`): a
-step inside the track, pitch within 24 semitones of the track's root, a hold of
-at most 16 steps, velocity 0 to 127, and one note per step, since a track is
-monophonic. The rest describes the music rather than judging it.
+The hard checks mirror what Shard's tracker accepts: a start inside the track,
+pitch within 24 semitones of the track's root, a length of at most 64 steps (the
+app clamps a longer one; here it fails), velocity 0 to 127, and one note per
+start, since a track is monophonic. A note's `at` (sixteenths from 1) wins over
+`step`, and its `length` (sixteenths) over `duration`, as in the app. The rest
+describes the music rather than judging it.
 
 Talks to an OpenAI-compatible server, LM Studio by default. Standard library only.
 """
@@ -29,7 +31,7 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).parent
 PITCH_RANGE = 24
-HOLD_MAX = 16
+HOLD_MAX = 64
 
 SCHEMA = {
     "type": "object",
@@ -282,6 +284,14 @@ def in_key(notes, key):
     return sum(hits) / len(hits) if hits else None
 
 
+def timed(n):
+    """A note's start in steps from 0 and its length in sixteenths."""
+    at, length = n.get("at"), n.get("length")
+    start = float(at) - 1 if at is not None else int(n["step"])
+    held = float(length) if length is not None else float(n.get("duration", 0.25)) * 4
+    return start, held
+
+
 def check(pattern, spec):
     """Hard checks (would Shard take it as asked?) and descriptions."""
     out = {"valid_json": True}
@@ -290,8 +300,7 @@ def check(pattern, spec):
         out.update(schema_ok=False, hard_pass=False)
         return out
     try:
-        notes = {name: [(int(n["step"]), int(n["midi_note"]), int(n["velocity"]),
-                         float(n.get("duration", 0.25))) for n in ns]
+        notes = {name: [(*timed(n), int(n["midi_note"]), int(n["velocity"])) for n in ns]
                  for name, ns in tracks.items()}
     except (KeyError, TypeError, ValueError):
         out.update(schema_ok=False, hard_pass=False)
@@ -312,19 +321,19 @@ def check(pattern, spec):
     for ns in notes.values():
         seen = set()
         if ns:
-            low = min(n[1] for n in ns)
-        for step, note, vel, dur in ns:
-            if not 0 <= step < steps:
+            low = min(n[2] for n in ns)
+        for start, held, note, vel in ns:
+            if not 0 <= start < steps:
                 out_of_range += 1
             if not 0 <= vel <= 127:
                 out_of_range += 1
             if note - low > 2 * PITCH_RANGE:
                 out_of_range += 1
-            if dur * 4 > HOLD_MAX:
+            if held > HOLD_MAX:
                 out_of_range += 1
-            if step in seen:
+            if start in seen:
                 collisions += 1
-            seen.add(step)
+            seen.add(start)
     out["out_of_range"] = out_of_range
     out["collisions"] = collisions
     out["hard_pass"] = bool(
@@ -336,13 +345,13 @@ def check(pattern, spec):
     pitched = [n for name, ns in notes.items() if not any(w in name.lower() for w in DRUM_WORDS)
                for n in ns]
     if spec.get("key") and pitched:
-        out["in_key"] = round(in_key([n[1] for n in pitched], spec["key"]), 2)
+        out["in_key"] = round(in_key([n[2] for n in pitched], spec["key"]), 2)
     all_notes = [n for ns in notes.values() for n in ns]
     out["notes"] = len(all_notes)
     out["density"] = round(len(all_notes) / (len(notes) * steps), 2)
-    vels = [n[2] for n in all_notes]
+    vels = [n[3] for n in all_notes]
     out["velocity_sd"] = round(statistics.pstdev(vels), 1) if vels else 0
-    out["distinct_pitches"] = len({n[1] for n in pitched})
+    out["distinct_pitches"] = len({n[2] for n in pitched})
     return out
 
 
