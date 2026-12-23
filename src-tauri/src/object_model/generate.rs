@@ -154,8 +154,9 @@ fn too_long(p: &Json, length: usize) -> String {
 }
 
 /// The seed sent, or one made from the rest of the request: its fields in
-/// sorted order, leaving out the seed and which track it goes to.
-fn seed_of(p: &Json) -> (u32, bool) {
+/// sorted order, leaving out the seed and which track and pattern (`into`)
+/// it goes to.
+fn seed_of(p: &Json, into: &str) -> (u32, bool) {
     if let Some(n) = p.get("seed").and_then(number) {
         return ((n.abs().round() as u64 % (1 << 32)) as u32, true);
     }
@@ -163,7 +164,7 @@ fn seed_of(p: &Json) -> (u32, bool) {
         .as_object()
         .map(|o| {
             o.iter()
-                .filter(|(k, _)| !matches!(k.as_str(), "seed" | "track" | "name"))
+                .filter(|(k, _)| !matches!(k.as_str(), "seed" | "track" | "name") && *k != into)
                 .collect()
         })
         .unwrap_or_default();
@@ -193,7 +194,7 @@ fn make_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, String> {
     let bars = length.div_ceil(16);
     let density = amount(p, "density").unwrap_or(0.5);
     let glitch = amount(p, "glitch").unwrap_or(style.glitch);
-    let (seed, sent) = seed_of(p);
+    let (seed, sent) = seed_of(p, "pattern");
     let lanes = drums::generate(style, bars, density, glitch, seed);
     let mut hits = Vec::new();
     for step in 0..length {
@@ -209,6 +210,7 @@ fn make_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, String> {
         "name": p.get("name").cloned().unwrap_or(Json::Null),
         "length": length,
         "hits": hits,
+        "pattern": p.get("pattern").cloned().unwrap_or(Json::Null),
     });
     // The style's tempo, while the song is still at the default one: a
     // tempo anyone chose, set_tempo's included, is kept.
@@ -277,7 +279,13 @@ fn make_line(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<String, St
         Some(_) => Some(choice(p, "mode", Mode::from_name, &mode_names, None)?),
         None => key_mode,
     };
-    let (seed, sent) = seed_of(p);
+    // An arp's `pattern` is its shape, so it names the track's in `to_pattern`.
+    let into = if role == Role::Arp {
+        "to_pattern"
+    } else {
+        "pattern"
+    };
+    let (seed, sent) = seed_of(p, into);
     let feel = text_of(p, "feel").map(str::to_ascii_lowercase);
     if let Some(f) = &feel {
         let all = music::feels();
@@ -413,6 +421,8 @@ fn make_line(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<String, St
         "name": p.get("name").cloned().unwrap_or(Json::Null),
         "length": length,
         "steps": steps,
+        // A line moved off the drone goes to a new track, which has no other.
+        "pattern": p.get(into).filter(|_| !moved).cloned().unwrap_or(Json::Null),
     });
     let wrote = commands::melody(d, &payload, role)?;
 

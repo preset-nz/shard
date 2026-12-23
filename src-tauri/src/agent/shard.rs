@@ -22,11 +22,11 @@ use super::client::{Model, Settings};
 use super::run::{self, Ask, End, Event, Limits};
 use super::tools::{Access, Tool, Toolbox, Tools};
 use crate::music;
-use crate::object_model::commands::{self, Target};
+use crate::object_model::commands::{self, PatternTarget, Target};
 use crate::object_model::generate;
 use crate::object_model::Shard;
 use crate::session::Session;
-use crate::tracker::Track;
+use crate::tracker::{Track, Tracker};
 
 /// The system prompt: the eval's three-tool prompt (`evals/agent/variants/
 /// tools.txt`) with its tool names and units made this app's, tracks and
@@ -40,6 +40,8 @@ Translate themes and moods into dark electronic textures: EBM (driving sixteenth
 
 For drums, use General MIDI notes: Kick (36), Snare (38), Closed Hat (42), Open Hat (46), Clap (39). Steps are sixteenths counted from 1, as Shard shows them: on a 16-step track, beats fall on 1, 5, 9 and 13. hold is in steps, so 1 is one sixteenth, and a note can be held as long as the track, so a drone is one note. Scale velocities (0-127) for ghost notes, accents and groove. Notes are MIDI numbers, middle C is C4 = 60: so E1 = 28, G1 = 31, A1 = 33, G2 = 43, G3 = 55. A bar is 16 steps, and a track holds at most 64 steps (4 bars): for more, write 64 and say they loop. When the user counts in steps, send steps, not bars. Write only the tracks asked for, one track per voice; a track plays one note at a time. If no voice is named, write one track.
 
+A track can have several patterns, named A, B, C, and clips that say in which bars each plays; bars count from 1. The song lists each track's patterns and clips, and which pattern it is showing, whose steps or hits it gives. A write goes into the pattern the track is showing, and every clip of that pattern changes with it. Send pattern with a letter to write another one of the track's, or "new" when another part is asked for on a track beside what is there ("a second bassline", a B section, a fill): it lands after the track's last clip.
+
 Tracks have a place and may have a name. A place is Track 1, Track 2 and on for melody tracks, Drums 1, Drums 2 and on for drums tracks; a name is what the track is called, like "Sub bass". The song as it is now comes with each request, each track by its place and, when it has one, its name. Give a track's place or name as track to write over that track; leave track out to write a new one. Give every new track a short name of two or three words with name, like "Sub bass" or "Witch hats"; a new bass or melody track's sound gets the same name. Leave name out when writing over a track that already has the name you want.
 
 Example. User: "A heavy, gritty Trip-Hop bass line that feels like a rainy night in Bristol"
@@ -47,6 +49,8 @@ set_tempo {"bpm": 85}
 make_bass {"key": "F", "mode": "minor", "feel": "sad", "figure": "sparse", "register": "sub"}"#;
 
 const TRACK: &str = "The track to write over, by its place (\"Track 1\", \"Drums 2\") or its name (\"Sub bass\"), or \"new\". Leave it out to write a new track, or the selected one when it is of this kind.";
+
+const PATTERN: &str = "Which of the track's patterns to write: its letter (\"B\"), or \"new\" for another, which lands after the track's last clip. Leave it out for the one the track is showing.";
 
 const NAME: &str = "What the track is called: two or three words (\"Sub bass\", \"Witch hats\"). Give every new track one; a new bass or melody track's sound gets it too. Leave it out to keep the track's name. Not another track's name or place, nor \"new\".";
 
@@ -90,6 +94,7 @@ pub fn tools() -> Tools {
                 "properties": {
                     "track": { "description": TRACK },
                     "name": { "type": "string", "description": NAME },
+                    "pattern": { "type": "string", "description": PATTERN },
                     "style": { "type": "string", "enum": styles, "description": "ebm_straight and ebm_shuffle for EBM, glitch_sparse and glitch_broken for glitch; list_drum_styles describes each" },
                     "bars": { "type": "integer", "description": BARS },
                     "steps": { "type": "integer", "description": LENGTH },
@@ -110,6 +115,7 @@ pub fn tools() -> Tools {
                 "properties": {
                     "track": { "description": TRACK },
                     "name": { "type": "string", "description": NAME },
+                    "pattern": { "type": "string", "description": PATTERN },
                     "key": key,
                     "mode": mode,
                     "feel": feel,
@@ -134,6 +140,7 @@ pub fn tools() -> Tools {
                 "properties": {
                     "track": { "description": TRACK },
                     "name": { "type": "string", "description": NAME },
+                    "to_pattern": { "type": "string", "description": PATTERN },
                     "key": key,
                     "mode": mode,
                     "feel": feel,
@@ -195,6 +202,7 @@ pub fn tools() -> Tools {
                 "properties": {
                     "track": { "description": TRACK },
                     "name": { "type": "string", "description": NAME },
+                    "pattern": { "type": "string", "description": PATTERN },
                     "length": { "type": "integer", "description": "steps: 16, 32 or 64" },
                     "hits": {
                         "type": "array",
@@ -223,6 +231,7 @@ pub fn tools() -> Tools {
                 "properties": {
                     "track": { "description": TRACK },
                     "name": { "type": "string", "description": NAME },
+                    "pattern": { "type": "string", "description": PATTERN },
                     "length": { "type": "integer", "description": "steps: 16, 32 or 64" },
                     "steps": {
                         "type": "array",
@@ -262,6 +271,9 @@ pub struct Draft {
     /// The selected track when the reply began: what a write that names no
     /// track means, when it is of the right kind.
     selected: Option<usize>,
+    /// The selected clip's pattern, as its track's place and its name, when
+    /// that isn't the one the track shows by itself.
+    showing: Option<(usize, String)>,
     /// Each track muted as heard, by place, when the reply began.
     muted: Vec<bool>,
     /// Whether each track was a drums track when the reply began. The
@@ -287,6 +299,14 @@ fn open(text: &str) -> Result<Document<Shard>, String> {
     Ok(doc)
 }
 
+/// The name of the pattern track `place` shows.
+fn shown_label(t: &Tracker, place: usize) -> Option<String> {
+    let track = t.tracks.get(place)?;
+    let patterns = &track.song.as_ref()?.patterns;
+    let shown = patterns.iter().find(|p| p.node == track.shown)?;
+    Some(shown.label.clone())
+}
+
 fn kinds(session: &Session) -> Vec<bool> {
     session
         .tracker()
@@ -299,11 +319,19 @@ fn kinds(session: &Session) -> Vec<bool> {
 impl Draft {
     pub fn of(session: &Session) -> Result<Self, String> {
         let text = session.read(|d| d.tree().serialise());
+        let doc = open(&text)?;
+        let selected = session.selected_track();
+        let showing = selected.and_then(|i| {
+            let theirs = shown_label(&session.tracker(), i)?;
+            (shown_label(&doc.projection().tracker, i).as_ref() != Some(&theirs))
+                .then_some((i, theirs))
+        });
         Ok(Self {
-            doc: open(&text)?,
+            doc,
+            showing,
             origin: text,
             tools: tools(),
-            selected: session.selected_track(),
+            selected,
             muted: session.mix().iter().map(|m| m.heard_mute).collect(),
             kinds: kinds(session),
             queue: Vec::new(),
@@ -324,7 +352,8 @@ impl Draft {
     /// The song as `read_song` answers: the command's, plus which track is
     /// selected and which are muted, which are the session's.
     pub fn song(&self) -> Json {
-        let mut song = commands::song(&self.doc);
+        let showing = self.showing.as_ref().map(|(i, l)| (*i, l.as_str()));
+        let mut song = commands::song_showing(&self.doc, showing);
         if let Some(tracks) = song.get_mut("tracks").and_then(Json::as_array_mut) {
             for (i, t) in tracks.iter_mut().enumerate() {
                 if self.selected == Some(i) {
@@ -416,6 +445,43 @@ impl Toolbox for Draft {
                 Target::New => json!("new"),
             };
         }
+        // Which pattern, said one way: the name the track has it by, and
+        // nothing for the one the commands write by themselves.
+        let key = if tool.command == generate::MAKE_ARP {
+            "to_pattern"
+        } else {
+            "pattern"
+        };
+        if drums.is_some() {
+            let tracker = &self.doc.projection().tracker;
+            let place = commands::track_names(tracker)
+                .iter()
+                .position(|n| Some(n.as_str()) == payload["track"].as_str());
+            let mut sent = payload.get(key).cloned().unwrap_or(Json::Null);
+            if sent.as_str().is_none_or(|s| s.trim().is_empty()) {
+                // The selected track's is the selected clip's.
+                if let Some((i, label)) = &self.showing {
+                    if place == Some(*i) {
+                        sent = json!(label);
+                    }
+                }
+            }
+            let asked = json!({ "pattern": sent });
+            let named = match commands::target_pattern(tracker, place, &asked)? {
+                PatternTarget::Shown => None,
+                PatternTarget::New => Some("new".to_string()),
+                PatternTarget::Place(at) => place
+                    .and_then(|i| tracker.tracks[i].song.as_ref())
+                    .map(|s| s.patterns[at].label.clone())
+                    .filter(|l| place.and_then(|i| shown_label(tracker, i)).as_ref() != Some(l)),
+            };
+            if let Some(o) = payload.as_object_mut() {
+                match named {
+                    Some(n) => o.insert(key.into(), json!(n)),
+                    None => o.remove(key),
+                };
+            }
+        }
         // A write of a track replaces the earlier one on replay, so a name the
         // earlier one gave must not go with it.
         let nameless = payload
@@ -462,7 +528,9 @@ impl Toolbox for Draft {
         // A reasoning model checking its work writes the same track again
         // and again until the turn cap; tell it nothing changed.
         let same_target = |(c, p): &&(&'static str, Json)| {
-            *c == tool.command && p.get("track") == payload.get("track")
+            *c == tool.command
+                && p.get("track") == payload.get("track")
+                && p.get(key) == payload.get(key)
         };
         if self
             .queue
@@ -493,8 +561,10 @@ impl Toolbox for Draft {
         // be undone on replay: drop it, and the draft with it, first.
         let track = payload.get("track").and_then(Json::as_str);
         let earlier = self.queue.clone();
+        let another = payload.get(key).and_then(Json::as_str) == Some("new");
         if drums.is_some()
             && track != Some("new")
+            && !another
             && self
                 .queue
                 .iter()
@@ -541,7 +611,12 @@ fn same_target_of<'a>(
     command: &'a str,
     payload: &'a Json,
 ) -> impl Fn(&(&'static str, Json)) -> bool + 'a {
-    move |(c, p)| *c == command && p.get("track") == payload.get("track")
+    move |(c, p)| {
+        *c == command
+            && ["track", "pattern", "to_pattern"]
+                .iter()
+                .all(|k| p.get(*k) == payload.get(*k))
+    }
 }
 
 /// The name a nameless write's track gets: what the tool makes, and for

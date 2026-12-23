@@ -568,6 +568,10 @@ fn read_patterns(t: Node<'_>, lanes: &[NodeId]) -> (u32, Vec<Note>, Option<NodeI
     let patterns: Vec<PatternPlan> = nodes
         .iter()
         .map(|p| PatternPlan {
+            label: match p.value(PATTERN_LABEL) {
+                Some(Value::Text(s)) => s,
+                _ => String::new(),
+            },
             node: Some(p.id()),
             id: None,
             length: tree_notes::pattern_ticks(*p),
