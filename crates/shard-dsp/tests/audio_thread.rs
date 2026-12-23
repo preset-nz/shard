@@ -863,6 +863,71 @@ fn swapping_a_kit_schedule_while_playing_never_touches_the_allocator() {
 }
 
 #[test]
+fn swapping_full_schedules_never_touches_the_allocator() {
+    // Schedules as full as they get (epic 64), on a voice and a kit at once:
+    // swapped in mid-play, found their place in and handed back, with no
+    // allocation and no free.
+    use shard_dsp::kit::{KitParams, MAX_LANES};
+    use shard_dsp::schedule::{MAX_EVENTS, TICKS_PER_STEP};
+    let full = |lanes: usize, shift: u32| {
+        let steps = (MAX_EVENTS / lanes) as u32;
+        let s = Schedule::from_events(
+            (0..MAX_EVENTS).map(|i| shard_dsp::Event {
+                tick: (i / lanes) as u32 * TICKS_PER_STEP + shift,
+                velocity: 100,
+                lane: (i % lanes) as u8,
+                ..Default::default()
+            }),
+            steps * TICKS_PER_STEP,
+        );
+        assert_eq!(s.events.len(), MAX_EVENTS);
+        s
+    };
+    let mut e = Engine::new(SR, 256);
+    e.set_source(tone(48_000));
+    e.standard_kit_lanes(0);
+    e.set_kit_active(0, true);
+    e.set_kit_params(
+        0,
+        KitParams {
+            on: true,
+            ..KitParams::default()
+        },
+    );
+    e.set_transport(&StepParams {
+        on: true,
+        tempo_bpm: 300.0,
+        swing: 0.3,
+        ..Default::default()
+    });
+    e.set_voice_on(0, true);
+    e.set_playing(true);
+    let bank = ParamBank::new();
+    bank.set_by_id("patch.length", 2.0);
+    let mut out = vec![0.0f32; 512];
+    let mut retired: Vec<Schedule> = Vec::new();
+
+    for round in 0..40u32 {
+        let voice = full(1, round % 48);
+        let kit = full(MAX_LANES, round % 48);
+        let (old, caught) = no_alloc(|| {
+            let old = (e.set_voice_schedule(0, voice), e.set_kit_schedule(0, kit));
+            for _ in 0..16 {
+                e.process_block(&mut out, &bank);
+            }
+            old
+        });
+        assert_eq!(
+            caught, 0,
+            "a full swap touched the allocator in round {round}"
+        );
+        retired.extend([old.0, old.1]);
+    }
+    assert!(out.iter().any(|s| *s != 0.0), "nothing was heard");
+    drop(retired);
+}
+
+#[test]
 fn every_drums_track_never_touches_the_allocator() {
     // Every kit of the pool (story d) on every step, so hits cut hits and
     // tails overlap; each kit's length, tune, decay and fader move along the
