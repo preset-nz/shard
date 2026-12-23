@@ -10,8 +10,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { audible, type MixState, type Timeline } from '@/audio';
+import { audible, type ClipEdit, type MixState, type Timeline } from '@/audio';
 import { type PlayheadStore, usePlayhead } from './playhead';
+import { TimelineGhost } from './TimelineGhost';
 import { HEADER_W, type LaneActions, TimelineLane } from './TimelineLane';
 import { TimelineRuler } from './TimelineRuler';
 import {
@@ -29,6 +30,7 @@ import {
   xOf,
   zoomAround,
 } from './timelineMath';
+import { useTimelineGestures } from './useTimelineGestures';
 
 export interface TimelineHandle {
   zoomIn: () => void;
@@ -37,6 +39,16 @@ export interface TimelineHandle {
 }
 
 const ZOOM_STEP = 1.6;
+
+/** What a drag from where the pointer is would do, as the gestures mark it. */
+const CURSORS = [
+  'data-[cursor=resize]:cursor-ew-resize data-[cursor=resize]:[&_*]:cursor-ew-resize',
+  'data-[cursor=move]:cursor-grab data-[cursor=move]:[&_*]:cursor-grab',
+  'data-[cursor=moving]:cursor-grabbing data-[cursor=moving]:[&_*]:cursor-grabbing',
+  'data-[cursor=copy]:cursor-copy data-[cursor=copy]:[&_*]:cursor-copy',
+  'data-[cursor=draw]:cursor-crosshair data-[cursor=draw]:[&_[data-lane]>div+div]:cursor-crosshair',
+  'data-[cursor=refused]:cursor-not-allowed data-[cursor=refused]:[&_*]:cursor-not-allowed',
+].join(' ');
 
 /**
  * The song across the top of the Track view (epic 64): a lane a track, its
@@ -56,6 +68,10 @@ export const TimelineView = memo(function TimelineView({
   playhead,
   actions,
   handle,
+  drums = [],
+  onEdit,
+  onSeek,
+  onFocus,
   initialWidth = 0,
 }: {
   timeline: Timeline;
@@ -70,6 +86,13 @@ export const TimelineView = memo(function TimelineView({
   playhead: PlayheadStore;
   actions: LaneActions;
   handle?: Ref<TimelineHandle>;
+  /** Which tracks are drums: a clip can't move to or from one. */
+  drums?: boolean[];
+  /** One edit to the clips or the loop, from a gesture. */
+  onEdit?: (edit: ClipEdit) => void;
+  onSeek?: (tick: number) => void;
+  /** Whether the timeline has the focus, which gives it Delete and Duplicate. */
+  onFocus?: (focused: boolean) => void;
   /** The lanes' width before it is measured; tests have no layout. */
   initialWidth?: number;
 }) {
@@ -202,6 +225,19 @@ export const TimelineView = memo(function TimelineView({
     [ruler, view, width, bpm],
   );
 
+  const gestures = useTimelineGestures({ timeline, drums, view, area, onEdit, onSeek });
+
+  // A press anywhere else gives the focus up, whether or not what was pressed
+  // takes it: most controls here don't.
+  useEffect(() => {
+    const away = (e: Event) => {
+      const el = root.current;
+      if (el && document.activeElement === el && !el.contains(e.target as Node)) el.blur();
+    };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, []);
+
   // The selected clip, the track it is on and the pattern it plays.
   let selectedOn = -1;
   let selectedPattern: number | null = null;
@@ -214,7 +250,18 @@ export const TimelineView = memo(function TimelineView({
   });
 
   return (
-    <section ref={root} aria-label="Song" className="flex min-h-0 flex-col select-none">
+    <section
+      ref={root}
+      aria-label="Song"
+      data-timeline
+      tabIndex={-1}
+      className="flex min-h-0 flex-col outline-none select-none"
+      onPointerDown={() => root.current?.focus({ preventScroll: true })}
+      onFocus={() => onFocus?.(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) onFocus?.(false);
+      }}
+    >
       <div className="flex h-[30px] shrink-0 items-center gap-1.5 border-b border-border">
         <h2 className="flex-1 text-[11px] font-semibold tracking-[.05em] text-muted-foreground uppercase">
           Song
@@ -250,9 +297,11 @@ export const TimelineView = memo(function TimelineView({
           loopEnd={timeline.loop_end}
           playhead={playhead}
           areaRef={area}
+          preview={gestures.preview}
+          gestures={gestures.ruler}
         />
         <div className="min-h-0 overflow-x-hidden overflow-y-auto [scrollbar-width:none]">
-          <div className="relative pt-1">
+          <div data-lanes className={`relative touch-none pt-1 ${CURSORS}`} {...gestures.lanes}>
             {timeline.tracks.map((t, i) => {
               const m = mix[i];
               return (
@@ -286,6 +335,7 @@ export const TimelineView = memo(function TimelineView({
                 style={{ left: HEADER_W + xOf(end, view) }}
               />
             )}
+            <TimelineGhost store={gestures.preview} view={view} width={width} />
             <LanePlayhead store={playhead} view={view} width={width} />
           </div>
         </div>

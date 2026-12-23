@@ -1017,3 +1017,20 @@ export interface Timeline {
 export const getTimeline = () => invoke<Timeline>('timeline');
 /** Selects a clip and its track, or none. Clip ids change when undo brings a clip back. */
 export const selectClip = (id: number | null) => invoke<Timeline>('select_clip', { id });
+
+/** One edit to the clips or the loop region (`clips.rs`): ticks, tracks by place. */
+export type ClipEdit =
+  | { op: 'add'; track: number; start: number; length: number }
+  | { op: 'move'; clip: number; track: number; start: number }
+  | { op: 'resize'; clip: number; start: number; length: number }
+  | { op: 'duplicate'; clip: number; track?: number; start?: number }
+  | { op: 'make_unique'; clip: number }
+  | { op: 'delete'; clip: number }
+  | { op: 'change_pattern'; clip: number; pattern?: number }
+  | { op: 'rename'; pattern: number; label: string }
+  | { op: 'set_loop'; start: number; end: number };
+
+/** One step of Undo, and none when nothing changes. Answers the timeline as it now is. */
+export const editClips = (edit: ClipEdit) => invoke<Timeline>('edit_clips', { edit });
+/** Moves the playhead to the bar `tick` is in: at the next bar line while playing. */
+export const seek = (tick: number) => invoke<void>('seek', { tick });

@@ -11,22 +11,27 @@ export interface PlayheadStore {
   subscribe: (listener: () => void) => () => void;
 }
 
-export function createPlayhead(initial = 0): PlayheadStore {
+/** A value outside React's render tree: only what subscribes renders when it changes. */
+export function createStore<T>(initial: T) {
   let value = initial;
   const listeners = new Set<() => void>();
   return {
     get: () => value,
-    set: (tick) => {
-      if (tick === value) return;
-      value = tick;
+    set: (next: T) => {
+      if (next === value) return;
+      value = next;
       for (const l of listeners) l();
     },
-    subscribe: (l) => {
+    subscribe: (l: () => void) => {
       listeners.add(l);
-      return () => listeners.delete(l);
+      return () => {
+        listeners.delete(l);
+      };
     },
   };
 }
+
+export const createPlayhead = (initial = 0): PlayheadStore => createStore(initial);
 
 export const usePlayhead = (store: PlayheadStore): number =>
   useSyncExternalStore(store.subscribe, store.get, store.get);
