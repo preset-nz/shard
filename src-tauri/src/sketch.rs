@@ -369,7 +369,7 @@ fn a_sketch_writes_its_tracker_values_and_chain() {
     let on_lane_0 = |tick| hits.events.iter().find(|e| e.lane == 0 && e.tick == tick);
     assert_eq!(
         (
-            hits.length / TICKS_PER_STEP,
+            t.tracks[1].length,
             on_lane_0(0).map(|e| e.velocity),
             on_lane_0(TICKS_PER_STEP).is_some()
         ),

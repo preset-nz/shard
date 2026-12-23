@@ -41,7 +41,7 @@ use shard_dsp::kit::{
     KitParams, KitPattern, LaneKind, DECAY_MAX, DECAY_MIN, HAT, HIT_MAX, KICK, MAX_LANES, SNARE,
     TUNE_RANGE,
 };
-use shard_dsp::schedule::Schedule;
+use shard_dsp::schedule::{Event, Schedule, MAX_EVENTS, TICKS_PER_STEP};
 use shard_dsp::steps::{HOLD_MAX, NUDGE_MAX_MS, PITCH_RANGE, STEPS, VELOCITY_MAX};
 use shard_dsp::{StepParams, KITS, VOICES};
 
@@ -370,6 +370,75 @@ pub struct Track {
     pub drums: Option<Kit>,
     /// Its sidechain: ducked by which track, and Key only.
     pub duck: Duck,
+    /// Its patterns and the clips that play them, as read from the tree; none
+    /// on a track made any other way. `length`, `steps`, `notes` and the
+    /// lanes' `hits` are the shown pattern's. Never sent to the webview.
+    #[serde(skip)]
+    pub song: Option<Song>,
+}
+
+/// A track's part of the song (epic 64).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Song {
+    pub patterns: Vec<PatternPlan>,
+    /// By start; two that overlap both play.
+    pub clips: Vec<Clip>,
+}
+
+/// One of a track's patterns.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatternPlan {
+    /// In ticks.
+    pub length: u32,
+    pub notes: Vec<Note>,
+}
+
+/// A stretch of the song that plays one pattern, in ticks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Clip {
+    pub start: u32,
+    pub length: u32,
+    /// Where in the pattern it starts.
+    pub offset: u32,
+    /// The place in `Song::patterns`.
+    pub pattern: usize,
+}
+
+/// A song's schedule goes round at its own length, so it is longer than any
+/// place the transport reaches: a whole number of sixteenths, close to the
+/// most a tick count holds.
+pub const SONG_TICKS: u32 = u32::MAX / TICKS_PER_STEP * TICKS_PER_STEP;
+
+/// The events of `clip` playing `pattern`, in time order: the pattern written
+/// round and round from its offset and cut at the clip's end. A note keeps
+/// its length. No more than one past a schedule's fill.
+fn write_clip(clip: &Clip, pattern: &PatternPlan, drums: bool, slots: &[usize]) -> Vec<Event> {
+    let len = pattern.length.max(TICKS_PER_STEP);
+    let offset = clip.offset % len;
+    let mut pass: Vec<Event> = notes::events(&pattern.notes, drums, slots)
+        .filter(|e| e.tick < len)
+        .map(|e| Event {
+            tick: (e.tick + len - offset) % len,
+            ..e
+        })
+        .collect();
+    pass.sort_by_key(|e| (e.tick, e.lane));
+    let mut out = Vec::new();
+    let mut from = 0u64;
+    while !pass.is_empty() && from < u64::from(clip.length) {
+        for e in &pass {
+            let at = from + u64::from(e.tick);
+            if at >= u64::from(clip.length) || out.len() > MAX_EVENTS {
+                return out;
+            }
+            out.push(Event {
+                tick: clip.start.saturating_add(at as u32),
+                ..*e
+            });
+        }
+        from += u64::from(len);
+    }
+    out
 }
 
 /// One sixteenth of a track.
@@ -436,6 +505,7 @@ impl Default for Track {
             notes: Vec::new(),
             drums: None,
             duck: Duck::default(),
+            song: None,
         }
     }
 }
@@ -452,6 +522,7 @@ impl Track {
             notes: Vec::new(),
             drums: None,
             duck: Duck::default(),
+            song: None,
         }
     }
 
@@ -491,22 +562,67 @@ impl Track {
         }
     }
 
-    /// Its notes as the engine plays them: a melody track's, or a drums
-    /// track's hits with each lane in the kit slot `slots` gives its place.
-    /// A lane with no slot plays nothing.
+    /// What it plays, as the engine takes it: a melody track's notes, or a
+    /// drums track's hits with each lane in the kit slot `slots` gives its
+    /// place (a lane with no slot plays nothing). The song, each clip's
+    /// pattern written out, `SONG_TICKS` long, so a track with no clips is
+    /// silent. A track not read from the tree has no song and plays its
+    /// pattern round and round.
     pub fn schedule(&self, slots: &[usize]) -> Schedule {
+        let Some(song) = &self.song else {
+            return self.pattern_schedule(slots);
+        };
+        let drums = self.is_drums();
+        Schedule::from_events(
+            song.clips.iter().flat_map(|c| {
+                song.patterns
+                    .get(c.pattern)
+                    .map(|p| write_clip(c, p, drums, slots))
+                    .unwrap_or_default()
+            }),
+            SONG_TICKS,
+        )
+    }
+
+    /// The shown pattern alone, going round at its own length.
+    pub fn pattern_schedule(&self, slots: &[usize]) -> Schedule {
         notes::schedule(&self.notes, self.is_drums(), slots, self.length)
     }
 
-    /// How many notes it plays: more than `shard_dsp::schedule::MAX_EVENTS`
-    /// is more than a schedule holds.
+    /// How many notes its song writes out (its pattern's, without a song):
+    /// more than `shard_dsp::schedule::MAX_EVENTS` is more than a schedule
+    /// holds.
     pub fn event_count(&self) -> usize {
         let drums = self.is_drums();
-        self.notes
+        let plays = |n: &&Note| n.on && n.lane.is_some() == drums;
+        let Some(song) = &self.song else {
+            return self.notes.iter().filter(plays).count();
+        };
+        song.clips
             .iter()
-            .filter(|n| n.on && n.lane.is_some() == drums)
-            .count()
+            .filter_map(|c| Some((c, song.patterns.get(c.pattern)?)))
+            .map(|(c, p)| {
+                let len = p.length.max(TICKS_PER_STEP);
+                p.notes
+                    .iter()
+                    .filter(plays)
+                    .filter(|n| n.start < len)
+                    .map(|n| (n.start + len - c.offset % len) % len)
+                    .filter(|first| *first < c.length)
+                    .map(|first| ((c.length - first - 1) / len + 1) as usize)
+                    .sum::<usize>()
+            })
+            .sum()
     }
+}
+
+/// The nearest of the lengths a track's steps are set to.
+pub fn snap_length(length: u32) -> u32 {
+    LENGTHS
+        .iter()
+        .copied()
+        .min_by_key(|n| n.abs_diff(length))
+        .unwrap_or(16)
 }
 
 impl Tracker {
@@ -538,13 +654,6 @@ impl Tracker {
             *count += 1;
             *count <= if t.is_drums() { KITS } else { VOICES }
         });
-        let snap = |length: u32| {
-            LENGTHS
-                .iter()
-                .copied()
-                .min_by_key(|n| n.abs_diff(length))
-                .unwrap_or(16)
-        };
         let count = self.tracks.len();
         for (i, t) in self.tracks.iter_mut().enumerate() {
             let fallback = Duck::default();
@@ -581,7 +690,7 @@ impl Tracker {
                     }
                 }
             }
-            t.length = snap(t.length);
+            t.length = snap_length(t.length);
             t.gain = if t.gain.is_finite() {
                 t.gain.clamp(0.0, TRACK_GAIN_MAX)
             } else {
@@ -720,6 +829,16 @@ impl Tracker {
             Some(t) => t.schedule(&[]),
             None => Track::blank().schedule(&[]),
         }
+    }
+
+    /// Without the songs a tree gives its tracks, to hold against a tracker
+    /// that never was in one.
+    #[cfg(test)]
+    pub fn unsung(mut self) -> Self {
+        for t in &mut self.tracks {
+            t.song = None;
+        }
+        self
     }
 
     /// Every track's notes made to show its steps and hits, at the tempo
@@ -881,14 +1000,14 @@ pub mod oracle {
     pub fn assert_notes_play_as_steps_did(t: &Tracker) {
         for (k, track) in t.melody().enumerate() {
             assert_eq!(
-                track.schedule(&[]),
+                track.pattern_schedule(&[]),
                 Schedule::from_steps(&params(t, k)),
                 "melody track {k}"
             );
         }
         for t_k in t.drums() {
             assert_eq!(
-                t_k.schedule(&IN_ORDER),
+                t_k.pattern_schedule(&IN_ORDER),
                 Schedule::from_kit(&kit_pattern(t_k, &IN_ORDER)),
                 "a drums track"
             );

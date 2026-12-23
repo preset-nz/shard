@@ -15,6 +15,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::Value as Json;
+use shard_dsp::schedule::{Event, TICKS_PER_STEP};
 use shard_dsp::steps::STEPS;
 
 use crate::object_model as om;
@@ -157,7 +158,7 @@ fn plain(mut t: Tracker) -> Tracker {
         // The legacy reader knows steps only; the notes are the new truth.
         track.notes.clear();
     }
-    t
+    t.unsung()
 }
 
 fn temp(name: &str) -> PathBuf {
@@ -280,12 +281,12 @@ fn a_file_from_a_newer_shard_is_refused_and_changes_nothing() {
     r.session.save(&path).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(
-        text.contains("\"arrangement.format\": 2"),
-        "a new session is at 2"
+        text.contains("\"arrangement.format\": 3"),
+        "a new session is at 3"
     );
     std::fs::write(
         &path,
-        text.replace("\"arrangement.format\": 2", "\"arrangement.format\": 3"),
+        text.replace("\"arrangement.format\": 3", "\"arrangement.format\": 4"),
     )
     .unwrap();
     let before = r.session.read(|d| d.tree().serialise());
@@ -312,7 +313,7 @@ fn hits(r: &crate::session_tests::Rig) -> (usize, usize) {
     r.session.read(|d| {
         let tree = d.tree();
         let drums = om::tracks(tree)[1];
-        let notes = om::notes::pattern_of(drums).unwrap();
+        let notes = om::notes::shown_pattern(drums).unwrap();
         let all: Vec<_> = notes
             .children()
             .filter(|n| n.type_name() == om::NOTE)
@@ -358,45 +359,29 @@ fn remove_lane_takes_its_hits_in_the_same_undo_step() {
     );
 }
 
-/// The six tracked files were resaved in the new shape (story 6): each opens
-/// as the format-1 copy of it does, with nothing to upgrade.
+/// The tracked files are in format 2: the six that have a format-1 copy open
+/// as it does.
 #[test]
 fn the_tracked_files_are_their_old_selves_in_the_new_shape() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    for (file, old) in [
-        (
-            "evals/agent/references/ambient-chillout-afterparty.shard",
-            "ambient-chillout-afterparty.shard",
-        ),
-        (
-            "evals/agent/references/grim-industrial-1990.shard",
-            "grim-industrial-1990.shard",
-        ),
-        (
-            "sketches/layering/drone-industrial.shard",
-            "drone-industrial.shard",
-        ),
-        (
-            "sketches/layering/drone-three-layers.shard",
-            "drone-three-layers.shard",
-        ),
-        (
-            "sketches/layering/drums-layered.shard",
-            "drums-layered.shard",
-        ),
-        (
-            "src-tauri/tests/fixtures/trip-hop-acid.shard",
-            "trip-hop-acid.shard",
-        ),
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for file in [
+        "ambient-chillout-afterparty.shard",
+        "grim-industrial-1990.shard",
+        "drone-industrial.shard",
+        "drone-three-layers.shard",
+        "drums-layered.shard",
+        "trip-hop-acid.shard",
     ] {
         let (a, b) = (rig(), rig());
         let was = a
             .session
-            .open(&root.join("src-tauri/tests/fixtures/format-1").join(old))
+            .open(&root.join("tests/fixtures/format-1").join(file))
             .unwrap();
-        assert!(was.upgraded, "{old} is format 1");
-        let now = b.session.open(&root.join(file)).unwrap();
-        assert!(!now.upgraded, "{file} is already current");
+        let now = b
+            .session
+            .open(&root.join("tests/fixtures/format-2").join(file))
+            .unwrap();
+        assert!(was.upgraded && now.upgraded, "{file}");
         assert!(now.unknown.is_empty(), "{file}: {:?}", now.unknown);
         // The patch's node id is fresh on every open; all else is the same.
         let (x, y) = (a.session.tracker(), b.session.tracker());
@@ -409,6 +394,66 @@ fn the_tracked_files_are_their_old_selves_in_the_new_shape() {
             assert_eq!(x.steps, y.steps, "{file}");
             assert_eq!(x.drums, y.drums, "{file}");
             assert_eq!((x.length, x.gain), (y.length, y.gain), "{file}");
+            assert_eq!(x.song, y.song, "{file}");
         }
     }
+}
+
+/// Every format-2 file upgrades to the same text twice, opens with no issues
+/// and unmarked, plays the pattern it played, and saves as format 3.
+#[test]
+fn every_format_2_file_opens_as_patterns_and_clips() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-2");
+    let dir = temp("format-2");
+    let mut files = 0;
+    for path in std::fs::read_dir(root).unwrap().map(|e| e.unwrap().path()) {
+        files += 1;
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let up = crate::upgrade::upgrade(&raw).unwrap();
+        assert_eq!(up, crate::upgrade::upgrade(&raw).unwrap(), "{path:?}");
+        assert_eq!(crate::upgrade::upgrade(&up).unwrap(), up, "{path:?}");
+
+        let a = rig();
+        let report = a.session.open(&path).unwrap();
+        assert!(report.upgraded && report.unknown.is_empty(), "{path:?}");
+        assert!(!a.session.is_unsaved(), "{path:?}");
+        assert!(a.session.history().0.is_none(), "{path:?}: no undo step");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), raw);
+        let tracker = a.session.tracker();
+        for t in &tracker.tracks {
+            // The clip repeating its pattern over the region is the pattern
+            // going round, as it was.
+            let slots = crate::tracker::IN_ORDER;
+            let song = t.schedule(&slots);
+            let region = a.voices.region().expect("a loop region");
+            let end = region.1 as u32 * TICKS_PER_STEP;
+            let pattern = t.pattern_schedule(&slots);
+            if pattern.events.is_empty() {
+                assert!(song.events.is_empty(), "{path:?}");
+                continue;
+            }
+            assert_eq!(end % pattern.length, 0, "{path:?}");
+            let round: Vec<_> = (0..end / pattern.length)
+                .flat_map(|k| {
+                    pattern.events.iter().map(move |e| Event {
+                        tick: e.tick + k * pattern.length,
+                        ..*e
+                    })
+                })
+                .collect();
+            assert_eq!(song.events, round, "{path:?}");
+        }
+        a.session.save(&dir.join("out.shard")).unwrap();
+        let saved = std::fs::read_to_string(dir.join("out.shard")).unwrap();
+        assert!(saved.contains("\"arrangement.format\": 3"));
+        let b = rig();
+        assert!(!b.session.open(&dir.join("out.shard")).unwrap().upgraded);
+        b.session.save(&dir.join("again.shard")).unwrap();
+        assert_eq!(
+            saved,
+            std::fs::read_to_string(dir.join("again.shard")).unwrap()
+        );
+    }
+    assert_eq!(files, 7);
+    std::fs::remove_dir_all(&dir).ok();
 }

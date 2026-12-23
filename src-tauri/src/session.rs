@@ -81,7 +81,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use rhizome_core::{Edit, GestureId, NodeId, On, Ref, Tree, Value};
@@ -277,6 +277,9 @@ pub struct Voices {
     pub kits: [KitFeed; KITS],
     /// The transport: tempo and swing. Always running.
     pub transport: StepBank,
+    /// The loop region, its start and end in sixteenths in one word so they
+    /// arrive together; 0 is none.
+    region: AtomicU64,
     /// What Play plays, as `Alone::bits`.
     pub alone: AtomicU8,
     /// The voice playing the current patch, whose heard values, playhead and
@@ -294,11 +297,25 @@ impl Voices {
             voice: std::array::from_fn(|_| VoiceFeed::new()),
             kits: std::array::from_fn(|_| KitFeed::new()),
             transport: StepBank::new(Tracker::default().transport()),
+            region: AtomicU64::new(0),
             alone: AtomicU8::new(Alone::Song.bits()),
             shown: AtomicUsize::new(NO_VOICE),
             globals_swap: Mutex::new(None),
             globals_retired: Mutex::new(None),
         }
+    }
+
+    pub fn set_region(&self, region: Option<(u64, u64)>) {
+        let word = region.map_or(0, |(from, to)| {
+            from.min(u32::MAX.into()) << 32 | to.min(u32::MAX.into())
+        });
+        self.region.store(word, Ordering::Relaxed);
+    }
+
+    /// The loop region, as `Engine::set_region` takes it.
+    pub fn region(&self) -> Option<(u64, u64)> {
+        let word = self.region.load(Ordering::Relaxed);
+        (word != 0).then_some((word >> 32, word & u64::from(u32::MAX)))
     }
 
     /// Locks every hand-off slot once. On macOS a mutex's first lock
@@ -675,6 +692,10 @@ impl Session {
         if all || plan.tracker != sent.plan.tracker {
             voices.transport.store(&plan.tracker.transport());
         }
+        // The loop region, whatever Play plays: a patch playing alone has no
+        // steps for a jump to move, and the tracks keep their place under it.
+        // The song has no end here, so it goes round.
+        voices.set_region(plan.region);
         // The global LFOs before the voices, so a voice's new link to a new
         // global finds it in the same block.
         if all || plan.globals != sent.plan.globals {
@@ -1330,6 +1351,17 @@ impl Session {
         lock(&self.sent).plan.tracker.slots()
     }
 
+    /// Each track's slot and its shown pattern's length, for the step lights.
+    pub fn step_lengths(&self) -> Vec<(Slot, u32)> {
+        let sent = lock(&self.sent);
+        let tracker = &sent.plan.tracker;
+        tracker
+            .slots()
+            .into_iter()
+            .zip(tracker.tracks.iter().map(|t| t.length))
+            .collect()
+    }
+
     /// Takes the tempo, swing and each track's steps or grid, length, fader,
     /// kit and sidechain settings from `next`, matching tracks by place, as
     /// one step. Never adds or removes a track, and never changes what one
@@ -1542,21 +1574,21 @@ impl Session {
             .ok_or_else(|| format!("there is no lane {}", lane + 1))?;
         let label = self.lane_label(node);
         self.edit(&format!("Remove {label}"), None, |tx| {
-            // The hits that name the lane go with it, in the same step.
+            // The hits that name the lane, in every pattern, go with it in
+            // the same step.
             let hits: Vec<NodeId> = tx
                 .at(node)
                 .and_then(|l| l.parent())
-                .and_then(om::notes::pattern_of)
-                .map(|p| {
-                    p.children()
-                        .filter(|n| {
-                            n.type_name() == om::NOTE
-                                && n.resolve(om::NOTE_LANE).map(|l| l.id()) == Some(node)
-                        })
-                        .map(|n| n.id())
-                        .collect()
+                .map(om::notes::patterns_of)
+                .unwrap_or_default()
+                .into_iter()
+                .flat_map(|p| p.children().collect::<Vec<_>>())
+                .filter(|n| {
+                    n.type_name() == om::NOTE
+                        && n.resolve(om::NOTE_LANE).map(|l| l.id()) == Some(node)
                 })
-                .unwrap_or_default();
+                .map(|n| n.id())
+                .collect();
             for hit in hits {
                 tx.remove(hit)?;
             }

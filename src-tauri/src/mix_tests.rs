@@ -156,22 +156,26 @@ fn the_switches_follow_their_track_through_remove_and_undo() {
     assert!(mix_of(&r, 1).mute && mix_of(&r, 2).solo);
 }
 
-/// Blocks until the transport's bar count reaches `bar`, recording what the
-/// session reports for track `track` after each.
-fn play_until(
+/// Blocks until the transport goes round its one-bar loop, recording what
+/// the session reports for track `track` after each.
+fn play_to_the_line(
     r: &Rig,
     e: &mut Engine,
     held: &mut crate::Held,
-    bar: u64,
     track: usize,
-) -> Vec<(Option<u64>, MixState)> {
+) -> Vec<MixState> {
     let mut out = vec![0.0f32; 512];
     let mut seen = Vec::new();
-    while e.bar().unwrap_or(0) < bar {
+    let mut last = e.song_tick();
+    loop {
         r.block(e, &mut out, held);
-        seen.push((e.bar(), r.session.mix()[track]));
+        seen.push(r.session.mix()[track]);
+        if e.song_tick() < last {
+            return seen;
+        }
+        assert!(seen.len() < 2_000, "no bar line came");
+        last = e.song_tick();
     }
-    seen
 }
 
 #[test]
@@ -195,23 +199,23 @@ fn a_press_through_the_session_lands_on_the_next_bar() {
     for _ in 0..40 {
         r.block(&mut e, &mut out, &mut held);
     }
-    assert_eq!(e.bar(), Some(0));
     r.session.set_mute(0, true).unwrap();
     r.session.set_solo(1, true).unwrap();
-    let seen = play_until(&r, &mut e, &mut held, 1, 0);
+    let seen = play_to_the_line(&r, &mut e, &mut held, 0);
     let (before, after) = seen.split_at(seen.len() - 1);
     assert!(
-        before.iter().all(|(_, m)| m.mute && !m.heard_mute),
+        before.iter().all(|m| m.mute && !m.heard_mute),
         "the mute waited for the bar"
     );
-    assert!(after[0].1.heard_mute, "and landed on it");
+    assert!(after[0].heard_mute, "and landed on it");
     assert!(r.session.mix()[1].heard_solo);
 
     // Removing a track while playing: track 2 arrives on voice 0 and its
     // solo is heard there at once, not on the bar.
+    let line = e.song_tick();
     r.session.remove_track(0).unwrap();
     r.block(&mut e, &mut out, &mut held);
-    assert_eq!(e.bar(), Some(1));
+    assert!(e.song_tick() > line, "no bar line between");
     let m = r.session.mix()[0];
     assert!(m.solo && m.heard_solo && !m.heard_mute);
 }

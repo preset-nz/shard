@@ -122,10 +122,15 @@ pub const TRACK: &str = "track";
 pub const DRUMS: &str = "drums";
 /// A lane of a drums track's kit (epic 49), and one of its hits.
 pub const LANE: &str = "lane";
-/// A track's one pattern (epic 63), and a note in it: the notes the steps and
-/// the grid's hits are views of.
+/// A track's patterns (epic 63; any number since epic 64), and a note in one:
+/// the notes the steps and the grid's hits are views of.
 pub const PATTERN: &str = "pattern";
 pub const NOTE: &str = "note";
+/// A track's clip: a stretch of the song that plays one of its patterns
+/// (epic 64).
+pub const CLIP: &str = "clip";
+/// The arrangement's timeline: the loop region.
+pub const TIMELINE: &str = "timeline";
 pub const MASTER: &str = "master";
 pub const LFO: &str = "lfo";
 pub const MOD_ENV: &str = "mod-env";
@@ -162,6 +167,26 @@ pub const LANE_KIND: &str = "lane.kind";
 pub const LANE_MATERIAL: &str = "lane.material";
 /// How long a pattern is, in ticks (`TICKS_PER_STEP` to a sixteenth).
 pub const PATTERN_LENGTH: &str = "pattern.length";
+/// A pattern's letter, "A", given when it is made.
+pub const PATTERN_LABEL: &str = "pattern.label";
+/// Where a clip starts in the song and how long it lasts, in ticks, both
+/// whole bars.
+pub const CLIP_START: &str = "clip.start";
+pub const CLIP_LENGTH: &str = "clip.length";
+/// Where in its pattern a clip starts, in ticks.
+pub const CLIP_OFFSET: &str = "clip.offset";
+/// The pattern a clip plays, a reference to one of its own track's. Naming
+/// none, the clip is silent.
+pub const CLIP_PATTERN: &str = "clip.pattern";
+/// The loop region, in ticks from the song's start, both whole bars.
+pub const LOOP_START: &str = "timeline.loop-start";
+pub const LOOP_END: &str = "timeline.loop-end";
+/// A bar, in ticks.
+pub const BAR_TICKS: u32 = 16 * TICKS_PER_STEP;
+/// The longest a pattern is, in bars.
+pub const PATTERN_BARS_MAX: u32 = 256;
+/// The furthest into the song a clip or the loop reaches, in ticks: 4,096 bars.
+pub const SONG_BARS_MAX: u32 = 4096;
 /// A note's place in its pattern and how long it is held, in ticks. Length
 /// zero is the patch's own Hold, and on a hit, play out.
 pub const NOTE_START: &str = "note.start";
@@ -175,10 +200,10 @@ pub const NOTE_ON: &str = "note.on";
 /// pattern belongs to. Unset on a melody note.
 pub const NOTE_LANE: &str = "note.lane";
 /// The file's shape, a value on the arrangement: 1 holds steps and beats, 2
-/// notes. A session is made at `FORMAT` and a file below it is upgraded on
+/// notes, 3 patterns and clips. A session is made at `FORMAT` and a file below it is upgraded on
 /// open (`crate::upgrade`).
 pub const ARRANGEMENT_FORMAT: &str = "arrangement.format";
-pub const FORMAT: i64 = 2;
+pub const FORMAT: i64 = 3;
 /// The furthest a note's start or length can be, in ticks: far beyond any pattern.
 pub const NOTE_TICKS_MAX: i64 = 1 << 24;
 /// The patch a track plays, a reference to it. Unset, or naming a patch that
@@ -356,7 +381,7 @@ enum Under {
     /// A patch or the arrangement: effects and the filter.
     Either,
     Drums,
-    /// A melody or a drums track: its pattern.
+    /// A melody or a drums track: its patterns and clips.
     AnyTrack,
     /// A pattern: its notes.
     Pattern,
@@ -843,6 +868,27 @@ fn is_modulator(node: &Node<'_>) -> bool {
     matches!(node.type_name(), LFO | MOD_ENV)
 }
 
+/// Whether a pattern can be `ticks` long: 4 or 8 sixteenths, or whole bars.
+fn pattern_length_fits(ticks: i64) -> bool {
+    let bar = i64::from(BAR_TICKS);
+    ticks == bar / 4
+        || ticks == bar / 2
+        || (ticks % bar == 0 && (1..=i64::from(PATTERN_BARS_MAX)).contains(&(ticks / bar)))
+}
+
+fn whole_bars(node: &Node<'_>, keys: &[&str]) -> std::result::Result<(), String> {
+    for &key in keys {
+        if let Some(Value::Int(v)) = node.value(key) {
+            if v % i64::from(BAR_TICKS) != 0 {
+                return Err(format!(
+                    "{key} must be whole bars of {BAR_TICKS} ticks, not {v}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn checked(
     t: NodeType,
     under: Under,
@@ -1099,7 +1145,7 @@ pub fn kinds() -> Vec<KindDecl> {
         .int(ARRANGEMENT_FORMAT, 1..=FORMAT, 1)
         .described(
             "Format",
-            "Which shape the file's tracks are in: 1 holds steps, 2 holds notes. A new session is 2; an older file is upgraded when it opens.",
+            "Which shape the file's tracks are in: 1 holds steps, 2 holds notes, 3 holds patterns and clips. A new session is 3; an older file is upgraded when it opens.",
         );
     let arr = words(
         arr,
@@ -1246,43 +1292,121 @@ pub fn kinds() -> Vec<KindDecl> {
     );
     push(checked(t, Under::Drums, none), Role::Structure, false, None);
 
-    // A track's pattern and its notes (epic 63): the content the steps and
-    // the grid's hits are views of.
+    // A track's patterns and their notes (epic 63): the content the steps
+    // and the grid's hits are views of. Its clips say when each one plays.
     let t = NodeType::new(PATTERN)
         .in_categories(&[ARRANGEMENTS])
         .int(
             PATTERN_LENGTH,
-            i64::from(LENGTHS[0] * TICKS_PER_STEP)..=i64::from(STEPS as u32 * TICKS_PER_STEP),
+            i64::from(LENGTHS[0] * TICKS_PER_STEP)..=i64::from(PATTERN_BARS_MAX * BAR_TICKS),
             i64::from(Track::default().length * TICKS_PER_STEP),
         )
         .described(
             "Length",
-            "How long the track plays before it goes round again: 4, 8, 16, 32 or 64 sixteenths.",
+            "How long the pattern is before it goes round again: 4 or 8 sixteenths, or whole bars up to 256.",
         )
-        .unit("ticks");
+        .unit("ticks")
+        .text(PATTERN_LABEL, "")
+        .described("Label", "The letter the track's clips show it by.");
     let t = words(
         t,
         "Pattern",
-        "The notes a track plays, over a length of time, looped.",
+        "Notes over a length of time, which a clip plays round and round.",
         "arrangement",
     );
     push(
         checked(t, Under::AnyTrack, |n| {
             match n.value(PATTERN_LENGTH) {
-            Some(Value::Int(l))
-                if LENGTHS
-                    .iter()
-                    .any(|s| i64::from(s * TICKS_PER_STEP) == l) =>
-            {
-                Ok(())
-            }
+            Some(Value::Int(l)) if pattern_length_fits(l) => Ok(()),
             other => Err(format!(
-                "{PATTERN_LENGTH} must be {LENGTHS:?} sixteenths of {TICKS_PER_STEP} ticks, not {other:?}"
+                "{PATTERN_LENGTH} must be 4 or 8 sixteenths, or 1 to {PATTERN_BARS_MAX} bars of {BAR_TICKS} ticks, not {other:?}"
             )),
         }
         }),
         Role::Structure,
         false,
+        None,
+    );
+
+    let bar = i64::from(BAR_TICKS);
+    let song = i64::from(SONG_BARS_MAX * BAR_TICKS);
+    let t = NodeType::new(CLIP)
+        .in_categories(&[ARRANGEMENTS])
+        .int(CLIP_START, 0..=song, 0)
+        .described("Start", "Where in the song the clip begins, in ticks: a whole bar.")
+        .unit("ticks")
+        .int(CLIP_LENGTH, bar..=song, bar)
+        .described(
+            "Length",
+            "How long the clip lasts, in ticks: whole bars. Longer than its pattern, it goes round; shorter, it cuts it off.",
+        )
+        .unit("ticks")
+        .int(CLIP_OFFSET, 0..=song, 0)
+        .described("Offset", "Where in its pattern the clip begins, in ticks.")
+        .unit("ticks")
+        .reference(CLIP_PATTERN);
+    let t = words(
+        t,
+        "Clip",
+        "A stretch of the song in which a track plays one of its patterns.",
+        "arrangement",
+    );
+    push(
+        checked(t, Under::AnyTrack, |n| {
+            whole_bars(n, &[CLIP_START, CLIP_LENGTH])?;
+            match n.resolve(CLIP_PATTERN) {
+                Some(p)
+                    if p.type_name() != PATTERN
+                        || p.parent().map(|t| t.id()) != n.parent().map(|t| t.id()) =>
+                {
+                    Err(format!(
+                        "a clip plays a pattern of its own track, not {}",
+                        p.path()
+                    ))
+                }
+                _ => Ok(()),
+            }
+        }),
+        Role::Structure,
+        false,
+        None,
+    );
+
+    let t = NodeType::new(TIMELINE)
+        .in_categories(&[ARRANGEMENTS])
+        .int(LOOP_START, 0..=song, 0)
+        .described(
+            "Loop start",
+            "Where the loop region begins, in ticks: a whole bar.",
+        )
+        .unit("ticks")
+        .int(LOOP_END, bar..=song, bar)
+        .described(
+            "Loop end",
+            "Where the loop region ends, in ticks: a whole bar.",
+        )
+        .unit("ticks");
+    let t = words(
+        t,
+        "Timeline",
+        "The song's own settings: the region that loops.",
+        "arrangement",
+    );
+    push(
+        checked(t, Under::Arrangement, |n| {
+            whole_bars(n, &[LOOP_START, LOOP_END])?;
+            let at = |key| match n.value(key) {
+                Some(Value::Int(v)) => v,
+                _ => 0,
+            };
+            if at(LOOP_END) > at(LOOP_START) {
+                Ok(())
+            } else {
+                Err("the loop region must end after it starts".into())
+            }
+        }),
+        Role::Structure,
+        true,
         Some(1),
     );
 
@@ -1573,8 +1697,23 @@ pub trait ShardEdit {
 
 /// What `write_track` writes notes with.
 trait NoteWrites {
-    /// The track's pattern, made when it has none.
+    /// The pattern the track shows, made when it has none: "A", with a clip
+    /// as long as the loop region when the track has no clip either, so what
+    /// is written is heard.
     fn pattern_for(&mut self, track: NodeId) -> Result<NodeId>;
+    /// `track.length` as `pattern`'s length, when it differs from the length
+    /// the pattern is already shown at (a longer pattern than the steps reach
+    /// is left as it is). A pattern made longer than its clips keeps playing
+    /// whole (`grow_clips`).
+    fn write_length(&mut self, track: NodeId, pattern: NodeId, length: u32) -> Result<()>;
+    /// `pattern` went from `old` ticks to `new`: its clips that held it once
+    /// through, or spanned the loop region, grow to hold it, where no other
+    /// clip is in the way. When that passes the region's end, the region and
+    /// every clip that ended there grow too (epic 64, guess 6).
+    fn grow_clips(&mut self, track: NodeId, pattern: NodeId, old: u32, new: u32) -> Result<()>;
+    /// The loop region, in ticks: the timeline's, a bar at the start while
+    /// there is none.
+    fn loop_region(&self, track: NodeId) -> (u32, u32);
     /// `write_track`, its nudges typed at `write_tempo` when it is given.
     fn write_track_at(
         &mut self,
@@ -1608,7 +1747,7 @@ impl NoteWrites for Edit<'_> {
             .unwrap_or(Tracker::default().tempo);
         let written_at = write_tempo.unwrap_or(shown_at);
         let pattern = self.pattern_for(node)?;
-        self.put(pattern, PATTERN_LENGTH, int(track.length * TICKS_PER_STEP))?;
+        self.write_length(node, pattern, track.length)?;
         // The notes are the truth; a view that differs from them (a step
         // edited, a track made from steps) is merged into them first, so a
         // note no step or hit was edited on keeps its exact start and length.
@@ -1633,10 +1772,90 @@ impl NoteWrites for Edit<'_> {
     }
 
     fn pattern_for(&mut self, track: NodeId) -> Result<NodeId> {
-        match self.at(track).and_then(notes::pattern_of) {
-            Some(p) => Ok(p.id()),
-            None => self.add_unique(track, PATTERN, PATTERN),
+        if let Some(p) = self.at(track).and_then(notes::shown_pattern) {
+            return Ok(p.id());
         }
+        let pattern = self.add_unique(track, PATTERN, PATTERN)?;
+        self.set_value(pattern, PATTERN_LABEL, Value::Text("A".into()))?;
+        if self
+            .at(track)
+            .is_some_and(|t| notes::clips_of(t).is_empty())
+        {
+            let (from, to) = self.loop_region(track);
+            let clip = self.add_unique(track, CLIP, CLIP)?;
+            self.put(clip, CLIP_START, int(from))?;
+            self.put(clip, CLIP_LENGTH, int(to - from))?;
+            self.set_ref(clip, CLIP_PATTERN, Ref::here(pattern))?;
+        }
+        Ok(pattern)
+    }
+
+    fn write_length(&mut self, track: NodeId, pattern: NodeId, length: u32) -> Result<()> {
+        let Some(old) = self.at(pattern).map(notes::pattern_ticks) else {
+            return Ok(());
+        };
+        let shown = (old / TICKS_PER_STEP).clamp(1, STEPS as u32);
+        if length == shown || length == crate::tracker::snap_length(shown) {
+            return Ok(());
+        }
+        let new = length * TICKS_PER_STEP;
+        self.put(pattern, PATTERN_LENGTH, int(new))?;
+        if new > old {
+            self.grow_clips(track, pattern, old, new)?;
+        }
+        Ok(())
+    }
+
+    fn loop_region(&self, track: NodeId) -> (u32, u32) {
+        self.at(track)
+            .and_then(|t| t.parent())
+            .and_then(notes::region_of)
+            .unwrap_or((0, BAR_TICKS))
+    }
+
+    fn grow_clips(&mut self, track: NodeId, pattern: NodeId, old: u32, new: u32) -> Result<()> {
+        let bars = |ticks: u32| ticks.div_ceil(BAR_TICKS) * BAR_TICKS;
+        let (from, to) = self.loop_region(track);
+        let held: Vec<notes::ClipNode> = self.at(track).map(notes::clips_of).unwrap_or_default();
+        let mut reach = 0;
+        for c in &held {
+            let end = c.start + c.length;
+            let whole = c.start == from && end == to;
+            if c.pattern != Some(pattern) || c.length >= new || !(c.length == bars(old) || whole) {
+                continue;
+            }
+            let grown = c.start + bars(new);
+            if held.iter().any(|o| o.start >= end && o.start < grown) {
+                continue;
+            }
+            self.put(c.node, CLIP_LENGTH, int(grown - c.start))?;
+            reach = reach.max(grown);
+        }
+        if reach <= to {
+            return Ok(());
+        }
+        let Some(arr) = self.at(track).and_then(|t| t.parent()).map(|a| a.id()) else {
+            return Ok(());
+        };
+        let timeline = match self.at(arr).and_then(|a| a.child(TIMELINE)) {
+            Some(t) => t.id(),
+            None => self.add(arr, TIMELINE, TIMELINE)?,
+        };
+        self.put(timeline, LOOP_END, int(reach))?;
+        let mut stretch = Vec::new();
+        for t in self.at(arr).map(|a| a.order(TRACKS)).unwrap_or_default() {
+            let clips = notes::clips_of(t);
+            for c in &clips {
+                let end = c.start + c.length;
+                if end == to && !clips.iter().any(|o| o.start >= end && o.start < reach) {
+                    stretch.push((c.node, reach - c.start));
+                }
+            }
+        }
+        for (clip, length) in stretch {
+            self.put(clip, CLIP_LENGTH, int(length))?;
+        }
+        Ok(())
     }
 
     fn write_notes(&mut self, pattern: NodeId, lanes: &[NodeId], notes: &[Note]) -> Result<()> {
@@ -1797,6 +2016,7 @@ impl ShardEdit for Edit<'_> {
         // The tempo before the tracks, which write their nudges at it.
         self.put(arr, "arrangement.tempo", Value::Float(float(tracker.tempo)))?;
         self.put(arr, ARRANGEMENT_FORMAT, int(FORMAT))?;
+        self.add(arr, TIMELINE, TIMELINE)?;
         for track in &tracker.tracks {
             self.add_track(arr, track)?;
         }

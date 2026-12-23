@@ -47,7 +47,7 @@ use crate::modulation::{
     build_globals, EnvelopeRecord, LfoRecord, LinkRecord, Modulation, Refused,
 };
 use crate::notes;
-use crate::tracker::{Duck, Kit, KitLane, Note, Track, Tracker};
+use crate::tracker::{Clip, Duck, Kit, KitLane, Note, PatternPlan, Song, Track, Tracker};
 use shard_dsp::schedule::{MAX_EVENTS, TICKS_PER_STEP};
 
 /// What the engine reads, compiled from a session.
@@ -73,6 +73,9 @@ pub struct Plan {
     /// The global LFOs, in their order.
     pub globals: Vec<LfoRecord>,
     pub tracker: Tracker,
+    /// The loop region, in sixteenths (`read_region`); none without an
+    /// arrangement.
+    pub region: Option<(u64, u64)>,
     /// Every material, wired as the current patch wires them.
     pub pool: Pool,
     /// Every patch compiled, in the patches' order.
@@ -104,6 +107,7 @@ impl Default for Plan {
             modulation: Modulation::default(),
             globals: Vec::new(),
             tracker: Tracker::default(),
+            region: None,
             pool: Pool::default(),
             patches: Vec::new(),
             ids: BTreeMap::new(),
@@ -386,6 +390,7 @@ pub fn compile(tree: &Tree, plan: &mut Plan) {
         &mut plan.arrangement,
     );
     plan.tracker = arr.map(read_tracker).unwrap_or_default();
+    plan.region = arr.and_then(read_region);
     plan.track_patches = tracks(tree)
         .into_iter()
         .map(|t| played_by(tree, t).map(|p| p.id()))
@@ -541,30 +546,47 @@ fn read_duck(t: Node<'_>, order: &[Node<'_>]) -> Duck {
     }
 }
 
-/// A track's pattern length in sixteenths, and its notes. A track with no
-/// pattern, which a file from a hand or a script can be, plays 16 and holds
-/// none.
-fn read_pattern(t: Node<'_>, lanes: &[NodeId]) -> (u32, Vec<Note>) {
-    match tree_notes::pattern_of(t) {
-        Some(p) => {
-            let ticks = match p.value(PATTERN_LENGTH) {
-                Some(Value::Int(n)) if n > 0 => n as u32,
-                _ => Track::default().length * TICKS_PER_STEP,
-            };
-            (
-                (ticks / TICKS_PER_STEP).clamp(1, STEPS as u32),
-                tree_notes::read_notes(p, lanes),
-            )
-        }
+/// The shown pattern's length in sixteenths (as far as the steps reach) and
+/// its notes, and the track's song. A track with no pattern, which a file
+/// from a hand or a script can be, shows 16 and holds none.
+fn read_patterns(t: Node<'_>, lanes: &[NodeId]) -> (u32, Vec<Note>, Song) {
+    let nodes = tree_notes::patterns_of(t);
+    let patterns: Vec<PatternPlan> = nodes
+        .iter()
+        .map(|p| PatternPlan {
+            length: tree_notes::pattern_ticks(*p),
+            notes: tree_notes::read_notes(*p, lanes),
+        })
+        .collect();
+    let clips = tree_notes::clips_of(t)
+        .into_iter()
+        .filter_map(|c| {
+            Some(Clip {
+                start: c.start,
+                length: c.length,
+                offset: c.offset,
+                pattern: nodes.iter().position(|p| Some(p.id()) == c.pattern)?,
+            })
+        })
+        .collect();
+    let shown = tree_notes::shown_pattern(t)
+        .and_then(|s| nodes.iter().position(|p| p.id() == s.id()))
+        .and_then(|i| patterns.get(i));
+    let (length, held) = match shown {
+        Some(p) => (
+            (p.length / TICKS_PER_STEP).clamp(1, STEPS as u32),
+            p.notes.clone(),
+        ),
         None => (Track::default().length, Vec::new()),
-    }
+    };
+    (length, held, Song { patterns, clips })
 }
 
 /// A drums track node as a track: the inverse of `ShardEdit::write_track`.
 /// Each lane's hits are the notes that name it, as the grid shows them.
 fn read_drums(t: Node<'_>) -> Track {
     let nodes: Vec<NodeId> = lanes(t).iter().map(|l| l.id()).collect();
-    let (length, held) = read_pattern(t, &nodes);
+    let (length, held, song) = read_patterns(t, &nodes);
     let kit = Kit {
         on: t.value("drums.on") == Some(Value::Bool(true)),
         tune: float(&t, "drums.tune"),
@@ -585,6 +607,7 @@ fn read_drums(t: Node<'_>) -> Track {
         gain: float(&t, "drums.gain"),
         label: text(&t, DRUMS_LABEL).trim().to_string(),
         notes: held,
+        song: Some(song),
         drums: Some(kit),
         ..Track::blank()
     }
@@ -604,7 +627,7 @@ pub fn read_tracker(arr: Node<'_>) -> Tracker {
                     ..read_drums(t)
                 };
             }
-            let (length, held) = read_pattern(t, &[]);
+            let (length, held, song) = read_patterns(t, &[]);
             Track {
                 length,
                 gain: float(&t, TRACK_GAIN),
@@ -615,6 +638,7 @@ pub fn read_tracker(arr: Node<'_>) -> Tracker {
                 notes: held,
                 drums: None,
                 duck,
+                song: Some(song),
             }
         })
         .collect();
@@ -624,6 +648,23 @@ pub fn read_tracker(arr: Node<'_>) -> Tracker {
         swing: float(&arr, "arrangement.swing"),
         tracks,
     }
+}
+
+/// The loop region in sixteenths from the song's start: the timeline's, and
+/// without one, from the start to the end of the last clip, a bar at least.
+pub(super) fn read_region(arr: Node<'_>) -> Option<(u64, u64)> {
+    let (from, to) = tree_notes::region_of(arr).unwrap_or_else(|| {
+        let end = arr
+            .order(TRACKS)
+            .into_iter()
+            .flat_map(tree_notes::clips_of)
+            .map(|c| c.start + c.length)
+            .max()
+            .unwrap_or(0);
+        (0, end.max(BAR_TICKS).div_ceil(BAR_TICKS) * BAR_TICKS)
+    });
+    let step = |ticks: u32| u64::from(ticks / TICKS_PER_STEP);
+    Some((step(from), step(to)))
 }
 
 /// The patches in `category` (`/patches`), in their order. A patch the

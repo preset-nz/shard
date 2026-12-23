@@ -434,14 +434,19 @@ fn meters(state: tauri::State<'_, Audio>) -> Meters {
         play_mode: state.session.play_mode(),
         steps: state
             .session
-            .slots()
+            .step_lengths()
             .into_iter()
-            .map(|slot| {
+            .map(|(slot, length)| {
                 let step = match slot {
                     tracker::Slot::Melody(k) => state.steps.get(k),
                     tracker::Slot::Drums(k) => state.kit_steps.get(k),
                 };
-                step.map_or(-1, |s| s.load(Ordering::Relaxed) as i32 - 1)
+                // The engine counts steps into the song; the light wants the
+                // step of the pattern shown.
+                step.map_or(-1, |s| match s.load(Ordering::Relaxed) {
+                    0 => -1,
+                    n => ((n - 1) % length.max(1)) as i32,
+                })
             })
             .collect(),
         playhead: f32::from_bits(state.playhead.load(Ordering::Relaxed)),
@@ -2548,6 +2553,7 @@ pub(crate) fn hand_over(
     // auditioned patch loops free over them because its own steps are off.
     engine.set_alone(Alone::from_bits(voices.alone.load(Ordering::Acquire)));
     engine.set_transport(&voices.transport.load());
+    engine.set_region(voices.region());
     engine.set_arrangement(arrangement, false);
 }
 

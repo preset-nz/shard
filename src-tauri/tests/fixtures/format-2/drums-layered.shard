@@ -1,0 +1,1631 @@
+{
+  "rhizome": 1,
+  "nodes": [
+    {
+      "path": "/",
+      "id": "01M921H3XNSW13BGNFPNN9Q996",
+      "type": "root"
+    },
+    {
+      "path": "/arrangements",
+      "id": "01M921H3XNY57M1GGN3K493TRJ",
+      "type": "category"
+    },
+    {
+      "path": "/arrangements/arrangement",
+      "id": "01M921H3XNSQMPCAHVAJN3HPZG",
+      "type": "arrangement",
+      "values": {
+        "arrangement.format": 2
+      },
+      "orders": {
+        "tracks": [
+          "01M921H3XN5FYC2YEK87J0RVCE",
+          "01M921H3XPSNHVEVN76N7CMK7C",
+          "01M921H3XQJBDHD2MPQFT3G3T1",
+          "01M921H3XQFEDC2AAH43379YEJ"
+        ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/amp",
+      "id": "01M921H3XNR9B0MBHC4KEMKJCG",
+      "type": "master"
+    },
+    {
+      "path": "/arrangements/arrangement/drums",
+      "id": "01M921H3XQJBDHD2MPQFT3G3T1",
+      "type": "drums",
+      "values": {
+        "drums.decay": 2.0,
+        "drums.gain": 0.9,
+        "drums.label": "Boom",
+        "drums.mute": false,
+        "drums.on": true,
+        "drums.solo": false,
+        "drums.tune": -5.0
+      },
+      "orders": {
+        "lanes": [
+          "01M921H3XQC606H9NA896PMHJA",
+          "01M921H3XQE94CAH9CSGZ39DFC",
+          "01M921H3XQ1W68ZYVF6KAQQHRP",
+          "01M921H3XQRKN5P4RMQXWB83X4"
+        ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane",
+      "id": "01M921H3XQC606H9NA896PMHJA",
+      "type": "lane",
+      "values": {
+        "lane.kind": "kick",
+        "lane.label": "Kick"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-2",
+      "id": "01M921H3XQE94CAH9CSGZ39DFC",
+      "type": "lane",
+      "values": {
+        "lane.kind": "snare",
+        "lane.label": "Snare"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3",
+      "id": "01M921H3XQ1W68ZYVF6KAQQHRP",
+      "type": "lane",
+      "values": {
+        "lane.kind": "hat",
+        "lane.label": "Hat closed"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-4",
+      "id": "01M921H3XQRKN5P4RMQXWB83X4",
+      "type": "lane",
+      "values": {
+        "lane.kind": "hat",
+        "lane.label": "Hat open"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern",
+      "id": "01M921H3XQJBDHD2MPQFT3G3T2",
+      "type": "pattern",
+      "values": {
+        "pattern.length": 3840
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note",
+      "id": "01M921H3XRSRZWRZH0ECK5WHT9",
+      "type": "note",
+      "values": {
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-10",
+      "id": "01M921H3XR5X6HRF10R87NJNDA",
+      "type": "note",
+      "values": {
+        "note.start": 8640,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-11",
+      "id": "01M921H3XRVV9Y1NBEREFXK30Y",
+      "type": "note",
+      "values": {
+        "note.start": 9600,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-12",
+      "id": "01M921H3XR8R9NYJNDAY4BQ4QJ",
+      "type": "note",
+      "values": {
+        "note.start": 10560,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-13",
+      "id": "01M921H3XREQVAT3YYH8A2DTXW",
+      "type": "note",
+      "values": {
+        "note.start": 11520,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-14",
+      "id": "01M921H3XRGAKWBCFNPTTBCCKZ",
+      "type": "note",
+      "values": {
+        "note.start": 12480,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-15",
+      "id": "01M921H3XRPAYRBC0743Z07CAG",
+      "type": "note",
+      "values": {
+        "note.start": 13440,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-16",
+      "id": "01M921H3XR913ZZE0JN4PK8TYH",
+      "type": "note",
+      "values": {
+        "note.start": 14400,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-2",
+      "id": "01M921H3XR97RPBNQT12FWBYWG",
+      "type": "note",
+      "values": {
+        "note.start": 960,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-3",
+      "id": "01M921H3XRGZ1N7GXNTC14GB0W",
+      "type": "note",
+      "values": {
+        "note.start": 1920,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-4",
+      "id": "01M921H3XRSZ46GZDHJD9828FP",
+      "type": "note",
+      "values": {
+        "note.start": 2880,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-5",
+      "id": "01M921H3XRJA1W0AMXSFJ1D58P",
+      "type": "note",
+      "values": {
+        "note.start": 3840,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-6",
+      "id": "01M921H3XRSW778399XZ8BBPQX",
+      "type": "note",
+      "values": {
+        "note.start": 4800,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-7",
+      "id": "01M921H3XRMHFSWN3HJG0FS68M",
+      "type": "note",
+      "values": {
+        "note.start": 5760,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-8",
+      "id": "01M921H3XR99CE3K84TN35ZAA8",
+      "type": "note",
+      "values": {
+        "note.start": 6720,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-9",
+      "id": "01M921H3XRHSQGAR9RCHE6SV49",
+      "type": "note",
+      "values": {
+        "note.start": 7680,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQC606H9NA896PMHJA",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2",
+      "id": "01M921H3XQFEDC2AAH43379YEJ",
+      "type": "drums",
+      "values": {
+        "drums.decay": 0.6,
+        "drums.gain": 0.8,
+        "drums.label": "Kit",
+        "drums.mute": false,
+        "drums.on": true,
+        "drums.solo": false,
+        "drums.tune": 3.0
+      },
+      "orders": {
+        "lanes": [
+          "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "01M921H3XQ0MKZDCC9HJKSS84Y",
+          "01M921H3XQ1STKFTHZ6A6B59BB",
+          "01M921H3XQPEN01GX486TM9A1R"
+        ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/lane",
+      "id": "01M921H3XQ4SNW4WPQSFK5V7KD",
+      "type": "lane",
+      "values": {
+        "lane.kind": "kick",
+        "lane.label": "Kick"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/lane-2",
+      "id": "01M921H3XQ0MKZDCC9HJKSS84Y",
+      "type": "lane",
+      "values": {
+        "lane.kind": "snare",
+        "lane.label": "Snare"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/lane-3",
+      "id": "01M921H3XQ1STKFTHZ6A6B59BB",
+      "type": "lane",
+      "values": {
+        "lane.kind": "hat",
+        "lane.label": "Hat closed"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/lane-4",
+      "id": "01M921H3XQPEN01GX486TM9A1R",
+      "type": "lane",
+      "values": {
+        "lane.kind": "hat",
+        "lane.label": "Hat open"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern",
+      "id": "01M921H3XQFEDC2AAH43379YEK",
+      "type": "pattern",
+      "values": {
+        "pattern.length": 3840
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note",
+      "id": "01M921H3XS2B0BTRHKB4ARG6QS",
+      "type": "note",
+      "values": {
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-10",
+      "id": "01M921H3XSKREQ6J1ZZ00SQ0RJ",
+      "type": "note",
+      "values": {
+        "note.start": 3360,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-11",
+      "id": "01M921H3XSTQC5MTHA70K6W37K",
+      "type": "note",
+      "values": {
+        "note.start": 3600,
+        "note.velocity": 60
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQPEN01GX486TM9A1R",
+          "path": "/arrangements/arrangement/drums-2/lane-4"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-12",
+      "id": "01M921H3XSAN8CQHHKDVW3F353",
+      "type": "note",
+      "values": {
+        "note.start": 3840,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-13",
+      "id": "01M921H3XSK5669NRM35XTYC7D",
+      "type": "note",
+      "values": {
+        "note.start": 4320,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-14",
+      "id": "01M921H3XSQR7QXB3N4877AGGA",
+      "type": "note",
+      "values": {
+        "note.start": 4800,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-15",
+      "id": "01M921H3XSA2W0XGPE867RVHAP",
+      "type": "note",
+      "values": {
+        "note.start": 4800,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ0MKZDCC9HJKSS84Y",
+          "path": "/arrangements/arrangement/drums-2/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-16",
+      "id": "01M921H3XSVSXHJ392YX4KVN5C",
+      "type": "note",
+      "values": {
+        "note.start": 5280,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-17",
+      "id": "01M921H3XSAM6TRFZCCJQMZD6S",
+      "type": "note",
+      "values": {
+        "note.start": 5760,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-18",
+      "id": "01M921H3XS2YNP2RXD3GBHNWAJ",
+      "type": "note",
+      "values": {
+        "note.start": 6240,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-19",
+      "id": "01M921H3XS2HDD5C3ZG9K684MP",
+      "type": "note",
+      "values": {
+        "note.start": 6720,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-2",
+      "id": "01M921H3XSRYNEAMF00J0GZXAN",
+      "type": "note",
+      "values": {
+        "note.start": 480,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-20",
+      "id": "01M921H3XST9E3GFXB9KC7DZQ7",
+      "type": "note",
+      "values": {
+        "note.start": 6720,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ0MKZDCC9HJKSS84Y",
+          "path": "/arrangements/arrangement/drums-2/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-21",
+      "id": "01M921H3XS7JE5RE5JBXGPYZ67",
+      "type": "note",
+      "values": {
+        "note.start": 7200,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-22",
+      "id": "01M921H3XSEDMD108Q0RF03VDC",
+      "type": "note",
+      "values": {
+        "note.start": 7440,
+        "note.velocity": 60
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQPEN01GX486TM9A1R",
+          "path": "/arrangements/arrangement/drums-2/lane-4"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-23",
+      "id": "01M921H3XSGF12BC44QAWZ36SS",
+      "type": "note",
+      "values": {
+        "note.start": 7680,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-24",
+      "id": "01M921H3XSNMZP60WDNC3WAQ54",
+      "type": "note",
+      "values": {
+        "note.start": 8160,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-25",
+      "id": "01M921H3XSFA2J36SBTWW8YCX0",
+      "type": "note",
+      "values": {
+        "note.start": 8640,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-26",
+      "id": "01M921H3XSV3AT6D2BNTSM5BHT",
+      "type": "note",
+      "values": {
+        "note.start": 8640,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ0MKZDCC9HJKSS84Y",
+          "path": "/arrangements/arrangement/drums-2/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-27",
+      "id": "01M921H3XSTZHK7H4C414Q02D4",
+      "type": "note",
+      "values": {
+        "note.start": 9120,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-28",
+      "id": "01M921H3XSJQQDZ6DP6100HQB9",
+      "type": "note",
+      "values": {
+        "note.start": 9600,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-29",
+      "id": "01M921H3XS2WNZZG4WA4C6CHY2",
+      "type": "note",
+      "values": {
+        "note.start": 10080,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-3",
+      "id": "01M921H3XSYFKPZGCBF26SZQ4J",
+      "type": "note",
+      "values": {
+        "note.start": 960,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-30",
+      "id": "01M921H3XS8ZKM1SGBYKBTZ1CF",
+      "type": "note",
+      "values": {
+        "note.start": 10560,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-31",
+      "id": "01M921H3XST5HY0WFNKAR7WFYW",
+      "type": "note",
+      "values": {
+        "note.start": 10560,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ0MKZDCC9HJKSS84Y",
+          "path": "/arrangements/arrangement/drums-2/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-32",
+      "id": "01M921H3XSS22WM9S82SAXN5AS",
+      "type": "note",
+      "values": {
+        "note.start": 11040,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-33",
+      "id": "01M921H3XSC01GWB6QWQ2JPZKA",
+      "type": "note",
+      "values": {
+        "note.start": 11280,
+        "note.velocity": 60
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQPEN01GX486TM9A1R",
+          "path": "/arrangements/arrangement/drums-2/lane-4"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-34",
+      "id": "01M921H3XSHNJH38EX8HE1RSNW",
+      "type": "note",
+      "values": {
+        "note.start": 11520,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-35",
+      "id": "01M921H3XS17TKJCP86NYK0X5T",
+      "type": "note",
+      "values": {
+        "note.start": 12000,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-36",
+      "id": "01M921H3XSW8V7E05TSMKXV3J3",
+      "type": "note",
+      "values": {
+        "note.start": 12480,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-37",
+      "id": "01M921H3XSFRBZ8CHP19XYQQZ7",
+      "type": "note",
+      "values": {
+        "note.start": 12480,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ0MKZDCC9HJKSS84Y",
+          "path": "/arrangements/arrangement/drums-2/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-38",
+      "id": "01M921H3XSZGVV9TPSKSDZWMC2",
+      "type": "note",
+      "values": {
+        "note.start": 12960,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-39",
+      "id": "01M921H3XSGWA6PAV0F8NM2PGV",
+      "type": "note",
+      "values": {
+        "note.start": 13440,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-4",
+      "id": "01M921H3XS2M0P8VF1530WEM71",
+      "type": "note",
+      "values": {
+        "note.start": 960,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ0MKZDCC9HJKSS84Y",
+          "path": "/arrangements/arrangement/drums-2/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-40",
+      "id": "01M921H3XSN6V60TVDXXEN7MHH",
+      "type": "note",
+      "values": {
+        "note.start": 13920,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-41",
+      "id": "01M921H3XSDAN0CKR25VCY8NCQ",
+      "type": "note",
+      "values": {
+        "note.start": 14400,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-42",
+      "id": "01M921H3XSJEW9NT26PPZWMZH4",
+      "type": "note",
+      "values": {
+        "note.start": 14400,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ0MKZDCC9HJKSS84Y",
+          "path": "/arrangements/arrangement/drums-2/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-43",
+      "id": "01M921H3XS6GN8BWFZQ8QV0DB3",
+      "type": "note",
+      "values": {
+        "note.start": 14880,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-44",
+      "id": "01M921H3XSPKFJ0N0DJAH73WJH",
+      "type": "note",
+      "values": {
+        "note.start": 15120,
+        "note.velocity": 60
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQPEN01GX486TM9A1R",
+          "path": "/arrangements/arrangement/drums-2/lane-4"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-5",
+      "id": "01M921H3XSYS3RQ940RJC95PFJ",
+      "type": "note",
+      "values": {
+        "note.start": 1440,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-6",
+      "id": "01M921H3XSKA20M7CP244YHES9",
+      "type": "note",
+      "values": {
+        "note.start": 1920,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-7",
+      "id": "01M921H3XSX3T1J0WTB85MF2TK",
+      "type": "note",
+      "values": {
+        "note.start": 2400,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ1STKFTHZ6A6B59BB",
+          "path": "/arrangements/arrangement/drums-2/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-8",
+      "id": "01M921H3XSJ9M89VSKZQA0TXVW",
+      "type": "note",
+      "values": {
+        "note.start": 2880,
+        "note.velocity": 90
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ4SNW4WPQSFK5V7KD",
+          "path": "/arrangements/arrangement/drums-2/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums-2/pattern/note-9",
+      "id": "01M921H3XSYDERR4SZR03YHZYE",
+      "type": "note",
+      "values": {
+        "note.start": 2880,
+        "note.velocity": 110
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01M921H3XQ0MKZDCC9HJKSS84Y",
+          "path": "/arrangements/arrangement/drums-2/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/filter",
+      "id": "01M921H3XNBX7XD9PJ5PJW3CNK",
+      "type": "filter"
+    },
+    {
+      "path": "/arrangements/arrangement/track",
+      "id": "01M921H3XN5FYC2YEK87J0RVCE",
+      "type": "track",
+      "values": {
+        "track.gain": 0.7,
+        "track.label": "Thump",
+        "track.mute": false,
+        "track.solo": false
+      },
+      "refs": {
+        "track.patch": {
+          "node": "01M921H3XN66DY6ZMX8WN0EFPN",
+          "path": "/patches/patch"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern",
+      "id": "01M921H3XN5FYC2YEK87J0RVCF",
+      "type": "pattern",
+      "values": {
+        "pattern.length": 3840
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note",
+      "id": "01M921H3XNPQNTC83B3N8JFYXA",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-10",
+      "id": "01M921H3XRKH6AEMV2FCJ2KPPP",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 2160,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-11",
+      "id": "01M921H3XRCS0VASGWNEV582R0",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 2400,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-12",
+      "id": "01M921H3XRWAK3YQFR06C7HDZ3",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 2640,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-13",
+      "id": "01M921H3XNFNK382C3QWYTKSCE",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.start": 2880,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-14",
+      "id": "01M921H3XRTXQNWFDMT4918387",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 3120,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-15",
+      "id": "01M921H3XR0A0E37KA7JHDSY0W",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 3360,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-16",
+      "id": "01M921H3XRPT6B5N1VWKG3XVKR",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 3600,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-2",
+      "id": "01M921H3XRFAVNKN50WDZWFWNX",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 240,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-3",
+      "id": "01M921H3XR8KXBYHZZ9VJ1CMQN",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 480,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-4",
+      "id": "01M921H3XRJBBWE38W5V54PWFJ",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 720,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-5",
+      "id": "01M921H3XNH3JFFE8Y2CGY15FF",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.start": 960,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-6",
+      "id": "01M921H3XRA3MDB2ERDM3RBMYD",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 1200,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-7",
+      "id": "01M921H3XRGZEK1HTEPFHEP0DD",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 1440,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-8",
+      "id": "01M921H3XR9TZG6ZN870Y7TBWV",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 1680,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-9",
+      "id": "01M921H3XNQ9Q6J8J1JPT19EYS",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.start": 1920,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2",
+      "id": "01M921H3XPSNHVEVN76N7CMK7C",
+      "type": "track",
+      "values": {
+        "track.gain": 0.5,
+        "track.label": "Clap",
+        "track.mute": false,
+        "track.solo": false
+      },
+      "refs": {
+        "track.patch": {
+          "node": "01M921H3Y7GZMECM2SQ5Y2Y8E8",
+          "path": "/patches/patch-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern",
+      "id": "01M921H3XPSNHVEVN76N7CMK7D",
+      "type": "pattern",
+      "values": {
+        "pattern.length": 3840
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note",
+      "id": "01M921H3XR735TBWRDZYM2GX7J",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-10",
+      "id": "01M921H3XRNJRHTK2QX3CQS3ZN",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 2160,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-11",
+      "id": "01M921H3XR3HQ7BDKY2Y8VXHAW",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 2400,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-12",
+      "id": "01M921H3XR981510FW7W2SFS7Z",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 2640,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-13",
+      "id": "01M921H3XR7TF54SCYYFSQEJ3F",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.start": 2880,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-14",
+      "id": "01M921H3XR9D33928H75VQJD8H",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 3120,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-15",
+      "id": "01M921H3XR4QCK7SRMP0PYT11D",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 3360,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-16",
+      "id": "01M921H3XRWPD4J3XYAYMG63YF",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 3600,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-2",
+      "id": "01M921H3XRXJYD3G11H8HAKJDF",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 240,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-3",
+      "id": "01M921H3XRQT6984BXRZYDKQHN",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 480,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-4",
+      "id": "01M921H3XRTYFS224HF5R2YJ5R",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 720,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-5",
+      "id": "01M921H3XRAMXE3F7FMW5YPBFV",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.start": 960,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-6",
+      "id": "01M921H3XR8T2PP6SVRBVQ6M84",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 1200,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-7",
+      "id": "01M921H3XR3WGT9TPGB0RKRYX8",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 1440,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-8",
+      "id": "01M921H3XRTPQ4W2Y45114Q29V",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 1680,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track-2/pattern/note-9",
+      "id": "01M921H3XR12ERBZN70TJWNQCN",
+      "type": "note",
+      "values": {
+        "note.length": 240,
+        "note.on": false,
+        "note.start": 1920,
+        "note.velocity": 110
+      }
+    },
+    {
+      "path": "/globals",
+      "id": "01M921H3XNWF6Z4PV91TK0QF4R",
+      "type": "category"
+    },
+    {
+      "path": "/materials",
+      "id": "01M921H3XN37DV2ATZ7ZAG6F9X",
+      "type": "category",
+      "orders": {
+        "pool": [
+          "01M921H3XNQPW7WNAEWYCFEC71"
+        ]
+      }
+    },
+    {
+      "path": "/materials/Built-in-drone",
+      "id": "01M921H3XNQPW7WNAEWYCFEC71",
+      "type": "sample",
+      "values": {
+        "sample.label": "Built-in drone"
+      }
+    },
+    {
+      "path": "/patches",
+      "id": "01M921H3XNRANWPV7JQ2C6Q9J9",
+      "type": "category",
+      "orders": {
+        "order": [
+          "01M921H3XN66DY6ZMX8WN0EFPN",
+          "01M921H3Y7GZMECM2SQ5Y2Y8E8"
+        ]
+      }
+    },
+    {
+      "path": "/patches/patch",
+      "id": "01M921H3XN66DY6ZMX8WN0EFPN",
+      "type": "patch",
+      "values": {
+        "patch.hold": 150.0,
+        "patch.label": "Thump",
+        "patch.length": 2
+      },
+      "orders": {
+        "chain": [
+          "01M921H3Y5FCXWYZB9T0KE04WZ"
+        ]
+      }
+    },
+    {
+      "path": "/patches/patch/drive",
+      "id": "01M921H3Y5FCXWYZB9T0KE04WZ",
+      "type": "drive",
+      "values": {
+        "drive.amount": 18.0,
+        "drive.mix": 0.6,
+        "drive.tone": 3000.0
+      }
+    },
+    {
+      "path": "/patches/patch/env",
+      "id": "01M921H3XX47CAXXDCW43ZK789",
+      "type": "env",
+      "values": {
+        "env.decay": 140.0,
+        "env.release": 40.0,
+        "env.sustain": 0.0
+      }
+    },
+    {
+      "path": "/patches/patch/fm",
+      "id": "01M921H3Y0WJQ4Y348KQ4WCXNJ",
+      "type": "fm",
+      "values": {
+        "fm.freq": 55.0,
+        "fm.index": 4.0,
+        "fm.on": true,
+        "fm.ratio": 1.0
+      }
+    },
+    {
+      "path": "/patches/patch/material",
+      "id": "01M921H3XNSQPWH132701RZNRG",
+      "type": "material",
+      "values": {
+        "material.on": false
+      },
+      "refs": {
+        "material.source": {
+          "node": "01M921H3XNQPW7WNAEWYCFEC71",
+          "path": "/materials/Built-in-drone"
+        }
+      }
+    },
+    {
+      "path": "/patches/patch-2",
+      "id": "01M921H3Y7GZMECM2SQ5Y2Y8E8",
+      "type": "patch",
+      "values": {
+        "patch.hold": 200.0,
+        "patch.label": "Clap",
+        "patch.length": 2
+      },
+      "orders": {
+        "chain": [
+          "01M921H3YH3M0P0G8JGG14N6ZE"
+        ]
+      }
+    },
+    {
+      "path": "/patches/patch-2/env",
+      "id": "01M921H3Y9K950F47E838P44E6",
+      "type": "env",
+      "values": {
+        "env.decay": 180.0,
+        "env.release": 60.0,
+        "env.sustain": 0.0
+      }
+    },
+    {
+      "path": "/patches/patch-2/filter",
+      "id": "01M921H3YC4CM6B75S4VCBMH6P",
+      "type": "filter",
+      "values": {
+        "filter.cutoff": 1500.0,
+        "filter.on": true,
+        "filter.type": 2
+      }
+    },
+    {
+      "path": "/patches/patch-2/material",
+      "id": "01M921H3Y73EH4W3Z67BYGJ2Q0",
+      "type": "material",
+      "values": {
+        "material.on": false
+      },
+      "refs": {
+        "material.source": {
+          "node": "01M921H3XNQPW7WNAEWYCFEC71",
+          "path": "/materials/Built-in-drone"
+        }
+      }
+    },
+    {
+      "path": "/patches/patch-2/noise",
+      "id": "01M921H3YFJXX3484WBDY40DZK",
+      "type": "noise",
+      "values": {
+        "noise.on": true
+      }
+    },
+    {
+      "path": "/patches/patch-2/reverb",
+      "id": "01M921H3YH3M0P0G8JGG14N6ZE",
+      "type": "reverb",
+      "values": {
+        "reverb.decay": 1.2,
+        "reverb.mix": 0.3,
+        "reverb.type": 2
+      }
+    },
+    {
+      "path": "/presets",
+      "id": "01M921H3XNHX8SD2CM5GX7JFPK",
+      "type": "category"
+    }
+  ]
+}

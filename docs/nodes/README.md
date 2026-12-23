@@ -9,11 +9,13 @@ title: Shard nodes
 ## Arrangement
 
 - [Arrangement](arrangement.md): The level above the patches: tempo, swing and the tracks of notes that play them.
+- [Clip](clip.md): A stretch of the song in which a track plays one of its patterns.
 - [Drums](drums.md): A drum kit played by a grid, a lane of hits for each drum.
 - [Lane](lane.md): One row of a drums track's grid: a named drum and the hits it plays.
 - [Output](master.md): The arrangement's master level and limiter, after every track and effect.
 - [Note](note.md): One note in a pattern; in a drums track's pattern, one hit on a lane.
-- [Pattern](pattern.md): The notes a track plays, over a length of time, looped.
+- [Pattern](pattern.md): Notes over a length of time, which a clip plays round and round.
+- [Timeline](timeline.md): The song's own settings: the region that loops.
 - [Track](track.md): A pattern of notes that plays one patch as a melody.
 
 ## Distortion

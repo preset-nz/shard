@@ -51,7 +51,7 @@ fn a_new_session_compiles_to_todays_banks_bit_for_bit() {
         bank_bits(&ParamBank::for_table(arrangement::params()))
     );
     // The same tracker, its track naming the patch it plays.
-    let mut tracker = plan.tracker.clone();
+    let mut tracker = plan.tracker.clone().unsung();
     assert!(tracker.tracks[0].patch.is_some());
     tracker.tracks[0].patch = None;
     // Its notes are what the default's steps and hits make.
@@ -239,7 +239,7 @@ fn a_tracker_round_trips_through_the_tree() {
         .unwrap();
     let mut want = tracker.clone();
     want.settle();
-    assert_eq!(read_tracker(tree.get(arr).unwrap()), want);
+    assert_eq!(read_tracker(tree.get(arr).unwrap()).unsung(), want);
 }
 
 #[test]
@@ -395,7 +395,7 @@ fn writing_a_tracker_writes_only_what_differs() {
     assert!(commit.is_some());
     let mut want = t.clone();
     want.settle();
-    assert_eq!(doc.projection().tracker, want);
+    assert_eq!(doc.projection().tracker.clone().unsung(), want.unsung());
 
     // The tracker as the session holds it, sent back: no edit.
     let held = doc.projection().tracker.clone();
@@ -572,7 +572,7 @@ fn track_node(doc: &Document<Shard>, place: usize) -> NodeId {
 fn notes_of(doc: &Document<Shard>, track: NodeId) -> Vec<NoteRec> {
     let node = doc.tree().get(track).unwrap();
     let lanes: Vec<NodeId> = lanes(node).iter().map(|l| l.id()).collect();
-    notes::read_notes(notes::pattern_of(node).unwrap(), &lanes)
+    notes::read_notes(notes::shown_pattern(node).unwrap(), &lanes)
 }
 
 fn write(doc: &mut Document<Shard>, f: impl FnOnce(&mut Tracker)) {
@@ -600,7 +600,7 @@ fn blank_session() -> Document<Shard> {
 /// Notes a file or a script can hold and the steps can't: one held 22
 /// sixteenths, and some between the grid's steps.
 fn with_loose_notes(doc: &mut Document<Shard>, track: NodeId) {
-    let pattern = notes::pattern_of(doc.tree().get(track).unwrap())
+    let pattern = notes::shown_pattern(doc.tree().get(track).unwrap())
         .unwrap()
         .id();
     doc.edit("Loose", |tx| {
@@ -754,7 +754,7 @@ fn a_hit_is_a_note_naming_its_lane_and_a_loose_one_is_unseen() {
     assert_eq!((hits[0].start, hits[0].velocity), (4 * 240, 90));
 
     // A hit off the grid, on lane 2, shows on no step and survives an edit.
-    let pattern = notes::pattern_of(doc.tree().get(drums).unwrap())
+    let pattern = notes::shown_pattern(doc.tree().get(drums).unwrap())
         .unwrap()
         .id();
     doc.edit("Loose", |tx| {
@@ -792,7 +792,7 @@ fn a_hit_names_a_lane_of_its_own_track_only() {
     let drums = track_node(&doc, 1);
     let melody = track_node(&doc, 0);
     let lane = lanes(doc.tree().get(drums).unwrap())[0].id();
-    let mel_pattern = notes::pattern_of(doc.tree().get(melody).unwrap())
+    let mel_pattern = notes::shown_pattern(doc.tree().get(melody).unwrap())
         .unwrap()
         .id();
     assert!(doc
@@ -801,7 +801,7 @@ fn a_hit_names_a_lane_of_its_own_track_only() {
             tx.set_ref(n, NOTE_LANE, Ref::here(lane))
         })
         .is_err());
-    let pattern = notes::pattern_of(doc.tree().get(drums).unwrap())
+    let pattern = notes::shown_pattern(doc.tree().get(drums).unwrap())
         .unwrap()
         .id();
     assert!(doc
@@ -817,7 +817,7 @@ fn a_hit_names_a_lane_of_its_own_track_only() {
 fn a_track_with_no_pattern_plays_sixteen_and_a_write_makes_one() {
     let mut doc = blank_session();
     let track = track_node(&doc, 0);
-    let pattern = notes::pattern_of(doc.tree().get(track).unwrap())
+    let pattern = notes::shown_pattern(doc.tree().get(track).unwrap())
         .unwrap()
         .id();
     doc.edit("Strip", |tx| tx.remove(pattern)).unwrap();
@@ -871,7 +871,11 @@ fn long_and_off_grid(r: &crate::session_tests::Rig) {
         (bass, drums, lanes)
     });
     let (bass_pattern, drum_pattern) = r.session.read(|doc| {
-        let of = |t| notes::pattern_of(doc.tree().get(t).unwrap()).unwrap().id();
+        let of = |t| {
+            notes::shown_pattern(doc.tree().get(t).unwrap())
+                .unwrap()
+                .id()
+        };
         (of(bass), of(drums))
     });
     r.session
@@ -1029,4 +1033,152 @@ fn the_long_and_off_grid_sketch_is_what_the_test_builds() {
     }
     let bass = held(&have, 0);
     assert!(bass.iter().any(|n| n.length == 22 * 240));
+}
+
+// Patterns and clips (epic 64, story 3).
+
+/// A pattern on `track`, `length` ticks long, with a note at `start`.
+fn a_pattern(doc: &mut Document<Shard>, track: NodeId, length: u32, start: u32) -> NodeId {
+    doc.edit("Pattern", |tx| {
+        let p = tx.add_unique(track, PATTERN, PATTERN)?;
+        tx.set_value(p, PATTERN_LENGTH, Value::Int(length.into()))?;
+        let n = tx.add_unique(p, NOTE, NOTE)?;
+        tx.set_value(n, NOTE_START, Value::Int(start.into()))?;
+        Ok(p)
+    })
+    .unwrap()
+    .0
+}
+
+/// A clip of `pattern` on `track`, in ticks.
+fn a_clip(doc: &mut Document<Shard>, track: NodeId, pattern: NodeId, at: (u32, u32, u32)) {
+    doc.edit("Clip", |tx| {
+        let c = tx.add_unique(track, CLIP, CLIP)?;
+        tx.set_value(c, CLIP_START, Value::Int(at.0.into()))?;
+        tx.set_value(c, CLIP_LENGTH, Value::Int(at.1.into()))?;
+        tx.set_value(c, CLIP_OFFSET, Value::Int(at.2.into()))?;
+        tx.set_ref(c, CLIP_PATTERN, Ref::here(pattern))
+    })
+    .unwrap();
+}
+
+/// The ticks the melody track plays at, over its song.
+fn plays(doc: &Document<Shard>) -> Vec<u32> {
+    let song = doc.projection().tracker.voice(0);
+    song.events.iter().map(|e| e.tick).collect()
+}
+
+/// A blank session whose melody track has no clip.
+fn unclipped() -> (Document<Shard>, NodeId) {
+    let mut doc = blank_session();
+    let track = track_node(&doc, 0);
+    let clips: Vec<NodeId> = notes::clips_of(doc.tree().get(track).unwrap())
+        .iter()
+        .map(|c| c.node)
+        .collect();
+    assert_eq!(clips.len(), 1, "a new track has one");
+    doc.edit("Unclip", |tx| tx.remove(clips[0])).unwrap();
+    assert!(plays(&doc).is_empty());
+    (doc, track)
+}
+
+#[test]
+fn a_clip_repeats_its_pattern_from_its_offset_and_is_cut_at_its_end() {
+    let (mut doc, track) = unclipped();
+    // Four steps long, a note on its second.
+    let p = a_pattern(&mut doc, track, 960, 240);
+    a_clip(&mut doc, track, p, (0, BAR_TICKS, 0));
+    assert_eq!(plays(&doc), [240, 1200, 2160, 3120], "round four times");
+
+    let (mut doc, track) = unclipped();
+    let p = a_pattern(&mut doc, track, 3 * BAR_TICKS, 240);
+    a_clip(&mut doc, track, p, (BAR_TICKS, 2 * BAR_TICKS, 0));
+    assert_eq!(
+        plays(&doc),
+        [BAR_TICKS + 240],
+        "cut before the pattern ends"
+    );
+
+    let (mut doc, track) = unclipped();
+    let p = a_pattern(&mut doc, track, 2 * BAR_TICKS, BAR_TICKS + 240);
+    a_clip(&mut doc, track, p, (0, 4 * BAR_TICKS, BAR_TICKS));
+    assert_eq!(plays(&doc), [240, 2 * BAR_TICKS + 240]);
+    assert_eq!(
+        doc.projection().region,
+        Some((0, 16)),
+        "the timeline's, still"
+    );
+
+    // With no timeline the region runs to the last clip.
+    let mut file: serde_json::Value = serde_json::from_str(&doc.tree().serialise()).unwrap();
+    let nodes = file["nodes"].as_array_mut().unwrap();
+    nodes.retain(|n| n["type"] != TIMELINE);
+    let registry = doc.tree().registry().clone();
+    let (tree, _) = Tree::load(&file.to_string(), registry).unwrap();
+    let arr = arrangement_node(&tree).unwrap();
+    assert_eq!(compile::read_region(arr), Some((0, 64)));
+}
+
+#[test]
+fn two_patterns_on_one_track_play_where_their_clips_are_and_overlaps_play_both() {
+    let (mut doc, track) = unclipped();
+    let first = notes::shown_pattern(doc.tree().get(track).unwrap())
+        .unwrap()
+        .id();
+    let a = a_pattern(&mut doc, track, BAR_TICKS, 0);
+    let b = a_pattern(&mut doc, track, BAR_TICKS, 480);
+    assert_ne!(first, a);
+    a_clip(&mut doc, track, b, (BAR_TICKS, BAR_TICKS, 0));
+    a_clip(&mut doc, track, a, (0, BAR_TICKS, 0));
+    assert_eq!(plays(&doc), [0, BAR_TICKS + 480]);
+    let shown = notes::shown_pattern(doc.tree().get(track).unwrap()).unwrap();
+    assert_eq!(shown.id(), a, "the first clip's, not the first pattern");
+
+    a_clip(&mut doc, track, b, (0, BAR_TICKS, 0));
+    assert_eq!(plays(&doc), [0, 480, BAR_TICKS + 480]);
+}
+
+#[test]
+fn a_clip_names_a_pattern_of_its_own_track_in_whole_bars() {
+    let mut doc = blank_session();
+    let (melody, drums) = (track_node(&doc, 0), track_node(&doc, 1));
+    let other = notes::shown_pattern(doc.tree().get(drums).unwrap())
+        .unwrap()
+        .id();
+    let own = notes::shown_pattern(doc.tree().get(melody).unwrap())
+        .unwrap()
+        .id();
+    let mut refused = |pattern, start: u32| {
+        doc.edit("Clip", |tx| {
+            let c = tx.add_unique(melody, CLIP, CLIP)?;
+            tx.set_value(c, CLIP_START, Value::Int(start.into()))?;
+            tx.set_ref(c, CLIP_PATTERN, Ref::here(pattern))
+        })
+        .is_err()
+    };
+    assert!(refused(other, 0), "another track's pattern");
+    assert!(refused(own, 240), "not a whole bar");
+    assert!(!refused(own, BAR_TICKS));
+}
+
+#[test]
+fn a_clip_whose_pattern_is_gone_loads_with_an_issue_and_plays_nothing() {
+    let doc = new_session();
+    let track = track_node(&doc, 0);
+    assert!(!plays(&doc).is_empty());
+    let clip = notes::clips_of(doc.tree().get(track).unwrap())[0].node;
+    let mut file: serde_json::Value = serde_json::from_str(&doc.tree().serialise()).unwrap();
+    for n in file["nodes"].as_array_mut().unwrap() {
+        if n["id"] == clip.to_string() {
+            n["refs"]["clip.pattern"] = serde_json::json!({
+                "node": NodeId::from_u128(9_999).to_string(),
+                "path": "/arrangements/arrangement/track/gone",
+            });
+        }
+    }
+    let registry = doc.tree().registry().clone();
+    let (tree, report) = Tree::load(&file.to_string(), registry).unwrap();
+    assert!(!report.issues.is_empty());
+    let tracker = read_tracker(arrangement_node(&tree).unwrap());
+    assert!(tracker.voice(0).events.is_empty());
 }
