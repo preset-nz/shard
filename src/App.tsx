@@ -111,6 +111,7 @@ import {
   renameTrack,
   resetSound,
   type SourceInfo,
+  selectClip,
   selectPatch,
   selectTrack,
   setLanePlays,
@@ -148,6 +149,9 @@ import { SceneView } from '@/components/SceneView';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { type LaneUi, StepStrip } from '@/components/StepStrip';
 import { TrackFader } from '@/components/TrackFader';
+import type { LaneActions } from '@/components/timeline/TimelineLane';
+import { TimelineView } from '@/components/timeline/TimelineView';
+import { useTimelineView } from '@/components/timeline/useTimelineView';
 import {
   Select,
   SelectContent,
@@ -393,6 +397,21 @@ export default function App() {
     [showTracker],
   );
 
+  // The song over the step strip (epic 64), and what its clicks do. The
+  // actions keep one identity, so the lanes do not render with every poll.
+  const timelineView = useTimelineView(tracker);
+  const { playhead } = timelineView;
+  const timelineActionsRef = useRef<LaneActions | null>(null);
+  const timelineActions = useMemo<LaneActions>(
+    () => ({
+      onSelectClip: (id) => timelineActionsRef.current?.onSelectClip(id),
+      onSelectTrack: (i) => timelineActionsRef.current?.onSelectTrack(i),
+      onMute: (i) => timelineActionsRef.current?.onMute(i),
+      onSolo: (i) => timelineActionsRef.current?.onSolo(i),
+    }),
+    [],
+  );
+
   // Each mode edits its own level, so a selection does not cross between
   // them: a patch node, a material or an LFO means nothing in the tracker,
   // and an arrangement node nothing in sound scaping. Only a selection from
@@ -478,6 +497,7 @@ export default function App() {
         if (!alive) return;
         setPresent((prev) => (sameList(prev, g) ? prev : g));
         setMeter(m);
+        playhead.set(m.song_tick);
         setMidi(mm);
         // Learning answers once, through the poll. Say it once.
         if (mm.report && mm.report.seq !== learnSeen.current) {
@@ -518,7 +538,7 @@ export default function App() {
       alive = false;
       clearInterval(id);
     };
-  }, [defs]);
+  }, [defs, playhead]);
 
   // The patch preview: re-rendered in Rust a moment after anything that
   // could change the sound settles, and only the newest answer is drawn.
@@ -1165,6 +1185,22 @@ export default function App() {
       setSelectedTrack(track);
       setMode('tracker');
       setPatches(await listPatches());
+      // Selecting a track deselects the clip, and its first clip's pattern shows.
+      showTracker(await getTracker());
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  // A click on a clip: it and its track are selected, and the steps below
+  // show its pattern.
+  const selectTimelineClip = async (id: number) => {
+    try {
+      const next = await selectClip(id);
+      timelineView.show(next);
+      const track = next.tracks.findIndex((t) => t.clips.some((c) => c.id === id));
+      if (track >= 0) setSelectedTrack(track);
+      showTracker(await getTracker());
+      setPatches(await listPatches());
     } catch (e) {
       setError(String(e));
     }
@@ -1368,7 +1404,9 @@ export default function App() {
   const canDelete =
     selectedFx !== null || deletablePatch !== null || deletableLane !== null || deletableTrack;
 
-  // View > Zoom works on the material waveform, when sound scaping shows one.
+  // View > Zoom works on the timeline in the Track view, and in sound scaping
+  // on the material waveform when it shows one.
+  const timelineShown = mode === 'tracker';
   const waveZoomable = mode === 'soundscape' && shownWave !== null && !blank;
   const menuRef = useRef<(id: string) => void>(() => {});
   menuRef.current = (id) => {
@@ -1381,7 +1419,10 @@ export default function App() {
     switch (id) {
       case 'view-zoom-in':
       case 'view-zoom-out':
-        if (waveZoomable) {
+        if (timelineShown) {
+          if (id === 'view-zoom-in') timelineView.handle.current?.zoomIn();
+          else timelineView.handle.current?.zoomOut();
+        } else if (waveZoomable) {
           setWaveView(
             stepZoom(
               waveView,
@@ -1393,7 +1434,14 @@ export default function App() {
         }
         break;
       case 'view-zoom-fit':
-        if (waveZoomable) setWaveView(FIT);
+        if (timelineShown) timelineView.handle.current?.fit();
+        else if (waveZoomable) setWaveView(FIT);
+        break;
+      case 'view-ruler-seconds':
+        timelineView.setRuler((r) => (r === 'bars' ? 'seconds' : 'bars'));
+        break;
+      case 'view-repeat-marks':
+        timelineView.setRepeats((r) => (r === 'blocks' ? 'marks' : 'blocks'));
         break;
       case 'app.settings':
         setSettingsOpen(true);
@@ -1514,6 +1562,20 @@ export default function App() {
         break;
     }
   };
+  timelineActionsRef.current = {
+    onSelectClip: (id) => void selectTimelineClip(id),
+    onSelectTrack: (i) => void selectTrackRow(i),
+    onMute: (i) => void toggleMute(i),
+    onSolo: (i) => void toggleSolo(i),
+  };
+  // Stable while their contents are, so the meters' polling renders no lane.
+  const mixKey = JSON.stringify(meter.mix);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the key is the contents
+  const timelineMix = useMemo(() => meter.mix, [mixKey]);
+  const namesKey = JSON.stringify(
+    (tracker?.tracks ?? []).map((_, i) => trackName(tracker?.tracks ?? [], i)),
+  );
+  const timelineNames = useMemo<string[]>(() => JSON.parse(namesKey), [namesKey]);
   const commandTable = useCommandTable();
   const selectedMute = meter.mix[selectedTrack]?.mute ?? false;
   const selectedSolo = meter.mix[selectedTrack]?.solo ?? false;
@@ -1525,9 +1587,11 @@ export default function App() {
       'edit.rename': canRename || (!typing && lane !== null),
       'edit.duplicate': canDuplicate,
       'edit.delete': canDelete,
-      'view-zoom-in': waveZoomable,
-      'view-zoom-out': waveZoomable,
-      'view-zoom-fit': waveZoomable,
+      'view-zoom-in': timelineShown || waveZoomable,
+      'view-zoom-out': timelineShown || waveZoomable,
+      'view-zoom-fit': timelineShown || waveZoomable,
+      'view-ruler-seconds': timelineShown,
+      'view-repeat-marks': timelineShown,
       'track.add:melody': canAddMelody,
       'track.add:drums': canAddDrums,
       'track.remove': mode === 'tracker' && canRemoveTrack,
@@ -1551,6 +1615,8 @@ export default function App() {
       'track.mute': mode === 'tracker' && selectedMute,
       'track.solo': mode === 'tracker' && selectedSolo,
       'view-agent': showAgent,
+      'view-ruler-seconds': timelineView.ruler === 'seconds',
+      'view-repeat-marks': timelineView.repeats === 'marks',
     };
     return Object.fromEntries(
       (commandTable ?? []).map((c) => [
@@ -1583,6 +1649,9 @@ export default function App() {
     aiOk,
     waveZoomable,
     canRepeatBar,
+    timelineShown,
+    timelineView.ruler,
+    timelineView.repeats,
   ]);
   useCommands(bindings);
 
@@ -1921,6 +1990,24 @@ export default function App() {
           />
 
           <main className="flex min-w-0 flex-1 flex-col gap-4 p-4">
+            {timelineShown && tracker && timelineView.timeline && (
+              // Out to the column's edges above: its header is the column's top.
+              <div className="-mt-3 flex max-h-[45%] min-h-24 shrink-0 flex-col">
+                <TimelineView
+                  timeline={timelineView.timeline}
+                  names={timelineNames}
+                  bpm={tracker.tempo}
+                  selectedTrack={selectedTrack}
+                  mix={timelineMix}
+                  ruler={timelineView.ruler}
+                  repeats={timelineView.repeats}
+                  onRuler={timelineView.setRuler}
+                  playhead={playhead}
+                  actions={timelineActions}
+                  handle={timelineView.handle}
+                />
+              </div>
+            )}
             {/* The waveform follows the selection. Its title selects the
               material shown, for its octave and trim. The playhead and the
               envelope are drawn only over Sample's material, and the grains

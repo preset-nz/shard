@@ -27,7 +27,7 @@ sha256 = "f3a33563a6f00ac348fee5597eb34274d3b9f469dfa19d3184da0913ad78a9d1"
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "0298837be50367cc0e21764f6248fd589269f77c439e8265dfdaa8c45e0f3f22"
+sha256 = "6d5a02845bb5dab30aa498687918e11f0f11d5f62979e5304e909fb90caf7282"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
@@ -4795,6 +4795,22 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "@types/whatwg-mimetype"
+version = "3.0.2"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@types/ws"
+version = "8.18.2"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "@typescript/typescript-aix-ppc64"
 version = "7.0.2"
 source = "registry"
@@ -5003,6 +5019,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "buffer-image-size"
+version = "0.6.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "ccount"
 version = "2.0.1"
 source = "registry"
@@ -5132,6 +5156,14 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "entities"
+version = "7.0.1"
+source = "registry"
+declared = "BSD-2-Clause"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "entities"
 version = "9.0.0"
 source = "registry"
 declared = "BSD-2-Clause"
@@ -5207,6 +5239,14 @@ name = "graceful-fs"
 version = "4.2.12"
 source = "registry"
 declared = "BlueOak-1.0.0"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "happy-dom"
+version = "21.0.4"
+source = "registry"
+declared = "MIT"
 scope = "dev"
 
 [[packages]]
@@ -6251,8 +6291,24 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "whatwg-mimetype"
+version = "3.0.0"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "why-is-node-running"
 version = "3.2.1"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "ws"
+version = "8.23.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
