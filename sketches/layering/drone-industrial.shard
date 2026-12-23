@@ -16,7 +16,7 @@
       "id": "01M921H3GG0QW2JN7J7VPAMVP7",
       "type": "arrangement",
       "values": {
-        "arrangement.format": 2,
+        "arrangement.format": 3,
         "arrangement.tempo": 60.0
       },
       "orders": {
@@ -48,6 +48,20 @@
           "01M921H3GK0ZMDGPT184N00HKW",
           "01M921H3GKQ85FCZQZWXJ1NMFD"
         ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/clip",
+      "id": "01M921H3GK5ND4P1RH7DNGPHZP",
+      "type": "clip",
+      "values": {
+        "clip.length": 15360
+      },
+      "refs": {
+        "clip.pattern": {
+          "node": "01M921H3GK5ND4P1RH7DNGPHZN",
+          "path": "/arrangements/arrangement/drums/pattern"
+        }
       }
     },
     {
@@ -91,6 +105,7 @@
       "id": "01M921H3GK5ND4P1RH7DNGPHZN",
       "type": "pattern",
       "values": {
+        "pattern.label": "A",
         "pattern.length": 3840
       }
     },
@@ -266,6 +281,14 @@
       "type": "filter"
     },
     {
+      "path": "/arrangements/arrangement/timeline",
+      "id": "01M921H3GG0QW2JN7J7VPAMVP8",
+      "type": "timeline",
+      "values": {
+        "timeline.loop-end": 15360
+      }
+    },
+    {
       "path": "/arrangements/arrangement/track",
       "id": "01M921H3GG5K4GR1RJJ9AQHHSM",
       "type": "track",
@@ -283,10 +306,25 @@
       }
     },
     {
+      "path": "/arrangements/arrangement/track/clip",
+      "id": "01M921H3GG5K4GR1RJJ9AQHHSP",
+      "type": "clip",
+      "values": {
+        "clip.length": 15360
+      },
+      "refs": {
+        "clip.pattern": {
+          "node": "01M921H3GG5K4GR1RJJ9AQHHSN",
+          "path": "/arrangements/arrangement/track/pattern"
+        }
+      }
+    },
+    {
       "path": "/arrangements/arrangement/track/pattern",
       "id": "01M921H3GG5K4GR1RJJ9AQHHSN",
       "type": "pattern",
       "values": {
+        "pattern.label": "A",
         "pattern.length": 15360
       }
     },
@@ -946,10 +984,25 @@
       }
     },
     {
+      "path": "/arrangements/arrangement/track-2/clip",
+      "id": "01M921H3GJMKVRX5EA1Y86Z7TV",
+      "type": "clip",
+      "values": {
+        "clip.length": 15360
+      },
+      "refs": {
+        "clip.pattern": {
+          "node": "01M921H3GJMKVRX5EA1Y86Z7TT",
+          "path": "/arrangements/arrangement/track-2/pattern"
+        }
+      }
+    },
+    {
       "path": "/arrangements/arrangement/track-2/pattern",
       "id": "01M921H3GJMKVRX5EA1Y86Z7TT",
       "type": "pattern",
       "values": {
+        "pattern.label": "A",
         "pattern.length": 15360
       }
     },
@@ -1609,10 +1662,25 @@
       }
     },
     {
+      "path": "/arrangements/arrangement/track-3/clip",
+      "id": "01M921H3GJ3DWPQ2E0ZXRTD7X4",
+      "type": "clip",
+      "values": {
+        "clip.length": 15360
+      },
+      "refs": {
+        "clip.pattern": {
+          "node": "01M921H3GJ3DWPQ2E0ZXRTD7X3",
+          "path": "/arrangements/arrangement/track-3/pattern"
+        }
+      }
+    },
+    {
       "path": "/arrangements/arrangement/track-3/pattern",
       "id": "01M921H3GJ3DWPQ2E0ZXRTD7X3",
       "type": "pattern",
       "values": {
+        "pattern.label": "A",
         "pattern.length": 15360
       }
     },

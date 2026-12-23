@@ -37,18 +37,22 @@
 //! mix, as sound scaping did, on the last voice (`AUDITION`). There is no
 //! audition while all `VOICES` voices play tracks.
 //!
-//! **What Play plays** (`PlayMode`; Georg, 2026-10-13: *"play always plays
-//! the sequencer, I can't just loop the note"* and *"there is no longer a
-//! way to just play the sample start to stop"*). `Song` is all of the above.
-//! `Loop` and `Once` play the current patch and nothing else, whether or not
-//! a track plays it and whether or not a track is selected: every voice and
-//! kit is handed nothing, so the fades carry them out, and `AUDITION` plays
-//! the patch with its steps off, at unity, through the arrangement's chain.
-//! `Loop` holds the note for ever with the sample looping underneath (Hold
-//! holds too); `Once` is one pass from the trim start to the trim end, and
-//! then the engine stops the transport itself (`Alone`). The choice is
-//! session state in `Sent::play_mode`, like mute and solo: never an edit, no
-//! undo step, no unsaved mark, and not in the document.
+//! **What Play plays** (`PlayMode`; epic 64, guess 1). The window's two views
+//! each have their own choice, and the webview sends the one in force when
+//! Play or a mode button is pressed. `Timeline` is all of the above, with a
+//! place on the transport (`Place`): `Song` from the playhead to the end of
+//! the last clip, `Loop` round the loop region for ever, `Once` one pass of
+//! the region. `Patch` plays the current patch and nothing else, whether or
+//! not a track plays it and whether or not a track is selected (Georg,
+//! 2026-10-13: *"play always plays the sequencer, I can't just loop the
+//! note"*): every voice and kit is handed nothing, so the fades carry them
+//! out, and `AUDITION` plays the patch with its steps off, at unity, through
+//! the arrangement's chain. Its `Loop` holds the note for ever with the
+//! sample looping underneath (Hold holds too); its `Once` is one pass from
+//! the trim start to the trim end, and then the engine stops the transport
+//! itself (`Alone`). The choice and the playhead are session state in `Sent`,
+//! like mute and solo: never an edit, no undo step, no unsaved mark, and not
+//! in the document.
 //!
 //! **Mute and solo are session state, not edits** (story c). They live in
 //! `Sent::mix`, by track node, so they follow a track through a reorder, a
@@ -92,7 +96,7 @@ use shard_dsp::fx::{self, Kind as Fx};
 use shard_dsp::kit::{KitParams, Lane, LaneKind, KICK, MAX_LANES};
 use shard_dsp::params::{GENERATORS, PARAMS};
 use shard_dsp::schedule::TICKS_PER_STEP;
-use shard_dsp::steps::StepBank;
+use shard_dsp::steps::{StepBank, BAR};
 use shard_dsp::{
     Alone, Duck, DuckBank, Generator, Globals, KitBank, Mix, ModSet, ParamBank, ReadingBank,
     Schedule, StepParams, KITS, VOICES,
@@ -282,6 +286,12 @@ pub struct Voices {
     /// The loop region, its start and end in sixteenths in one word so they
     /// arrive together; 0 is none.
     region: AtomicU64,
+    /// Where Play begins, in sixteenths.
+    start: AtomicU64,
+    /// The sixteenth the transport ends at, or `NO_STEP`.
+    end: AtomicU64,
+    /// A seek the audio thread has yet to take, or `NO_STEP`.
+    seek: AtomicU64,
     /// What Play plays, as `Alone::bits`.
     pub alone: AtomicU8,
     /// The voice playing the current patch, whose heard values, playhead and
@@ -300,6 +310,9 @@ impl Voices {
             kits: std::array::from_fn(|_| KitFeed::new()),
             transport: StepBank::new(Tracker::default().transport()),
             region: AtomicU64::new(0),
+            start: AtomicU64::new(0),
+            end: AtomicU64::new(NO_STEP),
+            seek: AtomicU64::new(NO_STEP),
             alone: AtomicU8::new(Alone::Song.bits()),
             shown: AtomicUsize::new(NO_VOICE),
             globals_swap: Mutex::new(None),
@@ -318,6 +331,28 @@ impl Voices {
     pub fn region(&self) -> Option<(u64, u64)> {
         let word = self.region.load(Ordering::Relaxed);
         (word != 0).then_some((word >> 32, word & u64::from(u32::MAX)))
+    }
+
+    fn set_place(&self, place: Place) {
+        self.set_region(place.region);
+        self.start.store(place.start, Ordering::Relaxed);
+        self.end
+            .store(place.end.unwrap_or(NO_STEP), Ordering::Relaxed);
+    }
+
+    /// Where Play begins, as `Engine::set_song_place` takes it.
+    pub fn start(&self) -> u64 {
+        self.start.load(Ordering::Relaxed)
+    }
+
+    /// The transport's end, as `Engine::set_song_end` takes it.
+    pub fn end(&self) -> Option<u64> {
+        Some(self.end.load(Ordering::Relaxed)).filter(|s| *s != NO_STEP)
+    }
+
+    /// The seek asked for since the last call, for `Engine::seek`.
+    pub fn take_seek(&self) -> Option<u64> {
+        Some(self.seek.swap(NO_STEP, Ordering::Relaxed)).filter(|s| *s != NO_STEP)
     }
 
     /// Locks every hand-off slot once. On macOS a mutex's first lock
@@ -425,35 +460,94 @@ pub struct MixState {
     pub heard_solo: bool,
 }
 
-/// What Play plays: the song, or the current patch on its own.
+/// What Play plays on the timeline, the Track view's choice.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimelinePlay {
+    /// From the playhead to the end of the last clip.
+    Song,
+    /// Round the loop region for ever.
+    #[default]
+    Loop,
+    /// One pass of the loop region.
+    Once,
+}
+
+/// What Play plays of the current patch alone, the Patch view's choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PatchPlay {
+    /// Its note held for ever, the sample looping.
+    Loop,
+    /// One pass from the trim start to the trim end, and then the transport
+    /// stops by itself.
+    Once,
+}
+
+/// What Play plays: the timeline, or the current patch on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlayMode {
     /// Every track plays its own patch (and a selected patch no track plays
     /// loops over them).
-    #[default]
-    Song,
-    /// The current patch alone, its note held for ever, the sample looping.
-    Loop,
-    /// The current patch alone, one pass from the trim start to the trim
-    /// end, and then the transport stops by itself.
-    Once,
+    Timeline(TimelinePlay),
+    Patch(PatchPlay),
+}
+
+impl Default for PlayMode {
+    /// The timeline round its loop, as an old session always played.
+    fn default() -> Self {
+        PlayMode::Timeline(TimelinePlay::Loop)
+    }
 }
 
 impl PlayMode {
     /// What the engine is asked to do.
     pub fn alone(self) -> Alone {
         match self {
-            PlayMode::Song => Alone::Song,
-            PlayMode::Loop => Alone::Loop,
-            PlayMode::Once => Alone::Once,
+            PlayMode::Timeline(_) => Alone::Song,
+            PlayMode::Patch(PatchPlay::Loop) => Alone::Loop,
+            PlayMode::Patch(PatchPlay::Once) => Alone::Once,
         }
     }
 
     /// Whether the current patch plays by itself.
     pub fn is_alone(self) -> bool {
-        self != PlayMode::Song
+        matches!(self, PlayMode::Patch(_))
     }
+}
+
+/// No end, or no seek: further than any song reaches.
+const NO_STEP: u64 = u64::MAX;
+
+/// Where the transport starts, goes round and ends, in sixteenths.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Place {
+    start: u64,
+    region: Option<(u64, u64)>,
+    end: Option<u64>,
+}
+
+/// The place `mode` gives the transport, with the loop region, the step the
+/// last clip ends at, and the playhead.
+fn place(mode: PlayMode, region: Option<(u64, u64)>, song_end: u64, playhead: u64) -> Place {
+    let (start, region, end) = match mode {
+        // A patch on its own has no steps a jump would move, and the tracks
+        // keep their place round the region under it.
+        PlayMode::Patch(_) => (0, region, None),
+        PlayMode::Timeline(TimelinePlay::Song) => (playhead, None, Some(song_end)),
+        PlayMode::Timeline(TimelinePlay::Loop) => {
+            let start = match region {
+                Some((from, to)) if playhead >= to => from,
+                _ => playhead,
+            };
+            (start, region, None)
+        }
+        PlayMode::Timeline(TimelinePlay::Once) => {
+            (region.map_or(playhead, |r| r.0), None, region.map(|r| r.1))
+        }
+    };
+    Place { start, region, end }
 }
 
 /// The plan the engine was handed, what each voice was, and what the scene
@@ -462,6 +556,8 @@ struct Sent {
     plan: Plan,
     /// What Play plays. Session state, not the document's.
     play_mode: PlayMode,
+    /// Where `Song` and `Loop` begin, in sixteenths, on a bar. Never saved.
+    playhead: u64,
     voices: [Voiced; VOICES],
     /// The track selected in the scene view, or none with a patch selected.
     selected_track: Option<usize>,
@@ -631,7 +727,8 @@ impl Session {
             doc: Mutex::new(doc),
             sent: Mutex::new(Sent {
                 plan: Plan::default(),
-                play_mode: PlayMode::Song,
+                play_mode: PlayMode::default(),
+                playhead: 0,
                 voices: std::array::from_fn(|_| Voiced::default()),
                 kits: std::array::from_fn(|_| None),
                 kit_lanes: [[None; MAX_LANES]; KITS],
@@ -703,10 +800,17 @@ impl Session {
         if all || plan.tracker != sent.plan.tracker {
             voices.transport.store(&plan.tracker.transport());
         }
-        // The loop region, whatever Play plays: a patch playing alone has no
-        // steps for a jump to move, and the tracks keep their place under it.
-        // The song has no end here, so it goes round.
-        voices.set_region(plan.region);
+        // A new or opened document starts at bar 1.
+        if all {
+            sent.playhead = 0;
+            voices.seek.store(NO_STEP, Ordering::Relaxed);
+        }
+        voices.set_place(place(
+            sent.play_mode,
+            plan.region,
+            plan.tracker.end_step(),
+            sent.playhead,
+        ));
         // The global LFOs before the voices, so a voice's new link to a new
         // global finds it in the same block.
         if all || plan.globals != sent.plan.globals {
@@ -1897,6 +2001,26 @@ impl Session {
             .alone
             .store(mode.alone().bits(), Ordering::Release);
         self.sync(&doc, false);
+    }
+
+    /// Moves the playhead to the bar `tick` is in. While playing, the
+    /// transport goes there at the next bar line and Stop still goes back to
+    /// where Play began; stopped, it is where Play begins. Not an edit.
+    pub fn seek(&self, tick: u32, playing: bool) {
+        let step = u64::from(tick / TICKS_PER_STEP);
+        let step = step - step % BAR;
+        if playing {
+            self.feeds.voices.seek.store(step, Ordering::Relaxed);
+            return;
+        }
+        let doc = lock(&self.doc);
+        lock(&self.sent).playhead = step;
+        self.sync(&doc, false);
+    }
+
+    /// The playhead, in ticks.
+    pub fn playhead(&self) -> u64 {
+        lock(&self.sent).playhead * u64::from(TICKS_PER_STEP)
     }
 
     /// Selects track `track` in the scene view: the current patch becomes the

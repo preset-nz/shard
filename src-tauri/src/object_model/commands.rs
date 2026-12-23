@@ -24,6 +24,12 @@
 //! becomes the track's label and, when the write makes a new melody track's
 //! patch, that patch's too, in the same undo step. Left out, the label stays.
 //!
+//! **Which pattern** (epic 64). A write of a track may send `pattern`: one of
+//! its patterns by name ("B"), or `"new"` for another, which lands after the
+//! track's last clip. Left out, it is the one the track shows here, its first
+//! clip's; the agent's draft names the selected clip's (`target_pattern`).
+//! Every clip of a pattern plays what is written into it.
+//!
 //! **A refusal is text for whoever sent it.** Every command is always
 //! enabled, and refuses inside `run` with `Error::Payload`, whose message
 //! says what to send instead: POM's `Disabled` carries only the id. Values
@@ -44,9 +50,10 @@ use shard_dsp::steps::{PITCH_RANGE, STEPS, VELOCITY_MAX};
 use shard_dsp::{KITS, VOICES};
 
 use super::{
-    arrangement_node, spec, to_value, Shard, ShardEdit, LANES as OM_LANES, PATCH_LABEL, TRACKS,
-    TRACK_PATCH,
+    arrangement_node, spec, to_value, Shard, ShardEdit, BAR_TICKS, LANES as OM_LANES, PATCH_LABEL,
+    PATTERN_LENGTH, SONG_BARS_MAX, TRACKS, TRACK_PATCH,
 };
+use crate::clips::{self, ClipEdit};
 use crate::notes;
 use crate::tracker::{
     lane_kind, Kit, KitLane, Note as TrackNote, Slot, Track, Tracker, LENGTHS, STANDARD_LANES,
@@ -268,6 +275,191 @@ pub fn resolve(t: &Tracker, p: &Json, drums: bool) -> Result<Target, String> {
         ));
     }
     Ok(Target::Place(place))
+}
+
+/// Which of a track's patterns a write goes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatternTarget {
+    /// The one the track shows.
+    Shown,
+    /// Its `Song::patterns[i]`.
+    Place(usize),
+    New,
+}
+
+/// The pattern a write of track `place` (none: a new track) names in
+/// `pattern`: one of the track's by its name, in any case, `"new"`, or
+/// nothing for the one it shows. Refused, saying which there are, when the
+/// track has no pattern of that name.
+pub fn target_pattern(
+    t: &Tracker,
+    place: Option<usize>,
+    p: &Json,
+) -> Result<PatternTarget, String> {
+    let sent = match p.get("pattern") {
+        None | Some(Json::Null) => return Ok(PatternTarget::Shown),
+        Some(Json::String(s)) => s.trim(),
+        Some(other) => {
+            return Err(format!(
+                "pattern {other} is not a pattern's name, or \"new\""
+            ))
+        }
+    };
+    if sent.is_empty() {
+        return Ok(PatternTarget::Shown);
+    }
+    // A new track has one pattern, the one being written.
+    if sent.eq_ignore_ascii_case("new") {
+        return Ok(match place {
+            Some(_) => PatternTarget::New,
+            None => PatternTarget::Shown,
+        });
+    }
+    let Some(i) = place else {
+        return Err(format!(
+            "a new track has no pattern \"{sent}\" yet; leave pattern out"
+        ));
+    };
+    let patterns = t.tracks[i].song.as_ref().map_or(&[][..], |s| &s.patterns);
+    if let Some(at) = patterns
+        .iter()
+        .position(|x| x.label.eq_ignore_ascii_case(sent))
+    {
+        return Ok(PatternTarget::Place(at));
+    }
+    let mut have: Vec<&str> = patterns.iter().map(|x| x.label.as_str()).collect();
+    have.sort_unstable_by_key(|l| (l.len(), *l));
+    Err(format!(
+        "{} has no pattern \"{sent}\"; it has {}. Send one of those, or \"new\" for another",
+        t.describe(i),
+        if have.is_empty() {
+            "none".to_string()
+        } else {
+            have.join(", ")
+        }
+    ))
+}
+
+/// Makes track `place` of `now` show the pattern `to`, so a write reads and
+/// replaces that one. A new pattern shows empty, at the length of the one the
+/// track showed.
+fn show_target(now: &mut Tracker, place: Option<usize>, to: PatternTarget) {
+    let tempo = now.tempo;
+    let Some(t) = place.and_then(|i| now.tracks.get_mut(i)) else {
+        return;
+    };
+    match to {
+        PatternTarget::Shown => {}
+        PatternTarget::Place(at) => t.show(at, tempo),
+        PatternTarget::New => {
+            t.notes.clear();
+            t.pattern = None;
+            t.shown = None;
+            match &mut t.drums {
+                Some(kit) => {
+                    for lane in &mut kit.lanes {
+                        lane.hits = vec![0; STEPS];
+                    }
+                }
+                None => t.steps = notes::steps_view(&[], tempo),
+            }
+        }
+    }
+}
+
+/// An empty pattern of `length` steps on track `place`, and a clip of it in
+/// the whole bars after the track's last one. Answers the pattern, and the
+/// clip's first bar and how many it has, counted from 1.
+fn add_pattern(
+    tx: &mut Edit<'_>,
+    arr: NodeId,
+    place: usize,
+    after: u32,
+    length: u32,
+) -> rhizome_core::Result<Option<NodeId>> {
+    let start = after.next_multiple_of(BAR_TICKS);
+    let ticks = length * TICKS_PER_STEP;
+    let add = ClipEdit::Add {
+        track: place,
+        start,
+        length: ticks.next_multiple_of(BAR_TICKS),
+    };
+    let Ok(Some(clip)) = clips::apply(tx, arr, &add)? else {
+        return Ok(None);
+    };
+    let pattern = tx
+        .at(clip)
+        .and_then(|c| c.resolve(super::CLIP_PATTERN))
+        .map(|p| p.id());
+    if let Some(p) = pattern {
+        tx.put(p, PATTERN_LENGTH, Value::Int(ticks.into()))?;
+    }
+    Ok(pattern)
+}
+
+/// Where a new pattern's clip of `length` steps goes on track `i`: the tick
+/// its last clip ends on. Refused when the song has no room after it.
+fn room_after(t: &Track, length: u32) -> Result<u32, String> {
+    let end = t
+        .song
+        .as_ref()
+        .and_then(|s| s.clips.iter().map(|c| c.start + c.length).max())
+        .unwrap_or(0);
+    let needs = (length * TICKS_PER_STEP).next_multiple_of(BAR_TICKS);
+    if end.next_multiple_of(BAR_TICKS) + needs > SONG_BARS_MAX * BAR_TICKS {
+        return Err(format!(
+            "the song is at most {SONG_BARS_MAX} bars, so there is no room for another pattern; write over one the track has"
+        ));
+    }
+    Ok(end)
+}
+
+/// The name a pattern made on track `place` got.
+fn label_at(d: &Document<Shard>, place: usize, pattern: Option<NodeId>) -> String {
+    d.projection()
+        .tracker
+        .tracks
+        .get(place)
+        .and_then(|t| t.song.as_ref())
+        .and_then(|s| s.patterns.iter().find(|p| p.node == pattern))
+        .map(|p| p.label.clone())
+        .unwrap_or_default()
+}
+
+/// What a write's answer says about the pattern it went to.
+fn pattern_said(
+    d: &Document<Shard>,
+    place: usize,
+    to: PatternTarget,
+    made: Option<NodeId>,
+) -> String {
+    let t = &d.projection().tracker.tracks[place];
+    let patterns = t.song.as_ref().map_or(&[][..], |s| &s.patterns);
+    match to {
+        PatternTarget::New => {
+            let label = label_at(d, place, made);
+            let bar = t
+                .song
+                .as_ref()
+                .and_then(|s| {
+                    let at = s.patterns.iter().position(|p| p.node == made)?;
+                    s.clips.iter().find(|c| c.pattern == at)
+                })
+                .map_or(1, |c| c.start / BAR_TICKS + 1);
+            format!(
+                ". It is a new pattern, \"{label}\", playing from bar {bar}; to change it, send pattern \"{label}\""
+            )
+        }
+        // One pattern needs no naming.
+        _ if patterns.len() < 2 => String::new(),
+        PatternTarget::Place(at) => patterns
+            .get(at)
+            .map_or(String::new(), |p| format!(". Its pattern \"{}\"", p.label)),
+        PatternTarget::Shown => patterns
+            .iter()
+            .find(|p| p.node == t.shown)
+            .map_or(String::new(), |p| format!(". Its pattern \"{}\"", p.label)),
+    }
 }
 
 /// A number the model may send as an integer, a float or a string.
@@ -509,6 +701,9 @@ pub(super) fn set_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, Str
     };
     let name = place.map_or_else(|| new_name(&now, true), |i| track_names(&now)[i].clone());
     let label = name_of(&now, p, place)?;
+    let mut now = now;
+    let to = target_pattern(&now, place, p)?;
+    show_target(&mut now, place, to);
 
     // Each hit as (drum, start in ticks, velocity); the same drum twice on
     // one start keeps the harder.
@@ -600,16 +795,25 @@ pub(super) fn set_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, Str
         Ok((kit, out))
     };
     let arr = arr_of(d)?;
+    let mut made = None;
     match place {
         Some(i) => {
+            let after = match to {
+                PatternTarget::New => Some(room_after(&now.tracks[i], length)?),
+                _ => None,
+            };
             let mut next = now.clone();
             let t = &mut next.tracks[i];
             let (kit, hits) = kit_of(t.drums.as_ref())?;
             t.drums = Some(kit);
             t.notes = hits;
             t.length = length;
-            let next = next.sanitised();
+            let mut next = next.sanitised();
             d.edit("Set Drums", |tx| {
+                if let Some(after) = after {
+                    made = add_pattern(tx, arr, i, after, length)?;
+                    next.tracks[i].shown = made;
+                }
                 if let (Some(node), Some(kit)) = (track_node(tx, arr, i), &next.tracks[i].drums) {
                     add_missing_lanes(tx, node, kit)?;
                 }
@@ -646,6 +850,9 @@ pub(super) fn set_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, Str
         counts.join(", ")
     );
     out += &named(&label, false);
+    if let Some(i) = place {
+        out += &pattern_said(d, i, to, made);
+    }
     ignored_notes.sort_unstable();
     ignored_notes.dedup();
     let notes: Vec<String> = ignored_notes.iter().map(i64::to_string).collect();
@@ -887,6 +1094,9 @@ pub(super) fn melody(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<St
     };
     let name = place.map_or_else(|| new_name(&now, false), |i| track_names(&now)[i].clone());
     let label = name_of(&now, p, place)?;
+    let mut now = now;
+    let to = target_pattern(&now, place, p)?;
+    show_target(&mut now, place, to);
 
     let mut bad = 0usize;
     let mut read: Vec<(u32, i32, u8, u32)> = Vec::new();
@@ -971,14 +1181,23 @@ pub(super) fn melody(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<St
     let count = held.iter().filter(|n| n.on).count();
 
     let arr = arr_of(d)?;
+    let mut made = None;
     match place {
         Some(i) => {
+            let after = match to {
+                PatternTarget::New => Some(room_after(&now.tracks[i], length)?),
+                _ => None,
+            };
             let mut next = now.clone();
             next.tracks[i].steps = steps;
             next.tracks[i].notes = held;
             next.tracks[i].length = length;
-            let next = next.sanitised();
+            let mut next = next.sanitised();
             d.edit("Set Melody", |tx| {
+                if let Some(after) = after {
+                    made = add_pattern(tx, arr, i, after, length)?;
+                    next.tracks[i].shown = made;
+                }
                 tx.write_tracker(arr, &next)?;
                 match (&label, track_node(tx, arr, i)) {
                     (Some(l), Some(node)) => tx.set_track_label(node, l),
@@ -1047,6 +1266,9 @@ pub(super) fn melody(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<St
         }
     );
     out += &named(&label, target == Target::New);
+    if let Some(i) = place {
+        out += &pattern_said(d, i, to, made);
+    }
     if root.1 {
         out += " (the sample's root isn't known, so C4 is assumed)";
     }
@@ -1119,8 +1341,26 @@ pub fn swing_percent(s: f32) -> f32 {
 /// and every track by its name, with its notes or hits as MIDI on steps
 /// counted from 1.
 pub fn song(d: &Document<Shard>) -> Json {
+    song_showing(d, None)
+}
+
+/// `song`, with the track at `place` showing its pattern named `label`.
+pub fn song_showing(d: &Document<Shard>, showing: Option<(usize, &str)>) -> Json {
     let plan = d.projection();
-    let t = &plan.tracker;
+    let mut t = plan.tracker.clone();
+    if let Some((place, label)) = showing {
+        let tempo = t.tempo;
+        if let Some(track) = t.tracks.get_mut(place) {
+            let at = track
+                .song
+                .as_ref()
+                .and_then(|s| s.patterns.iter().position(|p| p.label == label));
+            if let Some(at) = at {
+                track.show(at, tempo);
+            }
+        }
+    }
+    let t = &t;
     let names = track_names(t);
     let mut tracks: Vec<Json> = t
         .tracks
@@ -1229,6 +1469,31 @@ pub fn song(d: &Document<Shard>) -> Json {
             }
         })
         .collect();
+    // Its patterns by name, its clips by bar, counted from 1, and which
+    // pattern the steps or hits above are.
+    for (json, track) in tracks.iter_mut().zip(&t.tracks) {
+        let Some(song) = &track.song else { continue };
+        let mut patterns: Vec<&crate::tracker::PatternPlan> = song.patterns.iter().collect();
+        patterns.sort_by_key(|p| (p.label.len(), &p.label));
+        json["patterns"] = patterns
+            .iter()
+            .map(|p| json!({ "name": p.label, "steps": p.length / TICKS_PER_STEP }))
+            .collect();
+        json["clips"] = song
+            .clips
+            .iter()
+            .map(|c| {
+                json!({
+                    "pattern": song.patterns[c.pattern].label,
+                    "bar": c.start / BAR_TICKS + 1,
+                    "bars": c.length / BAR_TICKS,
+                })
+            })
+            .collect();
+        if let Some(p) = song.patterns.iter().find(|p| p.node == track.shown) {
+            json["showing"] = json!(p.label);
+        }
+    }
     // Only a track that has a name of its own says so.
     for (json, track) in tracks.iter_mut().zip(&t.tracks) {
         if !track.label.is_empty() {

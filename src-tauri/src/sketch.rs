@@ -33,6 +33,23 @@
 //! order, each with its kind and its rows by name. Anything the session
 //! refuses fails the write, by name.
 //!
+//! A track's own `steps`, `notes` and hits are its pattern "A", played by one
+//! clip, the loop region as long as the longest. A whole song adds, on a
+//! track, `patterns` (more of them, each shaped as a track is, `label` its
+//! name: "B") and `clips` (which pattern plays from which `bar`, counted
+//! from 1, for how many `bars`; `"pattern": "A"` is the track's own). A track
+//! with `patterns` lists its `clips`, every pattern is played by one, and no
+//! two overlap. The loop region then runs from bar 1 to the end of the last
+//! clip of any track.
+//!
+//! ```json
+//! { "length": 16, "notes": [],
+//!   "patterns": [ { "label": "B", "length": 16, "notes": [] } ],
+//!   "clips": [ { "pattern": "A", "bar": 1, "bars": 8 },
+//!              { "pattern": "B", "bar": 9, "bars": 4 },
+//!              { "pattern": "A", "bar": 13, "bars": 4 } ] }
+//! ```
+//!
 //! Layering across tracks needs more than one patch, so two more lists:
 //!
 //! ```json
@@ -59,7 +76,9 @@ use std::path::Path;
 use serde::Deserialize;
 use shard_dsp::fx;
 
+use crate::clips::ClipEdit;
 use crate::notes;
+use crate::object_model::BAR_TICKS;
 use crate::session::Session;
 #[cfg(test)]
 use crate::tracker::IN_ORDER;
@@ -105,6 +124,49 @@ pub struct SketchTrack {
     /// The track's notes; when there are any they are what it holds.
     #[serde(default)]
     pub notes: Vec<Note>,
+    /// Its patterns beyond its own, each named by `label`.
+    #[serde(default)]
+    pub patterns: Vec<SketchPattern>,
+    /// Where its patterns play; none, one clip of its own.
+    #[serde(default)]
+    pub clips: Vec<SketchClip>,
+}
+
+/// A further pattern, shaped as a track is.
+#[derive(Debug, Deserialize)]
+pub struct SketchPattern {
+    #[serde(flatten)]
+    pub track: Track,
+    #[serde(default)]
+    pub notes: Vec<Note>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SketchClip {
+    pub pattern: String,
+    /// Counted from 1.
+    pub bar: u32,
+    pub bars: u32,
+}
+
+/// `track`, its notes, when it has any, made its content.
+fn with_notes(track: &Track, own: &[Note], shown_at: f32) -> Track {
+    let mut t = track.clone();
+    if !own.is_empty() {
+        t.notes = own.to_vec();
+        notes::sanitise(&mut t.notes);
+        notes::sort(&mut t.notes);
+        match &mut t.drums {
+            Some(kit) => {
+                for (place, lane) in kit.lanes.iter_mut().enumerate() {
+                    lane.hits = notes::hits_view(&t.notes, place);
+                }
+            }
+            None => t.steps = notes::steps_view(&t.notes, shown_at),
+        }
+    }
+    t
 }
 
 impl From<Track> for SketchTrack {
@@ -112,6 +174,8 @@ impl From<Track> for SketchTrack {
         Self {
             track,
             notes: Vec::new(),
+            patterns: Vec::new(),
+            clips: Vec::new(),
         }
     }
 }
@@ -124,23 +188,7 @@ impl SketchTracker {
         let tracks = self
             .tracks
             .iter()
-            .map(|s| {
-                let mut t = s.track.clone();
-                if !s.notes.is_empty() {
-                    t.notes = s.notes.clone();
-                    notes::sanitise(&mut t.notes);
-                    notes::sort(&mut t.notes);
-                    match &mut t.drums {
-                        Some(kit) => {
-                            for (place, lane) in kit.lanes.iter_mut().enumerate() {
-                                lane.hits = notes::hits_view(&t.notes, place);
-                            }
-                        }
-                        None => t.steps = notes::steps_view(&t.notes, shown_at),
-                    }
-                }
-                t
-            })
+            .map(|s| with_notes(&s.track, &s.notes, shown_at))
             .collect();
         Tracker {
             tempo: self.tempo,
@@ -202,6 +250,7 @@ pub fn apply(sketch: &Sketch, session: &Session) -> Result<(), String> {
                 session.rename_track(k, label)?;
             }
         }
+        arrange(tracker, session)?;
     }
     for lane in &sketch.lanes {
         plays(session, lane)
@@ -228,6 +277,189 @@ pub fn apply(sketch: &Sketch, session: &Session) -> Result<(), String> {
                 .map_err(|e| format!("{}: track {}: {e}", p.name, k + 1))?;
         }
     }
+    Ok(())
+}
+
+/// A clip of a song: its pattern's place among the track's (its own first),
+/// and its bars, from 0.
+struct Placed {
+    pattern: usize,
+    start: u32,
+    length: u32,
+}
+
+/// The clips of one track, by start. Refused when one names no pattern, a
+/// pattern has none, or two overlap.
+fn placed(t: &SketchTrack) -> Result<Vec<Placed>, String> {
+    let names: Vec<&str> = std::iter::once("A")
+        .chain(t.patterns.iter().map(|p| p.track.label.as_str()))
+        .collect();
+    if let Some(n) = (1..names.len()).find(|&i| {
+        names[i].is_empty() || names[..i].iter().any(|n| n.eq_ignore_ascii_case(names[i]))
+    }) {
+        return Err(format!(
+            "each of patterns needs a label of its own, not \"A\" (the track's own): \"{}\"",
+            names[n]
+        ));
+    }
+    let mut out = Vec::new();
+    for c in &t.clips {
+        let pattern = names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(&c.pattern))
+            .ok_or_else(|| format!("a clip names pattern \"{}\", which isn't listed", c.pattern))?;
+        if c.bar == 0 || c.bars == 0 {
+            return Err("a clip's bar counts from 1, and it has a bar at least".into());
+        }
+        out.push(Placed {
+            pattern,
+            start: c.bar - 1,
+            length: c.bars,
+        });
+    }
+    out.sort_by_key(|p| p.start);
+    if out
+        .windows(2)
+        .any(|w| w[0].start.saturating_add(w[0].length) > w[1].start)
+    {
+        return Err("two clips overlap".into());
+    }
+    if let Some(i) = (0..names.len()).find(|&i| !out.iter().any(|c| c.pattern == i)) {
+        return Err(format!("no clip plays pattern \"{}\"", names[i]));
+    }
+    Ok(out)
+}
+
+/// The selected clip and its pattern, which the edit just made or picked.
+fn selected(session: &Session, track: usize) -> Result<(u64, u64), String> {
+    let timeline = session.timeline();
+    timeline
+        .selected
+        .and_then(|id| timeline.tracks[track].clips.iter().find(|c| c.id == id))
+        .and_then(|c| Some((c.id, c.pattern?)))
+        .ok_or_else(|| "the new clip has no pattern".to_string())
+}
+
+/// Lays out every track that lists `clips`: its further patterns written,
+/// its clips put where it says, and the loop region over the song. The
+/// patterns are made and held past the song's end while the clips are copied
+/// into place, so no clip lands on another.
+fn arrange(sketch: &SketchTracker, session: &Session) -> Result<(), String> {
+    if sketch.tracks.iter().all(|t| t.clips.is_empty()) {
+        if sketch.tracks.iter().any(|t| !t.patterns.is_empty()) {
+            return Err("a track with patterns lists its clips".into());
+        }
+        return Ok(());
+    }
+    let songs: Vec<(usize, &SketchTrack, Vec<Placed>)> = sketch
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !t.clips.is_empty() || !t.patterns.is_empty())
+        .map(|(k, t)| {
+            placed(t)
+                .map(|p| (k, t, p))
+                .map_err(|e| format!("track {}: {e}", k + 1))
+        })
+        .collect::<Result<_, _>>()?;
+    let clips_end = songs
+        .iter()
+        .flat_map(|(_, _, p)| p.iter().map(|c| c.start.saturating_add(c.length)))
+        .max()
+        .unwrap_or(1);
+    // A track with no clips of its own keeps the one clip it has.
+    let others_end = session
+        .timeline()
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| !songs.iter().any(|s| s.0 == *k))
+        .flat_map(|(_, t)| t.clips.iter())
+        .map(|c| (c.start + c.length).div_ceil(BAR_TICKS))
+        .max()
+        .unwrap_or(1);
+    let bars = |n: u32| n.saturating_mul(BAR_TICKS);
+    for (k, t, clips) in &songs {
+        let k = *k;
+        let edit = |e: ClipEdit| {
+            session
+                .edit_clips(&e)
+                .map_err(|why| format!("track {}: {why}", k + 1))
+        };
+        let own = session.timeline().tracks[k]
+            .clips
+            .first()
+            .map(|c| c.id)
+            .ok_or_else(|| format!("track {} has no clip", k + 1))?;
+        // Past every clip there is to be, and the ones there are.
+        let mut scratch = session.timeline().tracks[k]
+            .clips
+            .iter()
+            .map(|c| (c.start + c.length).div_ceil(BAR_TICKS))
+            .max()
+            .unwrap_or(1)
+            .max(clips_end);
+        let own_bars = session.timeline().tracks[k].clips[0]
+            .length
+            .div_ceil(BAR_TICKS);
+        edit(ClipEdit::Move {
+            clip: own,
+            track: k,
+            start: bars(scratch),
+        })?;
+        let mut sources = vec![selected(session, k)?.0];
+        scratch += own_bars;
+        for p in &t.patterns {
+            let shown_at = session.tracker().tempo;
+            let want = with_notes(&p.track, &p.notes, shown_at);
+            let length = crate::tracker::snap_length(want.length);
+            let held = (length * shard_dsp::schedule::TICKS_PER_STEP).div_ceil(BAR_TICKS);
+            edit(ClipEdit::Add {
+                track: k,
+                start: bars(scratch),
+                length: bars(held),
+            })?;
+            let (clip, pattern) = selected(session, k)?;
+            let mut next = session.tracker();
+            let to = &mut next.tracks[k];
+            to.length = length;
+            to.steps = want.steps;
+            to.notes = want.notes;
+            if let (Some(to), Some(from)) = (&mut to.drums, &want.drums) {
+                for (lane, hits) in to.lanes.iter_mut().zip(&from.lanes) {
+                    lane.hits.clone_from(&hits.hits);
+                }
+            }
+            session.set_tracker(next)?;
+            edit(ClipEdit::Rename {
+                pattern,
+                label: p.track.label.clone(),
+            })?;
+            sources.push(clip);
+            scratch += held;
+        }
+        for c in clips {
+            edit(ClipEdit::Duplicate {
+                clip: sources[c.pattern],
+                track: None,
+                start: Some(bars(c.start)),
+            })?;
+            let (made, _) = selected(session, k)?;
+            edit(ClipEdit::Resize {
+                clip: made,
+                start: bars(c.start),
+                length: bars(c.length),
+            })?;
+        }
+        for clip in sources {
+            edit(ClipEdit::Delete { clip })?;
+        }
+    }
+    session.select_clip(None)?;
+    session.edit_clips(&ClipEdit::SetLoop {
+        start: 0,
+        end: bars(clips_end.max(others_end)),
+    })?;
     Ok(())
 }
 
@@ -539,4 +771,93 @@ fn a_sketch_writes_a_tracks_notes_beside_steps() {
     again.session.open(&out).unwrap();
     assert_eq!(again.session.tracker().tracks[0].notes, t.tracks[0].notes);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_sketch_writes_a_song_of_patterns_and_clips() {
+    let sketch: Sketch = serde_json::from_str(
+        r#"{ "tracker": { "tempo": 100, "tracks": [
+            { "length": 16, "notes": [ { "start": 0, "pitch": 0 } ],
+              "patterns": [ { "label": "Turn", "length": 16, "notes": [ { "start": 960, "pitch": 3 } ] } ],
+              "clips": [ { "pattern": "A", "bar": 1, "bars": 4 },
+                         { "pattern": "A", "bar": 5, "bars": 4 },
+                         { "pattern": "Turn", "bar": 9, "bars": 4 },
+                         { "pattern": "A", "bar": 13, "bars": 4 } ] },
+            { "length": 16, "drums": { "on": true, "lanes": [ { "hits": [110] } ] },
+              "clips": [ { "pattern": "A", "bar": 1, "bars": 16 } ] }
+        ] } }"#,
+    )
+    .unwrap();
+    let r = crate::session_tests::rig();
+    apply(&sketch, &r.session).unwrap();
+    let read = |s: &Session| {
+        let t = s.tracker();
+        let tl = s.timeline();
+        assert_eq!((tl.loop_start, tl.loop_end), (0, 16 * BAR_TICKS));
+        t.tracks
+            .iter()
+            .map(|t| {
+                let song = t.song.as_ref().expect("a song");
+                let mut patterns: Vec<(String, Vec<u32>)> = song
+                    .patterns
+                    .iter()
+                    .map(|p| (p.label.clone(), p.notes.iter().map(|n| n.start).collect()))
+                    .collect();
+                patterns.sort();
+                let clips: Vec<(String, u32, u32)> = song
+                    .clips
+                    .iter()
+                    .map(|c| {
+                        (
+                            song.patterns[c.pattern].label.clone(),
+                            c.start / BAR_TICKS + 1,
+                            c.length / BAR_TICKS,
+                        )
+                    })
+                    .collect();
+                (patterns, clips)
+            })
+            .collect::<Vec<_>>()
+    };
+    let got = read(&r.session);
+    assert_eq!(
+        got[0].0,
+        [("A".to_string(), vec![0]), ("Turn".to_string(), vec![960])]
+    );
+    let clip = |p: &str, bar, bars| (p.to_string(), bar, bars);
+    assert_eq!(
+        got[0].1,
+        [
+            clip("A", 1, 4),
+            clip("A", 5, 4),
+            clip("Turn", 9, 4),
+            clip("A", 13, 4)
+        ]
+    );
+    assert_eq!(got[1].1, [clip("A", 1, 16)]);
+    // Written to a file and opened again: the same song.
+    let dir = std::env::temp_dir().join(format!("shard-song-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("song.shard");
+    r.session.save(&out).unwrap();
+    let again = crate::session_tests::rig();
+    again.session.open(&out).unwrap();
+    assert_eq!(read(&again.session), got);
+    std::fs::remove_dir_all(&dir).ok();
+
+    // A pattern no clip plays, and two clips at once, are refused by name.
+    for (clips, why) in [
+        (r#"[ { "pattern": "A", "bar": 1, "bars": 1 } ]"#, "no clip"),
+        (
+            r#"[ { "pattern": "A", "bar": 1, "bars": 2 }, { "pattern": "B", "bar": 2, "bars": 1 } ]"#,
+            "overlap",
+        ),
+    ] {
+        let bad: Sketch = serde_json::from_str(&format!(
+            r#"{{ "tracker": {{ "tracks": [ {{ "length": 16, "patterns": [ {{ "label": "B", "length": 16 }} ], "clips": {clips} }} ] }} }}"#
+        ))
+        .unwrap();
+        let e = apply(&bad, &crate::session_tests::rig().session).unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
 }

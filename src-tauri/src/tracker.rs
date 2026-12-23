@@ -395,6 +395,8 @@ pub struct Song {
 /// One of a track's patterns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PatternPlan {
+    /// Its name on its track: "A".
+    pub label: String,
     /// Its node, and its runtime id, which `compile` fills in.
     pub node: Option<NodeId>,
     pub id: Option<u64>,
@@ -480,6 +482,21 @@ impl Default for Step {
             velocity: VELOCITY_MAX,
             nudge: 0,
         }
+    }
+}
+
+impl Tracker {
+    /// The sixteenth the song ends at: where its last clip does.
+    pub fn end_step(&self) -> u64 {
+        let end = self
+            .tracks
+            .iter()
+            .filter_map(|t| t.song.as_ref())
+            .flat_map(|s| &s.clips)
+            .map(|c| u64::from(c.start) + u64::from(c.length))
+            .max()
+            .unwrap_or(0);
+        end.div_ceil(u64::from(TICKS_PER_STEP))
     }
 }
 
