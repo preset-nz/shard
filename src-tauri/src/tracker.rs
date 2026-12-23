@@ -483,6 +483,21 @@ impl Default for Step {
     }
 }
 
+impl Tracker {
+    /// The sixteenth the song ends at: where its last clip does.
+    pub fn end_step(&self) -> u64 {
+        let end = self
+            .tracks
+            .iter()
+            .filter_map(|t| t.song.as_ref())
+            .flat_map(|s| &s.clips)
+            .map(|c| u64::from(c.start) + u64::from(c.length))
+            .max()
+            .unwrap_or(0);
+        end.div_ceil(u64::from(TICKS_PER_STEP))
+    }
+}
+
 impl Default for Tracker {
     fn default() -> Self {
         let p = StepParams::default();

@@ -31,12 +31,13 @@ export interface ParamInfo {
 }
 
 /**
- * What Play plays: the song, or the current patch on its own. `loop` holds
- * its note for ever with the sample looping underneath; `once` is one pass
- * from the trim start to the trim end, and then the transport stops by
+ * What Play plays. `timeline`: every track, from the playhead to the end of
+ * the song, round the loop region, or once through it. `patch`: the current
+ * patch alone, its note held for ever over the sample looping, or one pass
+ * from the trim start to the trim end, after which the transport stops by
  * itself. Session state, never an edit: no undo step, not in the document.
  */
-export type PlayMode = 'song' | 'loop' | 'once';
+export type PlayMode = { timeline: 'song' | 'loop' | 'once' } | { patch: 'loop' | 'once' };
 
 export interface Meters {
   peak: number;
@@ -46,6 +47,8 @@ export interface Meters {
   playing: boolean;
   /** What Play plays, as the backend holds it. */
   play_mode: PlayMode;
+  /** The place in the song, in ticks: the playhead while stopped. */
+  song_tick: number;
   /**
    * Each track's step, in the tracks' order, from zero, or -1 while the
    * transport is off: a melody track's and a drums track's alike.
