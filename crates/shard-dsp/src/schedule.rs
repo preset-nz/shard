@@ -2,12 +2,15 @@
 //! and a cursor that walks it against the shared transport (epic 63).
 //!
 //! A tick is a 240th of a sixteenth, so a quarter note is 960. A note starts
-//! at a tick counted from the beginning of its pattern and lasts a number of
-//! ticks, on or off the grid. The schedule is compiled on the command thread
+//! at a tick counted from the beginning of its schedule and lasts a number of
+//! ticks, on or off the grid. A schedule can be as long as a song (epic 64),
+//! so the cursor never counts samples from the start: it compares whole
+//! steps as integers, and samples only within reach of the event's own step.
+//! The schedule is compiled on the command thread
 //! and swapped in; nothing here allocates once it is built, and the
 //! `refill_*` calls reuse the capacity they were made with.
 //!
-//! The cursor replaces `StepClock` and `KitClock`. On the grid it computes
+//! The cursor replaces `StepClock` and `KitClock`. On the grid it fires on
 //! the same sample a step's onset always was, so a pattern of plain steps
 //! renders bit for bit as it did.
 
@@ -22,14 +25,15 @@ pub const PPQN: u32 = 960;
 /// step, the nudge limit (`steps::NUDGE_REACH`). Inside it, a note on an odd
 /// step is swung with that step.
 pub const REACH: u32 = 48;
-/// The most events one schedule holds. A session that needs more is refused
-/// where it is built, not allocated for on the audio thread.
-pub const MAX_EVENTS: usize = 16_384;
+/// The most events one schedule holds: a melody of straight sixteenths for
+/// 4,096 bars, or a full eight-lane drums grid for 512. A session that needs
+/// more is refused where it is built, not allocated for on the audio thread.
+pub const MAX_EVENTS: usize = 65_536;
 
-/// One note, or one drum hit, placed in its pattern.
+/// One note, or one drum hit, placed in its schedule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Event {
-    /// Where it starts, in ticks from the pattern's beginning.
+    /// Where it starts, in ticks from the schedule's beginning.
     pub tick: u32,
     /// How long it is held, in ticks. Zero is the patch's own Hold time, or
     /// on a hit, play out.
@@ -77,11 +81,11 @@ pub fn ticks_nudge(ticks: i32, tempo_bpm: f32) -> i8 {
         .clamp(-max, max) as i8
 }
 
-/// A pattern's events, sorted by tick, and its length in ticks.
+/// A pattern's or a song's events, sorted by tick, and its length in ticks.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Schedule {
     pub events: Vec<Event>,
-    /// The pattern's length in ticks. Events at or past it are kept but never
+    /// The length of the loop in ticks. Events at or past it are kept but never
     /// played.
     pub length: u32,
 }
@@ -112,16 +116,23 @@ impl Schedule {
     }
 
     /// A pattern's notes as a schedule, `length` ticks long: what the
-    /// session builds from a track's notes on the command thread.
+    /// session builds from a track's notes on the command thread. A pattern
+    /// holds at most four bars, so a longer `length` is cut to that.
+    pub fn from_notes(length: u32, notes: impl IntoIterator<Item = Event>) -> Self {
+        Self::from_events(notes, length.min(STEPS as u32 * TICKS_PER_STEP))
+    }
+
+    /// Events as a schedule of any length, `length` ticks long (at least a
+    /// step). Built on the command thread.
     ///
     /// Events are sorted by tick, and by lane within a tick, so a drums
     /// track's hits come in the order a step's lanes always did. One at or
     /// past `length` is left out (it is kept in the file, not played), pitch
     /// and velocity are held in range, and `swung` is set from the tick. At
     /// most `MAX_EVENTS` are kept; the host reports a track with more.
-    pub fn from_notes(length: u32, notes: impl IntoIterator<Item = Event>) -> Self {
-        let length = length.clamp(TICKS_PER_STEP, STEPS as u32 * TICKS_PER_STEP);
-        let mut events: Vec<Event> = notes
+    pub fn from_events(events: impl IntoIterator<Item = Event>, length: u32) -> Self {
+        let length = length.max(TICKS_PER_STEP);
+        let mut events: Vec<Event> = events
             .into_iter()
             .filter(|e| e.tick < length)
             .map(|e| Event {
@@ -236,27 +247,48 @@ impl Cursor {
         }
     }
 
-    /// Where an event begins in its loop, in samples: `len` is a sixteenth.
-    /// Written so a note on the grid computes what a step's onset always did.
+    /// Where an event begins, in samples after the start of its own step
+    /// (`e.tick / TICKS_PER_STEP`): past a whole step when a note just
+    /// before an odd step is swung with it.
+    ///
+    /// Rounded as a sum of `f32`s from the start of its four bars, which is
+    /// what an onset in a pattern always was, so a note keeps its sample. The
+    /// rounding never grows with the place in the song.
     #[inline]
-    fn onset(e: &Event, len: f32, swing: f32) -> f32 {
-        let whole = (e.tick / TICKS_PER_STEP) as f32 * len;
+    fn late(e: &Event, len: f32, swing: f32) -> f64 {
+        let base = ((e.tick / TICKS_PER_STEP) % STEPS as u32) as f32 * len;
         let part = ((e.tick % TICKS_PER_STEP) as f32 / TICKS_PER_STEP as f32) * len;
         let late = if e.swung { swing * len } else { 0.0 };
-        whole + part + late
+        f64::from(base + part + late) - f64::from(base)
+    }
+
+    /// Whether the event's onset is at or before `offset` samples into step
+    /// `step` of the loop. `offset` may be negative, or more than a step.
+    #[inline]
+    fn reached(e: &Event, step: u64, offset: f64, len: f32, swing: f32) -> bool {
+        let steps = step as i64 - i64::from(e.tick / TICKS_PER_STEP);
+        steps as f64 * f64::from(len) + offset >= Self::late(e, len, swing)
+    }
+
+    /// The first event not reached at `offset` samples into `step`, found
+    /// without walking the song: every event two or more steps back has been
+    /// reached, since none starts a step and a half after its own.
+    fn place(s: &Schedule, step: u64, offset: f64, len: f32, swing: f32) -> usize {
+        let from = s
+            .events
+            .partition_point(|e| u64::from(e.tick / TICKS_PER_STEP) + 2 <= step);
+        from + s.events[from..]
+            .iter()
+            .position(|e| !Self::reached(e, step, offset, len, swing))
+            .unwrap_or(s.events.len() - from)
     }
 
     /// Skip to the first event not yet reached at `beat`: for after a new
     /// schedule has been swapped in, or a track joining mid-play.
     pub fn seek(&mut self, s: &Schedule, beat: &Beat, swing: f32) {
         let swing = swing.clamp(0.0, 0.5);
-        let steps = (s.length / TICKS_PER_STEP).max(1);
-        let pos = beat.in_loop(steps);
-        self.next = s
-            .events
-            .iter()
-            .position(|e| Self::onset(e, beat.len, swing) > pos)
-            .unwrap_or(s.events.len());
+        let steps = u64::from((s.length / TICKS_PER_STEP).max(1));
+        self.next = Self::place(s, beat.step % steps, beat.offset, beat.len, swing);
     }
 
     /// Find the place in a schedule that has just been swapped in or refilled
@@ -269,15 +301,10 @@ impl Cursor {
             return;
         }
         let swing = swing.clamp(0.0, 0.5);
-        let steps = (s.length / TICKS_PER_STEP).max(1);
-        let pos = beat.in_loop(steps);
-        self.pass = Some(beat.step / u64::from(steps));
-        // The last frame read `pos - 1`: what it reached has already fired.
-        self.next = s
-            .events
-            .iter()
-            .position(|e| Self::onset(e, beat.len, swing) > pos - 1.0)
-            .unwrap_or(s.events.len());
+        let steps = u64::from((s.length / TICKS_PER_STEP).max(1));
+        self.pass = Some(beat.step / steps);
+        // The last frame was a sample back: what it reached has already fired.
+        self.next = Self::place(s, beat.step % steps, beat.offset - 1.0, beat.len, swing);
     }
 
     /// This frame, at `beat` on the transport, which swings by `swing`. Calls
@@ -288,18 +315,18 @@ impl Cursor {
             return;
         }
         let swing = swing.clamp(0.0, 0.5);
-        let steps = (s.length / TICKS_PER_STEP).max(1);
-        let pos = beat.in_loop(steps);
-        let pass = beat.step / u64::from(steps);
+        let steps = u64::from((s.length / TICKS_PER_STEP).max(1));
+        let step = beat.step % steps;
+        let pass = beat.step / steps;
         if core::mem::take(&mut self.joining) && (beat.step != 0 || beat.offset != 0.0) {
             self.seek(s, beat, swing);
         } else if self.pass != Some(pass) {
             self.next = 0;
         }
         self.pass = Some(pass);
-        self.step = Some(((pos / beat.len) as u32).min(steps - 1));
+        self.step = Some(step as u32);
         while let Some(e) = s.events.get(self.next) {
-            if e.tick >= s.length || Self::onset(e, beat.len, swing) > pos {
+            if e.tick >= s.length || !Self::reached(e, step, beat.offset, beat.len, swing) {
                 break;
             }
             fire(e);
@@ -836,5 +863,195 @@ mod tests {
             }
         }
         assert_eq!(fired, vec![step - 10, step * 2 - 10], "steps 3 and 4 only");
+    }
+
+    // A schedule as long as a song (epic 64).
+
+    fn note(tick: u32) -> Event {
+        Event {
+            tick,
+            velocity: 100,
+            ..Event::default()
+        }
+    }
+
+    #[test]
+    fn a_song_keeps_its_notes_past_four_bars_and_a_pattern_does_not() {
+        let bar = 16 * TICKS_PER_STEP;
+        let song = Schedule::from_events([note(0), note(999 * bar)], 1_000 * bar);
+        assert_eq!((song.length, song.events.len()), (1_000 * bar, 2));
+        let pattern = Schedule::from_notes(1_000 * bar, [note(0), note(999 * bar)]);
+        assert_eq!((pattern.length, pattern.events.len()), (4 * bar, 1));
+        let n = MAX_EVENTS as u32 + 1;
+        let full = Schedule::from_events((0..n).map(note), n);
+        assert_eq!(full.events.len(), 65_536);
+    }
+
+    #[test]
+    fn a_note_at_bar_one_thousand_fires_once_on_its_own_sample() {
+        let bar = 16 * TICKS_PER_STEP;
+        // On the grid, and 37 ticks off it.
+        let s = Schedule::from_events([note(999 * bar), note(999 * bar + 960 + 37)], 1_000 * bar);
+        for sr in [48_000.0f32, 96_000.0] {
+            // A sixteenth at 120 bpm.
+            let len = sr / 8.0;
+            let mut t = Transport::new(sr);
+            t.set(&StepParams {
+                on: true,
+                ..Default::default()
+            });
+            t.begin_block();
+            let mut c = Cursor::new();
+            c.set_running(true);
+            c.tick(&s, t.beat(), 0.0, |_| panic!("nothing on the first frame"));
+            t.advance(1.0);
+            // On to a few frames short of bar 1,000.
+            let start = 999 * 16 * len as u64 - 8;
+            let mut left = start - 1;
+            while left > 0 {
+                let n = left.min(1 << 20);
+                t.advance(n as f32);
+                left -= n;
+            }
+            let mut at = Vec::new();
+            for frame in start..start + 6 * len as u64 {
+                c.tick(&s, t.beat(), 0.0, |_| at.push(frame));
+                t.advance(1.0);
+            }
+            let first = start + 8;
+            let off = 4 * len as u64 + (37.0 * len / 240.0).ceil() as u64;
+            assert_eq!(at, vec![first, first + off], "at {sr} Hz");
+        }
+    }
+
+    #[test]
+    fn a_resync_at_every_step_of_a_long_song_neither_drops_nor_doubles() {
+        // 400 seconds at 85 bpm, where a sixteenth is not a whole number of
+        // samples and the place passes 2^24 samples. A note on every step.
+        let steps = 2_267u32;
+        let s = Schedule::from_events(
+            (0..steps).map(|k| note(k * TICKS_PER_STEP)),
+            steps * TICKS_PER_STEP,
+        );
+        let p = StepParams {
+            on: true,
+            tempo_bpm: 85.0,
+            swing: 0.2,
+            ..Default::default()
+        };
+        let mut r = Rig::with(s, &p);
+        r.c.set_running(true);
+        let mut fired = Vec::new();
+        let mut frame = 0u64;
+        while fired.len() < steps as usize {
+            let beat = *r.t.beat();
+            // As the step begins, and on the frames either side of its note.
+            let late = if beat.step % 2 == 1 {
+                f64::from(0.2 * beat.len)
+            } else {
+                0.0
+            };
+            if beat.offset < 1.0 || (beat.offset - late).abs() < 2.0 {
+                r.c.resync(&r.s, &beat, r.t.swing());
+            }
+            r.c.tick(&r.s, &beat, r.t.swing(), |e| {
+                fired.push((e.tick / TICKS_PER_STEP, frame))
+            });
+            r.t.advance(1.0);
+            frame += 1;
+            assert!(frame < 401 * 48_000, "a note was dropped");
+        }
+        let len = f64::from(SR) * 60.0 / 85.0 / 4.0;
+        for (k, (step, at)) in fired.iter().enumerate() {
+            assert_eq!(*step, k as u32);
+            let swing = if k % 2 == 1 { f64::from(0.2f32) } else { 0.0 };
+            let want = (k as f64 + swing) * len;
+            assert!((*at as f64 - want).abs() <= 1.0, "step {k}: {at} vs {want}");
+        }
+    }
+
+    #[test]
+    fn the_binary_search_finds_what_a_walk_from_the_start_would() {
+        // Notes every 37 ticks under the heaviest swing, so a swung one often
+        // waits while the one after it is already due.
+        let length = 64 * TICKS_PER_STEP;
+        let s = Schedule::from_events((0..length).step_by(37).map(note), length);
+        let len = 6_000.0f32;
+        for step in 0..64u64 {
+            for offset in (-1..6_000).step_by(97) {
+                let offset = f64::from(offset);
+                let walked = s
+                    .events
+                    .iter()
+                    .position(|e| !Cursor::reached(e, step, offset, len, 0.5))
+                    .unwrap_or(s.events.len());
+                let found = Cursor::place(&s, step, offset, len, 0.5);
+                assert_eq!(found, walked, "step {step}, {offset} samples in");
+            }
+        }
+    }
+
+    /// The frame each event of a four-bar loop fires on, with the onsets as
+    /// `f32` samples from the loop's start, which is how they were compared
+    /// before a schedule could be as long as a song; or with the cursor.
+    fn frames(s: &Schedule, bpm: f32, swing: f32, before: bool) -> Vec<usize> {
+        let p = StepParams {
+            on: true,
+            tempo_bpm: bpm,
+            swing,
+            ..Default::default()
+        };
+        let mut r = Rig::with(s.clone(), &p);
+        r.c.set_running(true);
+        let mut at = Vec::with_capacity(s.events.len());
+        let mut frame = 0;
+        while at.len() < s.events.len() {
+            let beat = *r.t.beat();
+            let swing = r.t.swing();
+            if before {
+                let pos = beat.in_loop(64);
+                while let Some(e) = s.events.get(at.len()) {
+                    let whole = (e.tick / TICKS_PER_STEP) as f32 * beat.len;
+                    let part =
+                        ((e.tick % TICKS_PER_STEP) as f32 / TICKS_PER_STEP as f32) * beat.len;
+                    let late = if e.swung { swing * beat.len } else { 0.0 };
+                    if whole + part + late > pos {
+                        break;
+                    }
+                    at.push(frame);
+                }
+            } else {
+                r.c.tick(&r.s, &beat, swing, |_| at.push(frame));
+            }
+            r.t.advance(1.0);
+            frame += 1;
+        }
+        at
+    }
+
+    #[test]
+    fn every_tick_of_a_pattern_fires_where_it_did() {
+        let length = 64 * TICKS_PER_STEP;
+        let s = Schedule::from_events((0..length).map(note), length);
+        // A sixteenth is whole samples at the first four, not at the last two.
+        for (bpm, slack) in [
+            (60.0, 0),
+            (96.0, 0),
+            (100.0, 0),
+            (120.0, 0),
+            (82.0, 1),
+            (118.0, 1),
+        ] {
+            for swing in [0.0, 0.06, 0.12, 0.34, 0.5] {
+                let was = frames(&s, bpm, swing, true);
+                let now = frames(&s, bpm, swing, false);
+                for (tick, (a, b)) in was.iter().zip(&now).enumerate() {
+                    assert!(
+                        a.abs_diff(*b) <= slack,
+                        "tick {tick} at {bpm} bpm, swing {swing}: frame {a}, now {b}"
+                    );
+                }
+            }
+        }
     }
 }
