@@ -249,6 +249,11 @@ pub fn commands(platform: Platform) -> Vec<Command> {
         // land on the next bar, and are not edits (story c).
         toggle("track.mute", "Mute").domain("Track").section(2),
         toggle("track.solo", "Solo").domain("Track").section(2),
+        // What the selected track's clips draw (epic 64): checked, their
+        // notes; unchecked, the pattern's name alone.
+        toggle("track.clip-contents", "Show Clip Contents")
+            .domain("Track")
+            .section(4),
         // The selected drums track's lanes (epic 49, story b2), on the lane
         // selected in its grid, all in one Kit submenu (Georg, 2026-10-30).
         // Edit > Rename and Delete take a selected lane as well. No chords:

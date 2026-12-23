@@ -33,7 +33,7 @@ const song = (loop_end: number, ...ends: number[]): Timeline => ({
   loop_start: 0,
   loop_end,
   selected: null,
-  tracks: ends.map((e) => ({ patterns: [], clips: [clip(0, e)] })),
+  tracks: ends.map((e) => ({ preview: false, patterns: [], clips: [clip(0, e)] })),
 });
 
 describe('the song and what the view holds', () => {

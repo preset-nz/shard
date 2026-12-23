@@ -102,7 +102,9 @@ use shard_dsp::{
     Schedule, StepParams, KITS, VOICES,
 };
 
-use crate::clips::{self, ClipEdit, Named, Timeline, TimelineClip, TimelinePattern, TimelineTrack};
+use crate::clips::{
+    self, ClipEdit, Named, PatternNotes, Timeline, TimelineClip, TimelinePattern, TimelineTrack,
+};
 use crate::mapping::MapRef;
 use crate::materials::{self, Pool, Wires, DRONE_NAME};
 use crate::modulation::{self, Modulation, Refused};
@@ -443,11 +445,14 @@ struct Voiced {
 /// sound and fader, or none while it is switched out.
 type KitVoiced = Option<(Schedule, KitParams, f32)>;
 
-/// A track's mute and solo, as the session holds them.
+/// A track's mute and solo, as the session holds them, and what else it
+/// keeps the same way: saved, and never an edit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct TrackMix {
     pub mute: bool,
     pub solo: bool,
+    /// Whether its clips draw their notes (epic 64). Nothing heard.
+    pub preview: bool,
 }
 
 /// A track's mute and solo as pressed, and as the engine applies them: they
@@ -575,7 +580,7 @@ struct Sent {
     /// Every track's node, in the arrangement's order, and where each plays.
     tracks: Vec<NodeId>,
     slots: Vec<Slot>,
-    /// Mute and solo by track node. Kept for a removed track, so undoing
+    /// Mute, solo and Preview by track node. Kept for a removed track, so undoing
     /// the removal brings its switches back; emptied only by open and new.
     mix: HashMap<NodeId, TrackMix>,
     /// The track each voice and kit was last handed the switches of.
@@ -1529,11 +1534,18 @@ impl Session {
             .map_or((0, om::BAR_TICKS), |(a, b)| (ticks(a), ticks(b)));
         let tracks = om::tracks(doc.tree())
             .into_iter()
-            .map(|t| TimelineTrack {
+            .enumerate()
+            .map(|(i, t)| (i, t, sent.mix.get(&t.id()).is_some_and(|m| m.preview)))
+            .map(|(i, t, preview)| TimelineTrack {
+                preview,
                 patterns: om::notes::patterns_of(t)
                     .into_iter()
                     .filter_map(|p| {
                         Some(TimelinePattern {
+                            rev: preview
+                                .then(|| pattern_notes_at(plan, i, |q| q.node == Some(p.id())))
+                                .flatten()
+                                .map_or(0, |n| n.revision()),
                             id: plan.id_of(p.id())?,
                             label: match p.value(om::PATTERN_LABEL) {
                                 Some(Value::Text(s)) => s,
@@ -1563,6 +1575,26 @@ impl Session {
             selected: sent.selected_clip.and_then(|c| plan.id_of(c)),
             tracks,
         }
+    }
+
+    /// What the clips of pattern `id` draw.
+    pub fn pattern_notes(&self, id: u64) -> Result<PatternNotes, String> {
+        let sent = lock(&self.sent);
+        (0..sent.plan.tracker.tracks.len())
+            .find_map(|i| pattern_notes_at(&sent.plan, i, |p| p.id == Some(id)))
+            .ok_or_else(|| format!("there is no pattern {id}"))
+    }
+
+    /// Sets whether track `track`'s clips draw their notes. Like mute, saved
+    /// with the session and not an edit: no undo step, no unsaved mark.
+    pub fn set_preview(&self, track: usize, on: bool) -> Result<(), String> {
+        let mut sent = lock(&self.sent);
+        let node = *sent
+            .tracks
+            .get(track)
+            .ok_or_else(|| format!("there is no track {}", track + 1))?;
+        sent.mix.entry(node).or_default().preview = on;
+        Ok(())
     }
 
     /// Makes one edit to the clips, patterns or loop region: one undo step,
@@ -3319,6 +3351,20 @@ impl Session {
     }
 }
 
+/// What the clips draw of the pattern `is` picks on the plan's track `track`.
+fn pattern_notes_at(
+    plan: &Plan,
+    track: usize,
+    is: impl Fn(&tracker::PatternPlan) -> bool,
+) -> Option<PatternNotes> {
+    let t = plan.tracker.tracks.get(track)?;
+    let pattern = t.song.as_ref()?.patterns.iter().find(|p| is(p))?;
+    Some(PatternNotes::of(
+        pattern,
+        t.drums.as_ref().map(|k| k.lanes.len()),
+    ))
+}
+
 /// Selects track `track`. A clip selected on another track is selected no
 /// more, so its track shows its first clip's pattern again.
 fn select_in(sent: &mut Sent, tree: &Tree, track: usize) {
@@ -3358,8 +3404,8 @@ fn show_clip(plan: &mut Plan, tree: &Tree, clip: NodeId) -> bool {
     true
 }
 
-/// `tree`'s text with every track's mute and solo from `mix` written in, for
-/// the file. Written into a copy loaded from the tree's own text, matched by
+/// `tree`'s text with every track's mute, solo and Preview from `mix` written
+/// in, for the file. Written into a copy loaded from the tree's own text, matched by
 /// place in the arrangement's order, so the tree itself is never touched.
 fn with_mix(tree: &Tree, mix: &HashMap<NodeId, TrackMix>) -> Result<String, String> {
     let (mut copy, _) = Tree::load(&tree.serialise(), tree.registry().clone()).map_err(err)?;
@@ -3367,14 +3413,20 @@ fn with_mix(tree: &Tree, mix: &HashMap<NodeId, TrackMix>) -> Result<String, Stri
         .iter()
         .map(|t| mix.get(&t.id()).copied().unwrap_or_default())
         .collect();
-    let nodes: Vec<(NodeId, (&str, &str))> = om::tracks(&copy)
+    let nodes: Vec<(NodeId, (&str, &str), &str)> = om::tracks(&copy)
         .iter()
-        .map(|t| (t.id(), om::mix_keys(t)))
+        .map(|t| (t.id(), om::mix_keys(t), om::preview_key(t)))
         .collect();
     copy.edit("Mute and solo", |tx| {
-        for ((node, (mute, solo)), m) in nodes.iter().zip(&want) {
+        for ((node, (mute, solo), preview), m) in nodes.iter().zip(&want) {
             tx.set_value(*node, mute, Value::Bool(m.mute))?;
             tx.set_value(*node, solo, Value::Bool(m.solo))?;
+            // Label is written as nothing at all.
+            if m.preview {
+                tx.set_value(*node, preview, Value::Bool(true))?;
+            } else {
+                tx.reset(*node, *preview)?;
+            }
         }
         Ok(())
     })
@@ -3382,7 +3434,8 @@ fn with_mix(tree: &Tree, mix: &HashMap<NodeId, TrackMix>) -> Result<String, Stri
     Ok(copy.serialise())
 }
 
-/// Every track's mute and solo as `tree` holds them: as a file was saved.
+/// Every track's mute, solo and Preview as `tree` holds them: as a file was
+/// saved.
 fn read_mix(tree: &Tree) -> HashMap<NodeId, TrackMix> {
     om::tracks(tree)
         .iter()
@@ -3394,6 +3447,7 @@ fn read_mix(tree: &Tree) -> HashMap<NodeId, TrackMix> {
                 TrackMix {
                     mute: on(mute),
                     solo: on(solo),
+                    preview: on(om::preview_key(t)),
                 },
             )
         })

@@ -991,6 +991,8 @@ export interface TimelinePattern {
   /** "A", "B", or its own name. */
   label: string;
   length: number;
+  /** Changes with its notes. Zero on a track that draws none. */
+  rev: number;
 }
 
 export interface TimelineClip {
@@ -1003,6 +1005,8 @@ export interface TimelineClip {
 }
 
 export interface TimelineTrack {
+  /** Whether its clips draw their notes, rather than only a name. */
+  preview: boolean;
   patterns: TimelinePattern[];
   clips: TimelineClip[];
 }
@@ -1017,6 +1021,20 @@ export interface Timeline {
 }
 
 export const getTimeline = () => invoke<Timeline>('timeline');
+/** What a pattern's clips draw (`PatternNotes` in `clips.rs`). */
+export interface PatternNotes {
+  drums: boolean;
+  /** The kit's lanes; zero on a melody track. */
+  lanes: number;
+  /** In ticks. */
+  length: number;
+  /** Start, length, pitch and lane. A length of zero is the patch's own Hold. */
+  notes: [number, number, number, number][];
+}
+export const patternNotes = (id: number) => invoke<PatternNotes>('pattern_notes', { id });
+/** Label or Preview for a track's clips: saved with the session, and no edit. */
+export const setTrackPreview = (track: number, on: boolean) =>
+  invoke<Timeline>('set_track_preview', { track, on });
 /** Selects a clip and its track, or none. Clip ids change when undo brings a clip back. */
 export const selectClip = (id: number | null) => invoke<Timeline>('select_clip', { id });
 

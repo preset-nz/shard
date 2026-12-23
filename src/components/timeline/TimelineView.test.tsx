@@ -32,7 +32,8 @@ const clipOf = (id: number, start: number, length: number, pattern = 1) => ({
   offset: 0,
 });
 const track = (...clips: TimelineTrack['clips']): TimelineTrack => ({
-  patterns: [{ id: 1, label: 'A', length: B }],
+  preview: false,
+  patterns: [{ id: 1, label: 'A', length: B, rev: 0 }],
   clips,
 });
 const song = (tracks: TimelineTrack[], selected: number | null = null): Timeline => ({
@@ -59,6 +60,7 @@ const actions: LaneActions = {
   onSelectTrack: vi.fn(),
   onMute: vi.fn(),
   onSolo: vi.fn(),
+  onPreview: vi.fn(),
 };
 const playhead = createPlayhead();
 const draw = (timeline: Timeline, more: Partial<ComponentProps<typeof TimelineView>> = {}) =>
