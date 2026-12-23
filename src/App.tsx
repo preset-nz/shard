@@ -157,6 +157,7 @@ import {
 } from '@/components/ui/select';
 import { Waveform } from '@/components/Waveform';
 import { usePersistedState } from '@/lib/persisted';
+import { type PlayChoice, type View as SessionView, usePlayChoice } from '@/lib/playMode';
 import {
   ARRANGEMENT_LANES,
   ARRANGEMENT_NODES,
@@ -195,18 +196,28 @@ const GRAIN_SCROLLBACK = 200;
  * selecting a patch the other. Since epic 28 it never changes what plays:
  * every track plays while the transport runs, and a selected patch no track
  * plays loops on its own over them. What Play plays is the header's own
- * choice (`PlayMode`), since Georg, 2026-10-13: *"play always plays the
- * sequencer, I can't just loop the note"*: Song is all of the above, Loop
- * and Once play the current patch alone. Remembered across launches as UI
- * state.
+ * choice, one per view (`usePlayChoice`), taken when Play or a mode button
+ * is pressed. Remembered across launches as UI state.
  */
-type Mode = 'tracker' | 'soundscape';
+type Mode = SessionView;
 
-/** What Play plays, with the words the header shows and its tooltip. */
-const PLAY_MODES: [PlayMode, string, string][] = [
-  ['song', 'Song', 'Play the song'],
-  ['loop', 'Loop', 'Loop the patch on its own'],
-  ['once', 'Once', 'Play the patch once, start to end'],
+/** The header's words for what Play plays, with each view's tooltips. */
+const PLAY_MODES: [PlayChoice, string, Record<Mode, string>][] = [
+  [
+    'song',
+    'Song',
+    { tracker: 'Play from the playhead to the end of the song', soundscape: 'Play the song' },
+  ],
+  [
+    'loop',
+    'Loop',
+    { tracker: 'Play round the loop region', soundscape: 'Loop the patch on its own' },
+  ],
+  [
+    'once',
+    'Once',
+    { tracker: 'Play the loop region once', soundscape: 'Play the patch once, start to end' },
+  ],
 ];
 
 /** Seconds as m:ss. */
@@ -235,7 +246,8 @@ export default function App() {
     reduction: 1,
     grains: 0,
     playing: false,
-    play_mode: 'song',
+    play_mode: { timeline: 'loop' },
+    song_tick: 0,
     steps: [],
     playhead: 0,
     auditioning: false,
@@ -306,13 +318,15 @@ export default function App() {
     0.5,
   );
   const [regionSel, setRegionSel] = useState<{ id: number; index: number } | null>(null);
-  // What Play plays. UI state, remembered across launches and told to the
-  // backend on launch and whenever it changes; the backend keeps it for the
-  // session, outside the document.
-  const [playMode, setPlayModeState] = usePersistedState<PlayMode>('shard.playMode', 'song');
-  useEffect(() => {
-    void setPlayMode(playMode).catch((e) => setError(String(e)));
-  }, [playMode]);
+  // What Play plays. UI state, remembered across launches; the backend is told
+  // on launch, on a mode button and on Play, and keeps it for the session,
+  // outside the document. Switching view tells it nothing.
+  const sendPlayMode = useCallback((next: PlayMode) => {
+    void setPlayMode(next).catch((e) => setError(String(e)));
+  }, []);
+  const play = usePlayChoice(mode, sendPlayMode);
+  const launchPlayMode = useRef(play.mode);
+  useEffect(() => sendPlayMode(launchPlayMode.current), [sendPlayMode]);
   // Read once at startup, to tell Rust a track is selected.
   const startMode = useRef(mode);
   /** The session's patches, in order, as the scene view lists them. */
@@ -949,7 +963,12 @@ export default function App() {
     }
   }, [showTracker]);
 
+  // A ref, so a new object each render does not remake `togglePlay`.
+  const playModeRef = useRef(play.mode);
+  playModeRef.current = play.mode;
   const togglePlay = useCallback(async () => {
+    // The view may have changed since the last send.
+    if (!meter.playing) await setPlayMode(playModeRef.current);
     await setPlaying(!meter.playing);
   }, [meter.playing]);
 
@@ -1629,17 +1648,17 @@ export default function App() {
             {meter.playing ? 'Stop' : 'Play'}
           </button>
           <fieldset aria-label="What Play plays" className="m-0 flex min-w-0 border-0 p-0">
-            {PLAY_MODES.map(([value, label, hint], i) => (
+            {PLAY_MODES.map(([value, label, hints], i) => (
               <button
                 key={value}
                 type="button"
-                title={hint}
-                aria-pressed={playMode === value}
-                onClick={() => setPlayModeState(value)}
+                title={hints[mode]}
+                aria-pressed={play.shown === value}
+                onClick={() => play.choose(value)}
                 className={`border border-border px-2 py-1 text-xs ${
                   i === 0 ? 'rounded-l' : '-ml-px'
                 } ${i === PLAY_MODES.length - 1 ? 'rounded-r' : ''} ${
-                  playMode === value
+                  play.shown === value
                     ? 'bg-accent font-medium text-accent-foreground'
                     : 'text-muted-foreground hover:bg-accent'
                 }`}

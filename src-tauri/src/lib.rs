@@ -94,6 +94,8 @@ use session::{SourceSlots, Voices};
 /// The live engine's grain pool. The preview renders with the same, or the
 /// cloud would steal voices differently from what is heard.
 const LIVE_MAX_GRAINS: usize = 256;
+/// `Audio::song_tick` while the steps are not running.
+const NOT_RUNNING: u64 = u64::MAX;
 
 pub struct Audio {
     /// The open session: the document, and the engine kept in step with it.
@@ -136,6 +138,8 @@ pub struct Audio {
     /// button press by the flick time. The UI lights the button from this.
     reversing: Arc<AtomicBool>,
     playhead: Arc<AtomicU32>,
+    /// Where the transport is, in ticks, or `NOT_RUNNING`.
+    song_tick: Arc<AtomicU64>,
     /// Set by the UI, read by the audio thread at the top of each block.
     play_request: Arc<AtomicBool>,
     /// The slowest block since `meters` last asked.
@@ -179,8 +183,11 @@ pub struct Meters {
     pub reduction: f32,
     pub grains: u32,
     pub playing: bool,
-    /// What Play plays: the song, or the current patch on its own.
+    /// What Play plays: the timeline, or the current patch on its own.
     pub play_mode: session::PlayMode,
+    /// The place in the song, in ticks: the transport's while it runs, the
+    /// playhead while it is stopped.
+    pub song_tick: u64,
     /// Each track's current step, from zero, or -1 while it is off, in the
     /// tracks' order: a melody track's voice's, a drums track's kit's.
     pub steps: Vec<i32>,
@@ -433,6 +440,9 @@ fn meters(state: tauri::State<'_, Audio>) -> Meters {
         grains: state.grains.load(Ordering::Relaxed),
         playing: state.playing.load(Ordering::Relaxed),
         play_mode: state.session.play_mode(),
+        song_tick: Some(state.song_tick.load(Ordering::Relaxed))
+            .filter(|t| *t != NOT_RUNNING && state.playing.load(Ordering::Relaxed))
+            .unwrap_or_else(|| state.session.playhead()),
         steps: state
             .session
             .step_lengths()
@@ -1580,17 +1590,26 @@ fn set_lane_plays(
 /// Start or stop playback. Stopping clears the grain pool, so stop is stop.
 #[tauri::command]
 fn set_playing(state: tauri::State<'_, Audio>, playing: bool) {
-    state.play_request.store(playing, Ordering::Relaxed);
+    state.play_request.store(playing, Ordering::Release);
 }
 
-/// Chooses what Play plays: `song`, `loop` (the current patch alone, held
-/// for ever) or `once` (the current patch alone, one pass, then the
-/// transport stops by itself). Not an edit: no undo step, no unsaved mark,
-/// not saved in the document. Answers with the mode now set.
+/// Chooses what Play plays: `{"timeline": "song" | "loop" | "once"}` or the
+/// current patch alone, `{"patch": "loop" | "once"}`. Not an edit: no undo
+/// step, no unsaved mark, not saved in the document. Answers with the mode now
+/// set.
 #[tauri::command]
 fn set_play_mode(state: tauri::State<'_, Audio>, mode: session::PlayMode) -> session::PlayMode {
     state.session.set_play_mode(mode);
     state.session.play_mode()
+}
+
+/// Moves the playhead to the bar `tick` is in: at the next bar line while
+/// playing, else where Play begins.
+#[tauri::command]
+fn seek(state: tauri::State<'_, Audio>, tick: u32) {
+    state
+        .session
+        .seek(tick, state.playing.load(Ordering::Relaxed));
 }
 
 /// The tracker, as saved and as the engine plays it, each track with the
@@ -2590,6 +2609,11 @@ pub(crate) fn hand_over(
     engine.set_alone(Alone::from_bits(voices.alone.load(Ordering::Acquire)));
     engine.set_transport(&voices.transport.load());
     engine.set_region(voices.region());
+    engine.set_song_end(voices.end());
+    engine.set_song_place(voices.start());
+    if let Some(step) = voices.take_seek() {
+        engine.seek(step);
+    }
     engine.set_arrangement(arrangement, false);
 }
 
@@ -2623,6 +2647,7 @@ fn build_audio() -> Result<Audio, String> {
     let steps: Arc<[AtomicU32; VOICES]> = Arc::new(std::array::from_fn(|_| AtomicU32::new(0)));
     let kit_steps: Arc<[AtomicU32; KITS]> = Arc::new(std::array::from_fn(|_| AtomicU32::new(0)));
     let playhead = Arc::new(AtomicU32::new(0));
+    let song_tick = Arc::new(AtomicU64::new(NOT_RUNNING));
     let play_request = Arc::new(AtomicBool::new(false));
     let audition: Arc<Mutex<Option<(usize, GrainSpawn)>>> = Arc::new(Mutex::new(None));
     let auditioning = Arc::new(AtomicBool::new(false));
@@ -2644,6 +2669,7 @@ fn build_audio() -> Result<Audio, String> {
     let audio_grains = Arc::clone(&grains);
     let audio_playing = Arc::clone(&playing);
     let audio_playhead = Arc::clone(&playhead);
+    let audio_song_tick = Arc::clone(&song_tick);
     let audio_steps = Arc::clone(&steps);
     let audio_kit_steps = Arc::clone(&kit_steps);
     let audio_arrangement = Arc::clone(&arrangement);
@@ -2699,6 +2725,10 @@ fn build_audio() -> Result<Audio, String> {
                             // calls this on its own thread rather than the one
                             // that built the stream.
                             rt::no_alloc(|| {
+                                // Read before the hand-over, so the place set
+                                // before Play was asked for is in by the
+                                // block that starts.
+                                let want = audio_request.load(Ordering::Acquire);
                                 hand_over(
                                     &mut engine,
                                     &audio_voices,
@@ -2709,7 +2739,6 @@ fn build_audio() -> Result<Audio, String> {
                                 // The transport is a request the audio thread
                                 // honours at a block boundary, so a stop never
                                 // lands mid-grain.
-                                let want = audio_request.load(Ordering::Relaxed);
                                 if want != engine.playing() {
                                     engine.set_playing(want);
                                     audio_playing.store(want, Ordering::Relaxed);
@@ -2785,6 +2814,10 @@ fn build_audio() -> Result<Audio, String> {
                                 let shown = audio_voices.shown();
                                 audio_grains.store(
                                     shown.map_or(0, |i| engine.voice_active_grains(i)) as u32,
+                                    Ordering::Relaxed,
+                                );
+                                audio_song_tick.store(
+                                    engine.song_tick().unwrap_or(NOT_RUNNING),
                                     Ordering::Relaxed,
                                 );
                                 audio_playhead.store(
@@ -2881,6 +2914,7 @@ fn build_audio() -> Result<Audio, String> {
         auditioning,
         reversing,
         playhead,
+        song_tick,
         play_request,
         timer,
         reported_allocs: AtomicU64::new(0),
@@ -3026,6 +3060,7 @@ pub fn run() {
             meters,
             set_playing,
             set_play_mode,
+            seek,
             tracker,
             set_tracker,
             edit_tracker,
@@ -3152,7 +3187,8 @@ mod tests {
             reduction: 1.0,
             grains: 0,
             playing: false,
-            play_mode: session::PlayMode::Song,
+            play_mode: session::PlayMode::default(),
+            song_tick: 0,
             steps: vec![-1],
             playhead: 0.0,
             auditioning: false,
@@ -3170,6 +3206,7 @@ mod tests {
             "steps",
             "playing",
             "play_mode",
+            "song_tick",
             "playhead",
             "auditioning",
             "reversing",
