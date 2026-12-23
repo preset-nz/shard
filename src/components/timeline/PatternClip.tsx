@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { TimelineClip } from '@/audio';
+import { notesId } from './ClipNotes';
 import { blocks, type RepeatStyle, type Viewport, xOf } from './timelineMath';
 
 /** The narrowest block that holds its name. */
@@ -21,6 +22,7 @@ export const PatternClip = memo(function PatternClip({
   width,
   repeats,
   mark,
+  preview,
   onSelect,
 }: {
   clip: TimelineClip;
@@ -31,6 +33,8 @@ export const PatternClip = memo(function PatternClip({
   width: number;
   repeats: RepeatStyle;
   mark: ClipMark;
+  /** Whether it draws its pattern's notes. */
+  preview: boolean;
   onSelect: (id: number) => void;
 }) {
   const passes = blocks(clip.start, clip.length, clip.offset, patternLength);
@@ -50,6 +54,9 @@ export const PatternClip = memo(function PatternClip({
         if (left + w < 0 || left > width) return null;
         // The name stays in view while the block's start is scrolled off.
         const pad = Math.max(0, -left - 1);
+        // The part of the block on screen: what the notes are drawn over.
+        const from = Math.max(b.start, view.start);
+        const to = Math.min(b.end, view.start + width / view.pxPerTick);
         return (
           <button
             key={b.start}
@@ -68,9 +75,24 @@ export const PatternClip = memo(function PatternClip({
             className={`absolute top-px bottom-px overflow-hidden border-t border-l p-0 ${look}`}
             style={{ left: left + 1, width: Math.max(1, w - 2) }}
           >
+            {preview && clip.pattern !== null && patternLength > 0 && to > from && (
+              <ClipPreview
+                pattern={clip.pattern}
+                length={patternLength}
+                // Where the pattern's first pass starts, before the clip's offset.
+                origin={clip.start - clip.offset}
+                from={from}
+                to={to}
+                left={xOf(from, view) - left}
+                width={(to - from) * view.pxPerTick}
+              />
+            )}
             {w >= NAMED_PX && (
               <span
-                className="absolute top-0 whitespace-nowrap text-[9.5px] leading-[11px] font-[450]"
+                // Edged in the background, so it reads over the notes.
+                className={`absolute top-0 whitespace-nowrap text-[9.5px] leading-[11px] font-[450] ${
+                  preview ? '[text-shadow:0_0_2px_var(--background),0_0_2px_var(--background)]' : ''
+                }`}
                 style={{ left: 3 + pad }}
               >
                 {label}
@@ -98,3 +120,43 @@ export const PatternClip = memo(function PatternClip({
     </>
   );
 });
+
+/**
+ * The notes of ticks `from` to `to`: the pattern's one path, shown once for
+ * each pass in there and cut where the block is.
+ */
+function ClipPreview({
+  pattern,
+  length,
+  origin,
+  from,
+  to,
+  left,
+  width,
+}: {
+  pattern: number;
+  length: number;
+  origin: number;
+  from: number;
+  to: number;
+  left: number;
+  width: number;
+}) {
+  const first = Math.floor((from - origin) / length);
+  const last = Math.ceil((to - origin) / length) - 1;
+  return (
+    <svg
+      data-preview
+      aria-hidden
+      viewBox={`${from - origin} 0 ${to - from} 100`}
+      preserveAspectRatio="none"
+      className="pointer-events-none absolute top-0 h-full overflow-hidden text-muted-foreground opacity-75"
+      // Half a pixel in, so a hit on the first tick clears the clip's edge.
+      style={{ left: left + 0.5, width }}
+    >
+      {Array.from({ length: last - first + 1 }, (_, i) => first + i).map((pass) => (
+        <use key={pass} href={`#${notesId(pattern)}`} x={pass * length} />
+      ))}
+    </svg>
+  );
+}

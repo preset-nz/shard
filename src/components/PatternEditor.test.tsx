@@ -20,9 +20,10 @@ const clipOf = (id: number, pattern: number) => ({
   offset: 0,
 });
 const lane: TimelineTrack = {
+  preview: false,
   patterns: [
-    { id: 1, label: 'A', length: 3840 },
-    { id: 2, label: 'Chorus', length: 30720 },
+    { id: 1, label: 'A', length: 3840, rev: 0 },
+    { id: 2, label: 'Chorus', length: 30720, rev: 0 },
   ],
   clips: [clipOf(10, 1), clipOf(11, 1), clipOf(12, 2), clipOf(13, 1)],
 };

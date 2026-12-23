@@ -14,6 +14,7 @@ import { MixSwitch } from '@/components/MixSwitch';
 import { PlaysPicker } from '@/components/PlaysPicker';
 import {
   ContextMenu,
+  ContextMenuCheckboxItem,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
@@ -64,6 +65,8 @@ export function SceneView({
   mix,
   onMute,
   onSolo,
+  previews,
+  onPreview,
   onNewPatch,
   renaming,
   onRenaming,
@@ -96,6 +99,9 @@ export function SceneView({
   /** Toggle track `track`'s mute or solo. */
   onMute: (track: number) => void;
   onSolo: (track: number) => void;
+  /** Whether each track's clips draw their notes, by place. */
+  previews: boolean[];
+  onPreview: (track: number, on: boolean) => void;
   onNewPatch: () => void;
   /** The patch whose name is being edited in place, by id. */
   renaming: number | null;
@@ -333,6 +339,13 @@ export function SceneView({
                 <ContextMenuItem onClick={() => onSolo(i)}>
                   {mix[i]?.solo ? 'Unsolo' : 'Solo'} {name}
                 </ContextMenuItem>
+                <ContextMenuCheckboxItem
+                  checked={previews[i] ?? false}
+                  onCheckedChange={(on) => onPreview(i, on)}
+                  closeOnClick
+                >
+                  Show Clip Contents
+                </ContextMenuCheckboxItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem disabled={!removable(i)} onClick={() => onRemoveTrack(i)}>
                   Remove {name}

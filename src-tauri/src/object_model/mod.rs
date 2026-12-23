@@ -221,6 +221,12 @@ pub const TRACK_SOLO: &str = "track.solo";
 /// A drums track's, the same way.
 pub const DRUMS_MUTE: &str = "drums.mute";
 pub const DRUMS_SOLO: &str = "drums.solo";
+/// Whether a track's clips draw their notes (epic 64, story j), or only their
+/// pattern's name. Nothing heard. Kept as mute is: only a saved file carries
+/// it, and only when it is on, so an older Shard opens every other file as
+/// before (`Session::save`).
+pub const TRACK_PREVIEW: &str = "track.preview";
+pub const DRUMS_PREVIEW: &str = "drums.preview";
 
 /// A track's sidechain (roadmap row 41), by its kind: `by` the reference to
 /// the track whose steps dip its volume (unset, or naming a track that has
@@ -300,6 +306,15 @@ pub fn mix_keys(track: &Node<'_>) -> (&'static str, &'static str) {
         (DRUMS_MUTE, DRUMS_SOLO)
     } else {
         (TRACK_MUTE, TRACK_SOLO)
+    }
+}
+
+/// The value saying a track's clips draw their notes.
+pub fn preview_key(track: &Node<'_>) -> &'static str {
+    if track.type_name() == DRUMS {
+        DRUMS_PREVIEW
+    } else {
+        TRACK_PREVIEW
     }
 }
 
@@ -1187,6 +1202,11 @@ pub fn kinds() -> Vec<KindDecl> {
             "Solo",
             "Plays only the soloed tracks. Kept in the file, not in the undo history.",
         )
+        .bool(TRACK_PREVIEW, false)
+        .described(
+            "Preview",
+            "Draws the notes inside the track's clips. Kept in the file, not in the undo history.",
+        )
         .reference(TRACK_PATCH);
     let t = with_duck(t, TRACK_DUCK);
     let t = words(
@@ -1251,6 +1271,11 @@ pub fn kinds() -> Vec<KindDecl> {
         .described(
             "Solo",
             "Plays only the soloed tracks. Kept in the file, not in the undo history.",
+        )
+        .bool(DRUMS_PREVIEW, false)
+        .described(
+            "Preview",
+            "Draws the notes inside the track's clips. Kept in the file, not in the undo history.",
         );
     let t = with_duck(t, DRUMS_DUCK);
     let t = words(
@@ -1592,6 +1617,7 @@ impl ObjectModel for Shard {
                                 || key == DRUMS_LABEL
                                 || key == DRUMS_MUTE
                                 || key == DRUMS_SOLO
+                                || key == DRUMS_PREVIEW
                                 || key == DRUMS_DUCK.depth
                                 || key == DRUMS_DUCK.release
                                 || key == DRUMS_DUCK.key_only

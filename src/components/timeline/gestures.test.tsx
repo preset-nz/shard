@@ -20,7 +20,8 @@ const clipOf = (id: number, start: number, length: number) => ({
   offset: 0,
 });
 const track = (...clips: TimelineTrack['clips']): TimelineTrack => ({
-  patterns: [{ id: 1, label: 'A', length: B }],
+  preview: false,
+  patterns: [{ id: 1, label: 'A', length: B, rev: 0 }],
   clips,
 });
 // A clip at bars 2 and 3 on track 1, one at bar 5 too; tracks 2 (melody) and 3 (drums) empty.
@@ -87,6 +88,7 @@ const actions: LaneActions = {
   onSelectTrack: vi.fn(),
   onMute: vi.fn(),
   onSolo: vi.fn(),
+  onPreview: vi.fn(),
 };
 const playhead = createPlayhead();
 const draw = (timeline: Timeline) =>

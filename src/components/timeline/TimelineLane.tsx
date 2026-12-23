@@ -1,6 +1,12 @@
 import { memo } from 'react';
 import type { TimelineTrack } from '@/audio';
 import { MixSwitch } from '@/components/MixSwitch';
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuContent,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 import { PatternClip } from './PatternClip';
 import type { RepeatStyle, Viewport } from './timelineMath';
 
@@ -12,6 +18,8 @@ export interface LaneActions {
   onSelectTrack: (track: number) => void;
   onMute: (track: number) => void;
   onSolo: (track: number) => void;
+  /** Label or Preview, for its clips. */
+  onPreview: (track: number, on: boolean) => void;
 }
 
 /**
@@ -71,15 +79,30 @@ export const TimelineLane = memo(function TimelineLane({
         }`}
         style={{ width: HEADER_W }}
       >
-        <button
-          type="button"
-          className="min-w-0 flex-1 truncate text-left"
-          title={name}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => actions.onSelectTrack(index)}
-        >
-          {name}
-        </button>
+        <ContextMenu>
+          <ContextMenuTrigger
+            render={
+              <button
+                type="button"
+                className="min-w-0 flex-1 truncate text-left"
+                title={name}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => actions.onSelectTrack(index)}
+              />
+            }
+          >
+            {name}
+          </ContextMenuTrigger>
+          <ContextMenuContent className="w-48" finalFocus={false}>
+            <ContextMenuCheckboxItem
+              checked={track.preview}
+              onCheckedChange={(on) => actions.onPreview(index, on)}
+              closeOnClick
+            >
+              Show Clip Contents
+            </ContextMenuCheckboxItem>
+          </ContextMenuContent>
+        </ContextMenu>
         <span className={quiet(mute || heardMute)}>
           <MixSwitch
             letter="M"
@@ -126,6 +149,7 @@ export const TimelineLane = memo(function TimelineLane({
                 view={view}
                 width={width}
                 repeats={repeats}
+                preview={track.preview}
                 mark={
                   c.id === selectedClip
                     ? 'selected'

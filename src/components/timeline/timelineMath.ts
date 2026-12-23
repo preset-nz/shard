@@ -11,6 +11,7 @@ export type RepeatStyle = 'blocks' | 'marks';
 
 export const PPQ = 960;
 export const BAR_TICKS = 4 * PPQ;
+export const TICKS_PER_STEP = PPQ / 4;
 
 export const ticksToSeconds = (ticks: number, bpm: number): number => (ticks * 60) / (bpm * PPQ);
 export const secondsToTicks = (seconds: number, bpm: number): number => (seconds * bpm * PPQ) / 60;

@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { audible, type ClipEdit, type MixState, type Timeline } from '@/audio';
 import { PaneHeader } from '@/components/PaneHeader';
+import { ClipNotes } from './ClipNotes';
 import { type PlayheadStore, usePlayhead } from './playhead';
 import { TempoSwing } from './TempoSwing';
 import { TimelineGhost } from './TimelineGhost';
@@ -331,6 +332,7 @@ export const TimelineView = memo(function TimelineView({
           preview={gestures.preview}
           gestures={gestures.ruler}
         />
+        <ClipNotes tracks={timeline.tracks} />
         <div className="min-h-0 overflow-x-hidden overflow-y-auto [scrollbar-width:none]">
           <div data-lanes className={`relative touch-none pt-1 ${CURSORS}`} {...gestures.lanes}>
             {timeline.tracks.map((t, i) => {

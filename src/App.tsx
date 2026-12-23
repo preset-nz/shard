@@ -129,6 +129,7 @@ import {
   setTrackDuck,
   setTracker,
   setTrackPatch,
+  setTrackPreview,
   showPage,
   type Tracker,
   type TrackerEdit,
@@ -463,6 +464,7 @@ export default function App() {
       onSelectTrack: (i) => timelineActionsRef.current?.onSelectTrack(i),
       onMute: (i) => timelineActionsRef.current?.onMute(i),
       onSolo: (i) => timelineActionsRef.current?.onSolo(i),
+      onPreview: (i, on) => timelineActionsRef.current?.onPreview(i, on),
     }),
     [],
   );
@@ -1267,6 +1269,16 @@ export default function App() {
   };
   // A click on a clip: it and its track are selected, and the steps below
   // show its pattern.
+  // What a track's clips show. No edit: nothing else is read again.
+  const showClipContents = async (i: number, on: boolean) => {
+    try {
+      timelineView.show(await setTrackPreview(i, on));
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const previews = timelineView.timeline?.tracks.map((t) => t.preview) ?? [];
+  const selectedPreview = previews[selectedTrack] ?? false;
   const selectTimelineClip = async (id: number | null) => {
     try {
       const next = await selectClip(id);
@@ -1683,6 +1695,9 @@ export default function App() {
       case 'track.solo':
         if (mode === 'tracker') void toggleSolo(selectedTrack);
         break;
+      case 'track.clip-contents':
+        if (mode === 'tracker') void showClipContents(selectedTrack, !selectedPreview);
+        break;
       case 'fx-remove':
         if (node?.fx) removeEffect(node);
         break;
@@ -1716,6 +1731,7 @@ export default function App() {
     onSelectTrack: (i) => void selectTrackRow(i),
     onMute: (i) => void toggleMute(i),
     onSolo: (i) => void toggleSolo(i),
+    onPreview: (i, on) => void showClipContents(i, on),
   };
   // Stable while their contents are, so the meters' polling renders no lane.
   const mixKey = JSON.stringify(meter.mix);
@@ -1756,6 +1772,7 @@ export default function App() {
       'lane.move-down': lane !== null && lane < (shownLanes ?? 0) - 1,
       'track.mute': mode === 'tracker',
       'track.solo': mode === 'tracker',
+      'track.clip-contents': mode === 'tracker',
       ...Object.fromEntries(PATTERN_COMMANDS.map((id) => [id, editorShown])),
       'pattern-repeat': editorShown && canRepeatBar,
       'view-collapse-song': mode === 'tracker',
@@ -1772,6 +1789,7 @@ export default function App() {
     const pressed: Record<string, boolean> = {
       'track.mute': mode === 'tracker' && selectedMute,
       'track.solo': mode === 'tracker' && selectedSolo,
+      'track.clip-contents': mode === 'tracker' && selectedPreview,
       'view-agent': showAgent,
       'view-collapse-song': songCollapsed,
       'view-collapse-editor': editorCollapsed,
@@ -1807,6 +1825,7 @@ export default function App() {
     mode,
     selectedMute,
     selectedSolo,
+    selectedPreview,
     showAgent,
     agentOn,
     aiOk,
@@ -1895,6 +1914,8 @@ export default function App() {
         mix={meter.mix[i]}
         onMute={() => void toggleMute(i)}
         onSolo={() => void toggleSolo(i)}
+        preview={previews[i] ?? false}
+        onPreview={(on) => void showClipContents(i, on)}
         onSelect={() => void selectTrackRow(i)}
         onGain={(gain) => change({ gain })}
       />
@@ -2122,6 +2143,8 @@ export default function App() {
             mix={meter.mix}
             onMute={(i) => void toggleMute(i)}
             onSolo={(i) => void toggleSolo(i)}
+            previews={previews}
+            onPreview={(i, on) => void showClipContents(i, on)}
             onSelectPatch={(id) => void selectPatchRow(id)}
             onNewPatch={newPatchRow}
             renaming={renaming}

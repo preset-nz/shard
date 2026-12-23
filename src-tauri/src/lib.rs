@@ -57,6 +57,8 @@ pub mod object_model;
 pub mod offline;
 #[cfg(test)]
 mod patch_tests;
+#[cfg(test)]
+mod preview_tests;
 mod profile;
 mod recorder;
 pub mod session;
@@ -928,6 +930,24 @@ fn select_track(
 #[tauri::command]
 fn timeline(state: tauri::State<'_, Audio>) -> clips::Timeline {
     state.session.timeline()
+}
+
+/// What the clips of one pattern draw (a track on Preview).
+#[tauri::command]
+fn pattern_notes(state: tauri::State<'_, Audio>, id: u64) -> Result<clips::PatternNotes, String> {
+    state.session.pattern_notes(id)
+}
+
+/// Sets whether a track's clips draw their notes. Not an edit. Answers the
+/// timeline as it now is.
+#[tauri::command]
+fn set_track_preview(
+    state: tauri::State<'_, Audio>,
+    track: usize,
+    on: bool,
+) -> Result<clips::Timeline, String> {
+    state.session.set_preview(track, on)?;
+    Ok(state.session.timeline())
 }
 
 /// One edit to the clips, patterns or loop region (`clips::ClipEdit`): one
@@ -3035,6 +3055,8 @@ pub fn run() {
             select_track,
             timeline,
             edit_clips,
+            pattern_notes,
+            set_track_preview,
             select_clip,
             add_track,
             remove_track,

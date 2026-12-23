@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 /** A track's fader runs 0 to 200 %. `TRACK_GAIN_MAX` in Rust. */
 const GAIN_MAX = 2;
@@ -72,6 +73,8 @@ export function TrackFader({
   onDuck,
   onMute,
   onSolo,
+  preview,
+  onPreview,
 }: {
   /** "Track 2", "Drums 1". */
   name: string;
@@ -97,6 +100,9 @@ export function TrackFader({
   onDuck: (duck: Duck) => void;
   onMute: () => void;
   onSolo: () => void;
+  /** Whether its clips on the timeline draw their notes. */
+  preview: boolean;
+  onPreview: (on: boolean) => void;
 }) {
   const row = (label: string, slider: React.ReactNode, shown: string) => (
     <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
@@ -114,7 +120,8 @@ export function TrackFader({
         const t = e.target as Element;
         // Not a slider, a switch or the picker, nor its list, whose clicks
         // bubble here through React from its portal.
-        if (!t.closest('[role="slider"],[role="switch"],[role="combobox"],[role="listbox"]')) {
+        const own = '[role="slider"],[role="switch"],[role="combobox"],[role="listbox"]';
+        if (!t.closest(`${own},[data-slot="toggle-group"]`)) {
           onSelect();
         }
       }}
@@ -219,6 +226,31 @@ export function TrackFader({
           />,
           `${Math.round(kit.decay * 100)}%`,
         )}
+      <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="w-16 shrink-0">Clips</span>
+        <ToggleGroup
+          aria-label={`${name} clips show`}
+          variant="outline"
+          size="sm"
+          spacing={0}
+          value={[preview ? 'preview' : 'label']}
+          // A click on the one already pressed leaves it so.
+          onValueChange={([v]) => v && onPreview(v === 'preview')}
+          className="flex-1"
+        >
+          {(['label', 'preview'] as const).map((v) => (
+            <ToggleGroupItem
+              key={v}
+              value={v}
+              // Keep focus off the button, so Space still starts playback.
+              onMouseDown={(e) => e.preventDefault()}
+              className="h-5 flex-1 px-1.5 text-[11px]"
+            >
+              {v === 'label' ? 'Label' : 'Preview'}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </div>
       <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
         <span className="w-16 shrink-0">Ducked by</span>
         <Select

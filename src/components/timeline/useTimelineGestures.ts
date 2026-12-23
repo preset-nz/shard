@@ -145,6 +145,8 @@ export function useTimelineGestures(props: {
     const down = (surface: Surface) => (e: PointerEvent<HTMLElement>) => {
       swallow.current = false;
       if (e.button !== 0 || e.ctrlKey || held.current) return;
+      // Not a press in a lane name's menu, which reaches here through React.
+      if (!e.currentTarget.contains(e.target as Node)) return;
       const el = e.currentTarget;
       const g = grab(surface, el, e.clientX, e.clientY);
       if (!g) return;

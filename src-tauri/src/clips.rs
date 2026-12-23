@@ -11,6 +11,9 @@
 //!   keeps no patterns (guess 12).
 //! - A pattern made longer keeps everything looping (guess 6, `grow`).
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
 use rhizome_core::{Edit, NodeId, Ref, Value};
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +24,7 @@ use crate::object_model::{
     LOOP_END, LOOP_START, PATTERN, PATTERN_BARS_MAX, PATTERN_LABEL, PATTERN_LENGTH, SONG_BARS_MAX,
     TIMELINE, TRACK, TRACKS,
 };
+use crate::tracker::PatternPlan;
 
 /// The furthest a clip or the loop reaches, in ticks.
 const SONG_END: u32 = SONG_BARS_MAX * BAR_TICKS;
@@ -163,8 +167,8 @@ impl<Id: Copy> ClipEdit<Id> {
     }
 }
 
-/// The timeline as the webview reads it: clips and pattern names, no notes.
-/// Times in ticks.
+/// The timeline as the webview reads it: clips and pattern names, no notes
+/// (those are `PatternNotes`, read one pattern at a time). Times in ticks.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Timeline {
     pub loop_start: u32,
@@ -177,6 +181,8 @@ pub struct Timeline {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TimelineTrack {
+    /// Whether its clips draw their notes, rather than only a name.
+    pub preview: bool,
     pub patterns: Vec<TimelinePattern>,
     /// By start.
     pub clips: Vec<TimelineClip>,
@@ -187,6 +193,57 @@ pub struct TimelinePattern {
     pub id: u64,
     pub label: String,
     pub length: u32,
+    /// Changes when what `PatternNotes` answers does, so the window reads the
+    /// notes again only then. Zero on a track that draws none.
+    pub rev: u32,
+}
+
+/// What a pattern's clips draw: the notes that play, in start order.
+#[derive(Debug, Clone, PartialEq, Hash, Serialize)]
+pub struct PatternNotes {
+    /// Whether they are hits, a row a lane, rather than pitches.
+    pub drums: bool,
+    /// How many lanes the kit has; zero on a melody track.
+    pub lanes: u8,
+    /// The pattern's length in ticks.
+    pub length: u32,
+    /// Start, length, pitch and lane. A length of zero is the patch's own
+    /// Hold, or a hit playing out.
+    pub notes: Vec<(u32, u32, i8, u8)>,
+}
+
+impl PatternNotes {
+    /// The pattern's notes that are on and start inside it, of a kit with
+    /// `lanes` lanes, or of a melody track with none. A hit on no lane of the
+    /// kit plays nothing and is left out.
+    pub fn of(pattern: &PatternPlan, lanes: Option<usize>) -> Self {
+        let notes = pattern
+            .notes
+            .iter()
+            .filter(|n| n.on && n.start < pattern.length)
+            .filter_map(|n| match lanes {
+                Some(count) => {
+                    let lane = n.lane.filter(|l| *l < count)?;
+                    Some((n.start, n.length, 0, lane as u8))
+                }
+                None => Some((n.start, n.length, n.pitch, 0)),
+            })
+            .collect();
+        Self {
+            drums: lanes.is_some(),
+            lanes: lanes.unwrap_or(0) as u8,
+            length: pattern.length,
+            notes,
+        }
+    }
+
+    /// A number for what this holds. The same notes give the same number on
+    /// every run.
+    pub fn revision(&self) -> u32 {
+        let mut h = DefaultHasher::new();
+        self.hash(&mut h);
+        h.finish() as u32
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
