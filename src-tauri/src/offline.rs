@@ -54,7 +54,8 @@ impl Offline {
     }
 
     /// What voice `i` was last handed, read back as the steps it plays: the
-    /// notes within reach of a step, on the grid of `StepParams`. Its
+    /// notes of its track's pattern, read once from the start of the song,
+    /// within reach of a step, on the grid of `StepParams`. Its
     /// tempo and swing are the transport's, not read back here.
     #[cfg(test)]
     pub(crate) fn voice_steps(&self, i: usize) -> shard_dsp::StepParams {
@@ -66,8 +67,14 @@ impl Offline {
             return shard_dsp::StepParams { on: false, ..p };
         };
         p.on = on;
-        p.length = schedule.length / shard_dsp::schedule::TICKS_PER_STEP;
-        for e in &schedule.events {
+        p.length = self
+            .session
+            .tracker()
+            .melody()
+            .nth(i)
+            .map_or(16, |t| t.length);
+        let end = p.length * shard_dsp::schedule::TICKS_PER_STEP;
+        for e in schedule.events.iter().filter(|e| e.tick < end) {
             let k = crate::notes::owner(e.tick);
             p.pattern |= 1 << k;
             p.pitches[k] = e.pitch;
@@ -84,11 +91,18 @@ impl Offline {
         let Some((schedule, params, _)) = self.session.handed_kit(k) else {
             return Default::default();
         };
+        let length = self
+            .session
+            .tracker()
+            .drums()
+            .nth(k)
+            .map_or(16, |t| t.length);
+        let end = length * shard_dsp::schedule::TICKS_PER_STEP;
         let mut grid = shard_dsp::KitPattern {
-            length: schedule.length / shard_dsp::schedule::TICKS_PER_STEP,
+            length,
             hits: [[0; shard_dsp::steps::STEPS]; shard_dsp::kit::MAX_LANES],
         };
-        for e in &schedule.events {
+        for e in schedule.events.iter().filter(|e| e.tick < end) {
             grid.hits[usize::from(e.lane)][crate::notes::owner(e.tick)] = e.velocity;
         }
         (grid, params)

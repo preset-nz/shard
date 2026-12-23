@@ -127,6 +127,7 @@ fn render(l: &Loaded, steps: StepParams, drums: Drums, bars: usize) -> Vec<f32> 
     let (set, refused) = plan.mod_set();
     assert!(refused.is_empty(), "modulation refused: {refused:?}");
     let mut e = Engine::new(SR, 256);
+    e.set_region(plan.region);
     e.set_modulation(set);
     // The global LFOs too, or a link to one would sit at the hand's value.
     e.set_globals(plan.global_set().0);

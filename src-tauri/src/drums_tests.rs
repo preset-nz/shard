@@ -49,10 +49,7 @@ fn add_drums_is_one_undo_step_and_refused_once_every_kit_has_one() {
     let (grid, sound, gain) = t.kit(1, &IN_ORDER).unwrap();
     assert!(sound.on, "an added drums track is on");
     assert!(grid.events.is_empty(), "and empty");
-    assert_eq!(
-        (grid.length / shard_dsp::schedule::TICKS_PER_STEP, gain),
-        (16, 1.0)
-    );
+    assert_eq!((t.tracks[2].length, gain), (16, 1.0));
     assert!(kit_active(&r, 1));
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Add Drums"));
     assert!(!kit_active(&r, 1), "its kit goes with it");
@@ -224,12 +221,18 @@ fn a_drums_tracks_mute_lands_on_the_bar_through_the_session() {
     for _ in 0..40 {
         r.block(&mut e, &mut out, &mut held);
     }
-    assert_eq!(e.bar(), Some(0));
     r.session.set_mute(1, true).unwrap();
     let mut seen: Vec<MixState> = Vec::new();
-    while e.bar().unwrap_or(0) < 1 {
+    // Until the transport goes round its one-bar loop.
+    let mut last = e.song_tick();
+    loop {
         r.block(&mut e, &mut out, &mut held);
         seen.push(r.session.mix()[1]);
+        if e.song_tick() < last {
+            break;
+        }
+        assert!(seen.len() < 2_000, "no bar line came");
+        last = e.song_tick();
     }
     let (before, after) = seen.split_at(seen.len() - 1);
     assert!(before.iter().all(|m| m.mute && !m.heard_mute), "it waited");

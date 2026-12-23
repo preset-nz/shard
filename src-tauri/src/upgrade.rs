@@ -3,7 +3,8 @@
 //! rhizome's file carries only its own envelope version, drops any other
 //! top-level key and has no migration hook, so Shard's version is a value on
 //! the arrangement, `arrangement.format`: 1 for a file of steps and beats
-//! (absent is 1), 2 for notes. `upgrade` is text to text, run by
+//! (absent is 1), 2 for notes, 3 for patterns and clips. `upgrade` is text to
+//! text, one step after another, run by
 //! `MixedStore::read` before rhizome parses the file, and it only ever goes
 //! forward. A file already at the current format comes back unchanged; one
 //! above it is refused.
@@ -21,9 +22,15 @@
 //!   `track.length` is 16;
 //! - the `step`, `beat`, `track.length` and `drums.length` entries go.
 //!
-//! The ids are the dropped records': a note takes its step's or beat's, a
-//! pattern one derived from its track's. Nothing is random, so opening a file
-//! twice gives the same tree. The file on disk is never written here.
+//! At 2 (epic 64), every pattern is labelled "A", the arrangement gets a
+//! `timeline` whose loop region starts at bar 1 and is as long as the longest
+//! pattern (a bar at least), and every track with a pattern gets one `clip`
+//! of it at the start, as long as the region.
+//!
+//! The ids are the dropped records': a note takes its step's or beat's, and
+//! whatever is new takes one derived from its track's or the arrangement's.
+//! Nothing is random, so opening a file twice gives the same text. The file
+//! on disk is never written here.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,7 +39,7 @@ use serde_json::{json, Map, Value};
 use shard_dsp::schedule::{nudge_ticks, TICKS_PER_STEP};
 use shard_dsp::steps::STEPS;
 
-use crate::object_model::{FORMAT, NOTE, PATTERN};
+use crate::object_model::{BAR_TICKS, CLIP, FORMAT, NOTE, PATTERN, TIMELINE};
 use crate::tracker::{Track, Tracker};
 
 const FORMAT_KEY: &str = "arrangement.format";
@@ -61,16 +68,27 @@ pub fn upgrade(text: &str) -> Result<String, String> {
     if format == FORMAT {
         return Ok(text.to_string());
     }
-    let tempo = values(arr)
+    if format < 2 {
+        one_to_two(nodes);
+    }
+    two_to_three(nodes);
+    nodes.sort_by(|a, b| path_of(a).cmp(&path_of(b)));
+    let mut out = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+    out.push('\n');
+    Ok(out)
+}
+
+/// Steps and beats to notes in one pattern a track.
+fn one_to_two(nodes: &mut Vec<Value>) {
+    let tempo = nodes
+        .iter()
+        .find(|n| is(n, "arrangement"))
+        .and_then(values)
         .and_then(|v| v.get("arrangement.tempo"))
         .and_then(Value::as_f64)
         .map_or(Tracker::default().tempo, |t| t as f32);
 
-    let mut used: BTreeSet<u128> = nodes
-        .iter()
-        .filter_map(id_of)
-        .map(NodeId::as_u128)
-        .collect();
+    let mut used = ids_of(nodes);
     let by_path: BTreeMap<String, usize> = nodes
         .iter()
         .enumerate()
@@ -209,16 +227,88 @@ pub fn upgrade(text: &str) -> Result<String, String> {
                 }
             }
         } else if is(n, "arrangement") {
-            let o = n.as_object_mut().expect("a record is an object");
-            let v = o.entry("values").or_insert_with(|| json!({}));
-            v[FORMAT_KEY] = json!(FORMAT);
+            set_value(n, FORMAT_KEY, json!(2));
         }
     }
     nodes.extend(made);
-    nodes.sort_by(|a, b| path_of(a).cmp(&path_of(b)));
-    let mut out = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
-    out.push('\n');
-    Ok(out)
+}
+
+/// Patterns labelled, a timeline, and a clip a track.
+fn two_to_three(nodes: &mut Vec<Value>) {
+    let mut used = ids_of(nodes);
+    let bar = i64::from(BAR_TICKS);
+    let default_length = i64::from(Track::default().length * TICKS_PER_STEP);
+    let longest = nodes
+        .iter()
+        .filter(|n| is(n, PATTERN))
+        .map(|p| {
+            values(p)
+                .and_then(|v| v.get("pattern.length"))
+                .and_then(Value::as_i64)
+                .unwrap_or(default_length)
+        })
+        .max()
+        .unwrap_or(0);
+    // Whole bars, one at least.
+    let region = (longest.max(1) + bar - 1) / bar * bar;
+
+    let mut made = Vec::new();
+    if let Some(arr) = nodes.iter().find(|n| is(n, "arrangement")) {
+        let mut timeline = json!({
+            "path": format!("{}/{TIMELINE}", path_of(arr).unwrap_or_default()),
+            "id": mint(arr, &mut used).to_string(),
+            "type": TIMELINE,
+        });
+        if region != bar {
+            set_value(&mut timeline, "timeline.loop-end", json!(region));
+        }
+        made.push(timeline);
+    }
+    for track in nodes.iter().filter(|n| is(n, "track") || is(n, "drums")) {
+        let track_path = path_of(track).unwrap_or_default();
+        let Some(pattern) = nodes
+            .iter()
+            .find(|n| is(n, PATTERN) && parent_of(n) == Some(track_path))
+        else {
+            continue;
+        };
+        let mut clip = json!({
+            "path": format!("{track_path}/{CLIP}"),
+            "id": mint(track, &mut used).to_string(),
+            "type": CLIP,
+            "refs": { "clip.pattern": {
+                "node": pattern.get("id").cloned().unwrap_or(Value::Null),
+                "path": path_of(pattern),
+            } },
+        });
+        if region != bar {
+            set_value(&mut clip, "clip.length", json!(region));
+        }
+        made.push(clip);
+    }
+
+    for n in nodes.iter_mut() {
+        if is(n, PATTERN) {
+            set_value(n, "pattern.label", json!("A"));
+        } else if is(n, "arrangement") {
+            set_value(n, FORMAT_KEY, json!(FORMAT));
+        }
+    }
+    nodes.extend(made);
+}
+
+fn set_value(n: &mut Value, key: &str, value: Value) {
+    if let Some(o) = n.as_object_mut() {
+        o.entry("values").or_insert_with(|| json!({}))[key] = value;
+    }
+}
+
+fn ids_of(nodes: &[Value]) -> BTreeSet<u128> {
+    nodes
+        .iter()
+        .filter_map(id_of)
+        .map(NodeId::as_u128)
+        .collect()
 }
 
 fn kind_of(n: &Value) -> &str {
@@ -469,7 +559,64 @@ mod tests {
         assert_eq!(tracker.tracks[0].steps[3].pitch, 5);
         let hits = &tracker.tracks[1].drums.as_ref().unwrap().lanes[1].hits;
         assert_eq!((hits[0], hits[2]), (127, 90));
-        assert_eq!(arr.value(om::ARRANGEMENT_FORMAT), Some(V::Int(2)));
+        assert_eq!(arr.value(om::ARRANGEMENT_FORMAT), Some(V::Int(3)));
+    }
+
+    /// A format-2 file: a track of 4 steps, a drums track of 64 and a track
+    /// with no pattern.
+    #[test]
+    fn a_pattern_gets_a_label_and_its_track_a_clip_over_the_longest() {
+        let arr = "/arrangements/arrangement";
+        let text = file(vec![
+            json!({ "path": "/", "id": id(1), "type": "root" }),
+            json!({ "path": "/arrangements", "id": id(2), "type": "category" }),
+            json!({
+                "path": arr, "id": id(3), "type": "arrangement",
+                "values": { "arrangement.format": 2 },
+                "orders": { "tracks": [id(4), id(20), id(30)] },
+            }),
+            rec(&format!("{arr}/track"), 4, "track", json!({})),
+            rec(
+                &format!("{arr}/track/pattern"),
+                5,
+                "pattern",
+                json!({ "pattern.length": 960 }),
+            ),
+            rec(&format!("{arr}/drums"), 20, "drums", json!({})),
+            rec(
+                &format!("{arr}/drums/pattern"),
+                21,
+                "pattern",
+                json!({ "pattern.length": 15360 }),
+            ),
+            rec(&format!("{arr}/track-2"), 30, "track", json!({})),
+        ]);
+        let out = upgrade(&text).unwrap();
+        assert_eq!(out, upgrade(&text).unwrap(), "nothing is random");
+        let nodes = records(&out);
+        assert_eq!(
+            at(&nodes, &format!("{arr}/timeline"))["values"]["timeline.loop-end"],
+            4 * BAR_TICKS
+        );
+        for track in ["track", "drums"] {
+            let pattern = at(&nodes, &format!("{arr}/{track}/pattern"));
+            assert_eq!(pattern["values"]["pattern.label"], "A");
+            let clip = at(&nodes, &format!("{arr}/{track}/clip"));
+            assert_eq!(clip["values"]["clip.length"], 4 * BAR_TICKS);
+            assert_eq!(clip["refs"]["clip.pattern"]["node"], pattern["id"]);
+        }
+        assert!(!nodes
+            .iter()
+            .any(|n| path_of(n) == Some(&format!("{arr}/track-2/clip"))));
+        let ids: BTreeSet<&str> = nodes.iter().map(|n| n["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(), nodes.len(), "every id is its own");
+        let registry = Document::<Shard>::new(MemoryStore::default())
+            .unwrap()
+            .tree()
+            .registry()
+            .clone();
+        let (_, report) = Tree::load(&out, registry).unwrap();
+        assert!(report.issues.is_empty(), "{:?}", report.issues);
     }
 
     #[test]
@@ -482,7 +629,7 @@ mod tests {
     fn a_file_from_a_newer_shard_is_refused() {
         let newer = old().replace(
             "\"arrangement.tempo\":100.0",
-            "\"arrangement.tempo\":100.0,\"arrangement.format\":3",
+            "\"arrangement.tempo\":100.0,\"arrangement.format\":4",
         );
         let e = upgrade(&newer).unwrap_err();
         assert!(e.contains("newer Shard"), "{e}");

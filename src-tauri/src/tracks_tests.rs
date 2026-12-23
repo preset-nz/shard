@@ -554,3 +554,28 @@ fn the_callbacks_hand_offs_stay_off_the_allocator_with_every_track() {
         r.voices.collect_retired();
     }
 }
+
+#[test]
+fn a_longer_pattern_takes_its_clip_and_the_loop_region_with_it() {
+    let r = rig();
+    assert_eq!(r.voices.region(), Some((0, 16)));
+    let mut t = r.session.tracker();
+    let before = r.session.history_labels().0.len();
+    t.tracks[0].length = 32;
+    r.session.set_tracker(t).unwrap();
+    assert_eq!(r.session.history_labels().0.len(), before + 1);
+    assert_eq!(r.voices.region(), Some((0, 32)), "handed to the engine");
+    let now = r.session.tracker();
+    for (i, track) in now.tracks.iter().enumerate() {
+        let song = track.song.as_ref().expect("read from the tree");
+        let length = if i == 0 { 32 * 240 } else { 16 * 240 };
+        assert_eq!(song.patterns[0].length, length);
+    }
+    let clip = &now.tracks[0].song.as_ref().unwrap().clips[0];
+    assert_eq!((clip.start, clip.length), (0, 32 * 240));
+
+    r.session.undo().unwrap();
+    assert_eq!(r.voices.region(), Some((0, 16)));
+    let song = r.session.tracker().tracks[0].song.clone().unwrap();
+    assert_eq!(song.clips[0].length, 16 * 240);
+}
