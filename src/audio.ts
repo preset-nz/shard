@@ -725,8 +725,10 @@ export interface Step {
  * its place among its own kind: "Track 2", "Drums 1" (`trackName`).
  */
 export interface Track {
-  /** 4, 8, 16, 32 or 64 sixteenths: up to four bars. */
+  /** The pattern's length in sixteenths: 4, 8, or whole bars up to 256. */
   length: number;
+  /** The step of the pattern that `steps` and the lanes' `hits` begin at, on a page of 64. */
+  first: number;
   /** Its fader in the mix, 0 to 2. */
   gain: number;
   /** The patch it plays, by id; null on a drums track. Read only: a pick goes through `setTrackPatch`. */
@@ -738,7 +740,7 @@ export interface Track {
    * so steps of a pattern no longer shown are dropped.
    */
   pattern: number | null;
-  /** Sixty-four steps, step one first. Those past `length` are kept, not played. Blank on a drums track. */
+  /** Sixty-four steps from `first`. Those past `length` are kept, not played. Blank on a drums track. */
   steps: Step[];
   /** A drums track's kit; null on a melody track. */
   drums: Kit | null;
@@ -1032,5 +1034,7 @@ export type ClipEdit =
 
 /** One step of Undo, and none when nothing changes. Answers the timeline as it now is. */
 export const editClips = (edit: ClipEdit) => invoke<Timeline>('edit_clips', { edit });
+/** Shows the page of the selected clip's pattern that holds step `first`. */
+export const showPage = (first: number) => invoke<Tracker>('show_page', { first });
 /** Moves the playhead to the bar `tick` is in: at the next bar line while playing. */
 export const seek = (tick: number) => invoke<void>('seek', { tick });

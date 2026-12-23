@@ -361,7 +361,7 @@ fn show_target(now: &mut Tracker, place: Option<usize>, to: PatternTarget) {
                         lane.hits = vec![0; STEPS];
                     }
                 }
-                None => t.steps = notes::steps_view(&[], tempo),
+                None => t.steps = notes::steps_view(&[], 0, tempo),
             }
         }
     }
@@ -790,7 +790,7 @@ pub(super) fn set_drums(d: &mut Document<Shard>, p: &Json) -> Result<String, Str
         notes::sort(&mut out);
         notes::keep_nodes(held(place), &mut out);
         for (at, lane) in kit.lanes.iter_mut().enumerate() {
-            lane.hits = notes::hits_view(&out, at);
+            lane.hits = notes::hits_view(&out, 0, at);
         }
         Ok((kit, out))
     };
@@ -1177,7 +1177,7 @@ pub(super) fn melody(d: &mut Document<Shard>, p: &Json, role: Role) -> Result<St
     let old = place.map_or(&[][..], |i| &now.tracks[i].notes[..]);
     notes::keep_nodes(old, &mut held);
     // The steps are the view of the notes, so the write adds nothing to them.
-    let steps = notes::steps_view(&held, now.tempo);
+    let steps = notes::steps_view(&held, 0, now.tempo);
     let count = held.iter().filter(|n| n.on).count();
 
     let arr = arr_of(d)?;

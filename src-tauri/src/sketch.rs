@@ -160,10 +160,10 @@ fn with_notes(track: &Track, own: &[Note], shown_at: f32) -> Track {
         match &mut t.drums {
             Some(kit) => {
                 for (place, lane) in kit.lanes.iter_mut().enumerate() {
-                    lane.hits = notes::hits_view(&t.notes, place);
+                    lane.hits = notes::hits_view(&t.notes, 0, place);
                 }
             }
-            None => t.steps = notes::steps_view(&t.notes, shown_at),
+            None => t.steps = notes::steps_view(&t.notes, 0, shown_at),
         }
     }
     t

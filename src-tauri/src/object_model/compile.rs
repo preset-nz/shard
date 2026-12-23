@@ -37,7 +37,6 @@ use rhizome_core::{Node, NodeId, On, Tree, Value};
 use shard_dsp::arrangement;
 use shard_dsp::fx::{self, Kind as Fx, Order, INSTANCES};
 use shard_dsp::params::{ParamDef, PARAMS};
-use shard_dsp::steps::STEPS;
 use shard_dsp::{Globals, ModSet, ParamBank};
 
 use super::notes as tree_notes;
@@ -560,7 +559,7 @@ fn read_duck(t: Node<'_>, order: &[Node<'_>]) -> Duck {
     }
 }
 
-/// The shown pattern's length in sixteenths (as far as the steps reach), its
+/// The shown pattern's length in sixteenths, its
 /// notes and node, and the track's song. A track with no pattern, which a file
 /// from a hand or a script can be, shows 16 and holds none.
 fn read_patterns(t: Node<'_>, lanes: &[NodeId]) -> (u32, Vec<Note>, Option<NodeId>, Song) {
@@ -594,7 +593,7 @@ fn read_patterns(t: Node<'_>, lanes: &[NodeId]) -> (u32, Vec<Note>, Option<NodeI
         .and_then(|i| patterns.get(i));
     let (length, held) = match shown {
         Some(p) => (
-            (p.length / TICKS_PER_STEP).clamp(1, STEPS as u32),
+            (p.length / TICKS_PER_STEP).clamp(1, crate::tracker::LENGTH_MAX),
             p.notes.clone(),
         ),
         None => (Track::default().length, Vec::new()),
@@ -618,7 +617,7 @@ fn read_drums(t: Node<'_>) -> Track {
             .map(|(place, l)| KitLane {
                 label: text(&l, LANE_LABEL),
                 kind: text(&l, LANE_KIND),
-                hits: notes::hits_view(&held, place),
+                hits: notes::hits_view(&held, 0, place),
                 material: None,
             })
             .collect(),
@@ -652,11 +651,12 @@ pub fn read_tracker(arr: Node<'_>) -> Tracker {
             let (length, held, shown, song) = read_patterns(t, &[]);
             Track {
                 length,
+                first: 0,
                 gain: float(&t, TRACK_GAIN),
                 // A runtime id, which `compile` fills in.
                 patch: None,
                 label: text(&t, TRACK_LABEL).trim().to_string(),
-                steps: notes::steps_view(&held, tempo),
+                steps: notes::steps_view(&held, 0, tempo),
                 notes: held,
                 drums: None,
                 duck,

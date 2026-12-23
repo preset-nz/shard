@@ -483,3 +483,133 @@ fn the_loop_region_is_set_and_setting_it_again_is_no_step() {
     assert_eq!(r.session.timeline().loop_end, B);
     assert!(r.session.history().0.is_none());
 }
+
+/// One melody track whose clip plays an eight-bar pattern, its clip
+/// selected, with a held and nudged note on page 1.
+fn eight_bars() -> (Rig, u64) {
+    let r = melody_rig();
+    let c = clip(&r, 0, 0);
+    r.session.select_clip(Some(c)).unwrap();
+    let mut t = r.session.tracker();
+    t.tracks[0].length = 128;
+    for s in &mut t.tracks[0].steps {
+        *s = Default::default();
+    }
+    t.tracks[0].steps[3].on = true;
+    t.tracks[0].steps[3].hold = 16;
+    t.tracks[0].steps[3].nudge = 7;
+    r.session.set_tracker(t).unwrap();
+    (r, c)
+}
+
+fn notes_of(r: &Rig) -> Vec<crate::tracker::Note> {
+    r.session.tracker().tracks[0].notes.clone()
+}
+
+#[test]
+fn an_edit_on_page_2_leaves_page_1_alone() {
+    let (r, _) = eight_bars();
+    let before = notes_of(&r);
+    let t = r.session.show_page(64);
+    assert_eq!((t.tracks[0].first, t.tracks[0].length), (64, 128));
+    assert!(t.tracks[0].steps.iter().all(|s| !s.on));
+    let mut next = t.clone();
+    next.tracks[0].steps[0].on = true;
+    let now = r.session.set_tracker(next).unwrap();
+    assert!(now.tracks[0].steps[0].on);
+    let after = notes_of(&r);
+    assert_eq!(after.len(), before.len() + 1);
+    assert_eq!(&after[..before.len()], &before[..]);
+    assert_eq!(after.last().unwrap().start, 64 * 240);
+    let back = r.session.show_page(0);
+    assert!(back.tracks[0].steps[3].on && !back.tracks[0].steps[0].on);
+}
+
+#[test]
+fn steps_sent_for_a_page_no_longer_shown_are_dropped() {
+    let (r, _) = eight_bars();
+    let mut stale = r.session.tracker();
+    stale.tracks[0].steps[0].on = true;
+    r.session.show_page(64);
+    let before = notes_of(&r);
+    let now = r.session.set_tracker(stale).unwrap();
+    assert_eq!(notes_of(&r), before);
+    assert_eq!(now.tracks[0].first, 64);
+    assert!(now.tracks[0].steps.iter().all(|s| !s.on));
+}
+
+#[test]
+fn a_page_goes_with_its_pattern_and_within_its_length() {
+    let (r, c) = eight_bars();
+    assert_eq!(
+        r.session.show_page(500).tracks[0].first,
+        64,
+        "the last page"
+    );
+    let mut t = r.session.tracker();
+    t.tracks[0].length = 48;
+    assert_eq!(r.session.set_tracker(t).unwrap().tracks[0].first, 0);
+    r.session.show_page(64);
+    r.session.select_clip(None).unwrap();
+    r.session.select_clip(Some(c)).unwrap();
+    assert_eq!(r.session.tracker().tracks[0].first, 0);
+}
+
+#[test]
+fn edits_count_bars_from_the_patterns_start() {
+    use crate::tracker::Edit;
+    let (r, _) = eight_bars();
+    let bar = 16 * 240;
+    let mut t = r.session.show_page(64);
+    // Bar 6 of 8.
+    t.tracks[0].steps[16].on = true;
+    t.tracks[0].steps[16].pitch = 2;
+    r.session.set_tracker(t).unwrap();
+    // The page shown is the first, so no edit leans on the one shown.
+    r.session.show_page(0);
+    let starts =
+        |r: &Rig| -> Vec<(u32, i8)> { notes_of(r).iter().map(|n| (n.start, n.pitch)).collect() };
+    let base = starts(&r);
+    let sixth = (5 * bar, 2);
+    assert_eq!(base.last(), Some(&sixth));
+    let run = |e: Edit| {
+        r.session.edit_tracker(0, &e).unwrap();
+        let got = starts(&r);
+        r.session.undo().unwrap();
+        got
+    };
+    assert_eq!(run(Edit::ClearBar { bar: 5 }), base[..1]);
+    assert_eq!(
+        run(Edit::Transpose {
+            semis: 3,
+            bar: Some(5)
+        }),
+        [base[0], (5 * bar, 5)]
+    );
+    let pasted = vec![
+        crate::tracker::Step {
+            on: true,
+            ..Default::default()
+        };
+        1
+    ];
+    assert_eq!(
+        run(Edit::PasteBar {
+            bar: 5,
+            steps: pasted
+        }),
+        [base[0], (5 * bar, 0)]
+    );
+    let repeated = run(Edit::RepeatBar { from: 5 });
+    assert_eq!(repeated.len(), 8);
+    assert!(repeated
+        .iter()
+        .enumerate()
+        .all(|(k, n)| *n == (k as u32 * bar, 2)));
+    let rotated = run(Edit::Rotate { by: 16 });
+    assert_eq!(rotated, [(bar + base[0].0, 0), (6 * bar, 2)]);
+    let doubled = run(Edit::Duplicate);
+    assert_eq!(doubled.len(), 4);
+    assert_eq!(doubled[3], (13 * bar, 2));
+    assert_eq!(r.session.tracker().tracks[0].length, 128);
+}

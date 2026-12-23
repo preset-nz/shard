@@ -443,23 +443,15 @@ fn meters(state: tauri::State<'_, Audio>) -> Meters {
         song_tick: Some(state.song_tick.load(Ordering::Relaxed))
             .filter(|t| *t != NOT_RUNNING && state.playing.load(Ordering::Relaxed))
             .unwrap_or_else(|| state.session.playhead()),
-        steps: state
-            .session
-            .step_lengths()
-            .into_iter()
-            .map(|(slot, length)| {
-                let step = match slot {
-                    tracker::Slot::Melody(k) => state.steps.get(k),
-                    tracker::Slot::Drums(k) => state.kit_steps.get(k),
-                };
-                // The engine counts steps into the song; the light wants the
-                // step of the pattern shown.
-                step.map_or(-1, |s| match s.load(Ordering::Relaxed) {
-                    0 => -1,
-                    n => ((n - 1) % length.max(1)) as i32,
-                })
-            })
-            .collect(),
+        // The engine counts steps into the song; the light wants the step
+        // of the pattern shown.
+        steps: state.session.step_lights(|slot| {
+            match slot {
+                tracker::Slot::Melody(k) => state.steps.get(k),
+                tracker::Slot::Drums(k) => state.kit_steps.get(k),
+            }
+            .map_or(0, |s| s.load(Ordering::Relaxed))
+        }),
         playhead: f32::from_bits(state.playhead.load(Ordering::Relaxed)),
         auditioning: state.auditioning.load(Ordering::Relaxed),
         reversing: state.reversing.load(Ordering::Relaxed),
@@ -1641,6 +1633,12 @@ fn edit_tracker(
     edit: tracker::Edit,
 ) -> Result<tracker::Tracker, String> {
     state.session.edit_tracker(track, &edit)
+}
+
+/// Shows the page of the selected clip's pattern that holds step `first`.
+#[tauri::command]
+fn show_page(state: tauri::State<'_, Audio>, first: u32) -> tracker::Tracker {
+    state.session.show_page(first)
 }
 
 /// A material's waveform for drawing. Refused for a material whose file could
@@ -3064,6 +3062,7 @@ pub fn run() {
             tracker,
             set_tracker,
             edit_tracker,
+            show_page,
             envelope_curve,
             patch_preview,
             material_wave,

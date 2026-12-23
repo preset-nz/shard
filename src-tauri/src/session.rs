@@ -564,6 +564,9 @@ struct Sent {
     /// The clip selected on the timeline, whose pattern its track's steps
     /// show. Like the selected track, never saved and no undo step.
     selected_clip: Option<NodeId>,
+    /// The page shown of a pattern too long to show whole: the pattern, and
+    /// a step on the page. It goes when another pattern is shown.
+    page: Option<(NodeId, u32)>,
     /// What each kit was handed, the lanes it was built, by slot, and the
     /// lane node each slot is held by.
     kits: [KitVoiced; KITS],
@@ -735,6 +738,7 @@ impl Session {
                 kit_slots: [[None; MAX_LANES]; KITS],
                 selected_track: None,
                 selected_clip: None,
+                page: None,
                 tracks: Vec::new(),
                 slots: Vec::new(),
                 mix: HashMap::new(),
@@ -790,6 +794,17 @@ impl Session {
         sent.selected_clip = sent
             .selected_clip
             .filter(|c| !all && show_clip(&mut plan, doc.tree(), *c));
+        // The page holds while its pattern is shown, within its length.
+        let tempo = plan.tracker.tempo;
+        sent.page = sent.page.filter(|_| !all).and_then(|(pattern, first)| {
+            let track = plan
+                .tracker
+                .tracks
+                .iter_mut()
+                .find(|t| t.shown == Some(pattern))?;
+            track.turn(first, tempo);
+            Some((pattern, track.first))
+        });
         if all || plan.patch != sent.plan.patch {
             plan.write_patch(&self.feeds.bank);
         }
@@ -1466,15 +1481,39 @@ impl Session {
         lock(&self.sent).plan.tracker.slots()
     }
 
-    /// Each track's slot and its shown pattern's length, for the step lights.
-    pub fn step_lengths(&self) -> Vec<(Slot, u32)> {
+    /// Each track's step light (`Track::light`), from the engine's count of
+    /// each slot: the steps into the song, from 1, or 0 when it isn't running.
+    pub fn step_lights(&self, heard: impl Fn(Slot) -> u32) -> Vec<i32> {
         let sent = lock(&self.sent);
         let tracker = &sent.plan.tracker;
+        let in_song = matches!(sent.play_mode, PlayMode::Timeline(_));
         tracker
             .slots()
             .into_iter()
-            .zip(tracker.tracks.iter().map(|t| t.length))
+            .zip(&tracker.tracks)
+            .map(|(slot, t)| match heard(slot) {
+                0 => -1,
+                n => t.light(n - 1, in_song),
+            })
             .collect()
+    }
+
+    /// Shows the page of the selected clip's pattern that holds step `first`.
+    /// Like the selection, not an edit and never saved. Nothing with no clip
+    /// selected.
+    pub fn show_page(&self, first: u32) -> Tracker {
+        let doc = lock(&self.doc);
+        {
+            let mut sent = lock(&self.sent);
+            let pattern = sent
+                .selected_clip
+                .and_then(|c| doc.tree().get(c))
+                .and_then(|c| c.resolve(om::CLIP_PATTERN))
+                .map(|p| p.id());
+            sent.page = pattern.map(|p| (p, first));
+        }
+        self.sync(&doc, false);
+        lock(&self.sent).plan.tracker.clone()
     }
 
     // The timeline.
@@ -1620,16 +1659,22 @@ impl Session {
             if a.is_drums() != b.is_drums() {
                 continue;
             }
-            if b.pattern.is_some() && b.pattern != a.pattern {
+            let other = b.pattern.is_some() && b.pattern != a.pattern;
+            if other {
                 b.length = a.length;
-                b.steps.clone_from(&a.steps);
                 b.notes.clear();
+            }
+            // Steps of another page say nothing about this one; the length
+            // sent with them still stands.
+            if other || b.first != a.first {
+                b.steps.clone_from(&a.steps);
                 if let (Some(x), Some(y)) = (&a.drums, &mut b.drums) {
                     for (was, lane) in x.lanes.iter().zip(&mut y.lanes) {
                         lane.hits.clone_from(&was.hits);
                     }
                 }
             }
+            b.first = a.first;
             b.pattern = a.pattern;
             b.shown = a.shown;
             if b.notes.is_empty() {

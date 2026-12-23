@@ -1,4 +1,4 @@
-import { ToggleGroup, ToggleGroupItem } from '@preset.nz/ux-kit';
+import { Icons, ToggleGroup, ToggleGroupItem } from '@preset.nz/ux-kit';
 import {
   memo,
   type Ref,
@@ -11,7 +11,9 @@ import {
   useState,
 } from 'react';
 import { audible, type ClipEdit, type MixState, type Timeline } from '@/audio';
+import { PaneHeader } from '@/components/PaneHeader';
 import { type PlayheadStore, usePlayhead } from './playhead';
+import { TempoSwing } from './TempoSwing';
 import { TimelineGhost } from './TimelineGhost';
 import { HEADER_W, type LaneActions, TimelineLane } from './TimelineLane';
 import { TimelineRuler } from './TimelineRuler';
@@ -72,6 +74,12 @@ export const TimelineView = memo(function TimelineView({
   onEdit,
   onSeek,
   onFocus,
+  swing = 0,
+  onTempoSwing,
+  collapsed = false,
+  onCollapsed,
+  below = false,
+  onSwap,
   initialWidth = 0,
 }: {
   timeline: Timeline;
@@ -93,6 +101,14 @@ export const TimelineView = memo(function TimelineView({
   onSeek?: (tick: number) => void;
   /** Whether the timeline has the focus, which gives it Delete and Duplicate. */
   onFocus?: (focused: boolean) => void;
+  swing?: number;
+  onTempoSwing?: (change: { tempo?: number; swing?: number }) => void;
+  /** Folded to its header. */
+  collapsed?: boolean;
+  onCollapsed?: (collapsed: boolean) => void;
+  /** Under the editor rather than over it. */
+  below?: boolean;
+  onSwap?: () => void;
   /** The lanes' width before it is measured; tests have no layout. */
   initialWidth?: number;
 }) {
@@ -262,10 +278,13 @@ export const TimelineView = memo(function TimelineView({
         if (!e.currentTarget.contains(e.relatedTarget)) onFocus?.(false);
       }}
     >
-      <div className="flex h-[30px] shrink-0 items-center gap-1.5 border-b border-border">
-        <h2 className="flex-1 text-[11px] font-semibold tracking-[.05em] text-muted-foreground uppercase">
-          Song
-        </h2>
+      <PaneHeader
+        title="Song"
+        what="the song"
+        collapsed={collapsed}
+        onCollapsed={(next) => onCollapsed?.(next)}
+      >
+        {onTempoSwing && <TempoSwing tempo={bpm} swing={swing} onChange={onTempoSwing} />}
         <ToggleGroup
           aria-label="Ruler"
           spacing={1.5}
@@ -286,8 +305,20 @@ export const TimelineView = memo(function TimelineView({
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-      </div>
-      <div className="flex min-h-0 flex-col pt-3">
+        {onSwap && (
+          <button
+            type="button"
+            aria-label="Swap Song and Editor"
+            title={below ? 'Put the song above the editor' : 'Put the editor above the song'}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onSwap}
+            className="ml-1 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <Icons.ArrowsDownUpIcon size={12} />
+          </button>
+        )}
+      </PaneHeader>
+      <div className={collapsed ? 'hidden' : 'flex min-h-0 flex-col pt-3'}>
         <TimelineRuler
           ruler={ruler}
           marks={marks}
