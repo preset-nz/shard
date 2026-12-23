@@ -80,7 +80,8 @@ pub struct Plan {
     pub pool: Pool,
     /// Every patch compiled, in the patches' order.
     patches: Vec<(NodeId, PatchPlan)>,
-    /// Runtime ids by node, for patches, modulators and materials.
+    /// Runtime ids by node, for patches, modulators, materials, patterns and
+    /// clips.
     ids: BTreeMap<NodeId, u64>,
 }
 
@@ -180,7 +181,7 @@ impl Plan {
         refused
     }
 
-    /// The runtime id of a modulator or material node.
+    /// The runtime id of a node that has one.
     pub fn id_of(&self, node: NodeId) -> Option<u64> {
         self.ids.get(&node).copied()
     }
@@ -418,6 +419,19 @@ pub fn compile(tree: &Tree, plan: &mut Plan) {
         }
     }
 
+    // Patterns and clips last, so the ids above stay what they were.
+    for t in &mut plan.tracker.tracks {
+        t.pattern = t.shown.map(|n| ids.of(n));
+        for p in t.song.iter_mut().flat_map(|s| &mut s.patterns) {
+            p.id = p.node.map(|n| ids.of(n));
+        }
+    }
+    for t in tracks(tree) {
+        for c in tree_notes::clips_of(t) {
+            ids.of(c.node);
+        }
+    }
+
     plan.ids = ids.new;
 }
 
@@ -546,14 +560,16 @@ fn read_duck(t: Node<'_>, order: &[Node<'_>]) -> Duck {
     }
 }
 
-/// The shown pattern's length in sixteenths (as far as the steps reach) and
-/// its notes, and the track's song. A track with no pattern, which a file
+/// The shown pattern's length in sixteenths (as far as the steps reach), its
+/// notes and node, and the track's song. A track with no pattern, which a file
 /// from a hand or a script can be, shows 16 and holds none.
-fn read_patterns(t: Node<'_>, lanes: &[NodeId]) -> (u32, Vec<Note>, Song) {
+fn read_patterns(t: Node<'_>, lanes: &[NodeId]) -> (u32, Vec<Note>, Option<NodeId>, Song) {
     let nodes = tree_notes::patterns_of(t);
     let patterns: Vec<PatternPlan> = nodes
         .iter()
         .map(|p| PatternPlan {
+            node: Some(p.id()),
+            id: None,
             length: tree_notes::pattern_ticks(*p),
             notes: tree_notes::read_notes(*p, lanes),
         })
@@ -579,14 +595,15 @@ fn read_patterns(t: Node<'_>, lanes: &[NodeId]) -> (u32, Vec<Note>, Song) {
         ),
         None => (Track::default().length, Vec::new()),
     };
-    (length, held, Song { patterns, clips })
+    let node = shown.and_then(|p| p.node);
+    (length, held, node, Song { patterns, clips })
 }
 
 /// A drums track node as a track: the inverse of `ShardEdit::write_track`.
 /// Each lane's hits are the notes that name it, as the grid shows them.
 fn read_drums(t: Node<'_>) -> Track {
     let nodes: Vec<NodeId> = lanes(t).iter().map(|l| l.id()).collect();
-    let (length, held, song) = read_patterns(t, &nodes);
+    let (length, held, shown, song) = read_patterns(t, &nodes);
     let kit = Kit {
         on: t.value("drums.on") == Some(Value::Bool(true)),
         tune: float(&t, "drums.tune"),
@@ -608,6 +625,7 @@ fn read_drums(t: Node<'_>) -> Track {
         label: text(&t, DRUMS_LABEL).trim().to_string(),
         notes: held,
         song: Some(song),
+        shown,
         drums: Some(kit),
         ..Track::blank()
     }
@@ -627,7 +645,7 @@ pub fn read_tracker(arr: Node<'_>) -> Tracker {
                     ..read_drums(t)
                 };
             }
-            let (length, held, song) = read_patterns(t, &[]);
+            let (length, held, shown, song) = read_patterns(t, &[]);
             Track {
                 length,
                 gain: float(&t, TRACK_GAIN),
@@ -639,6 +657,8 @@ pub fn read_tracker(arr: Node<'_>) -> Tracker {
                 drums: None,
                 duck,
                 song: Some(song),
+                pattern: None,
+                shown,
             }
         })
         .collect();

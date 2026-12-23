@@ -207,7 +207,9 @@ fn removing_a_middle_track_keeps_the_later_ones_and_undo_brings_it_back() {
     );
 
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Remove Track 2"));
-    assert_eq!(r.session.tracker(), before, "back with its steps and patch");
+    // Its patterns come back under new runtime ids.
+    let back = r.session.tracker().unsung();
+    assert_eq!(back, before.unsung(), "back with its steps and patch");
     assert!(active(&r, 2));
 }
 

@@ -32,6 +32,7 @@ mod agent;
 mod agent_tests;
 #[cfg(test)]
 mod brief_tests;
+mod clips;
 mod controllers;
 mod document;
 #[cfg(test)]
@@ -919,6 +920,41 @@ fn select_track(
         state.replaced(&app, session::LoadReport::default());
     }
     Ok(())
+}
+
+/// The loop region and every track's patterns and clips, without notes.
+#[tauri::command]
+fn timeline(state: tauri::State<'_, Audio>) -> clips::Timeline {
+    state.session.timeline()
+}
+
+/// One edit to the clips, patterns or loop region (`clips::ClipEdit`): one
+/// step of Undo, and none when it changes nothing. A clip it makes or moves is
+/// selected. Answers the timeline as it now is.
+#[tauri::command]
+fn edit_clips(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Audio>,
+    edit: clips::ClipEdit,
+) -> Result<clips::Timeline, String> {
+    if state.session.edit_clips(&edit)? {
+        state.replaced(&app, session::LoadReport::default());
+    }
+    Ok(state.session.timeline())
+}
+
+/// Selects a clip and its track, or none: the track's steps show that clip's
+/// pattern. Not an edit. Read again when the current patch changed.
+#[tauri::command]
+fn select_clip(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Audio>,
+    id: Option<u64>,
+) -> Result<clips::Timeline, String> {
+    if state.session.select_clip(id)? {
+        state.replaced(&app, session::LoadReport::default());
+    }
+    Ok(state.session.timeline())
 }
 
 /// Add Track: a melody track at the end, playing the current patch, one step
@@ -2965,6 +3001,9 @@ pub fn run() {
             new_patch,
             select_patch,
             select_track,
+            timeline,
+            edit_clips,
+            select_clip,
             add_track,
             remove_track,
             add_lane,
@@ -3151,7 +3190,7 @@ mod tests {
         for key in ["tempo", "swing", "tracks"] {
             assert!(tracker.get(key).is_some(), "Tracker lost `{key}`");
         }
-        for key in ["length", "gain", "patch", "steps", "drums"] {
+        for key in ["length", "gain", "patch", "steps", "drums", "pattern"] {
             assert!(
                 tracker["tracks"][0].get(key).is_some(),
                 "Track lost `{key}`"

@@ -384,6 +384,7 @@ fn the_tracked_files_are_their_old_selves_in_the_new_shape() {
         assert!(was.upgraded && now.upgraded, "{file}");
         assert!(now.unknown.is_empty(), "{file}: {:?}", now.unknown);
         // The patch's node id is fresh on every open; all else is the same.
+        // So are the patterns' runtime ids.
         let (x, y) = (a.session.tracker(), b.session.tracker());
         assert_eq!(
             (x.tempo, x.swing, x.tracks.len()),
@@ -394,7 +395,12 @@ fn the_tracked_files_are_their_old_selves_in_the_new_shape() {
             assert_eq!(x.steps, y.steps, "{file}");
             assert_eq!(x.drums, y.drums, "{file}");
             assert_eq!((x.length, x.gain), (y.length, y.gain), "{file}");
-            assert_eq!(x.song, y.song, "{file}");
+            let song = |t: &Track| {
+                let mut song = t.song.clone().unwrap_or_default();
+                song.patterns.iter_mut().for_each(|p| p.id = None);
+                song
+            };
+            assert_eq!(song(x), song(y), "{file}");
         }
     }
 }

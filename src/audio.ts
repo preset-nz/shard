@@ -730,6 +730,11 @@ export interface Track {
   patch: number | null;
   /** Its own name ("Sub bass"); empty shows its place. Read only: a rename goes through `renameTrack`. */
   label: string;
+  /**
+   * The pattern these steps and hits are, by id; null on a track with none. Sent back with them,
+   * so steps of a pattern no longer shown are dropped.
+   */
+  pattern: number | null;
   /** Sixty-four steps, step one first. Those past `length` are kept, not played. Blank on a drums track. */
   steps: Step[];
   /** A drums track's kit; null on a melody track. */

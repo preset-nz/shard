@@ -9,6 +9,7 @@ use std::sync::Arc;
 use shard_dsp::arrangement;
 use shard_dsp::fx;
 
+use crate::clips::ClipEdit;
 use crate::tracker::{self, Tracker};
 
 /// A session with no sound card, and the engine inputs it feeds.
@@ -1085,4 +1086,315 @@ fn an_envelope_as_the_webview_sends_it_is_accepted() {
     let got = first_envelope(&r);
     assert_eq!(got.mode, "free");
     assert_eq!(got.curve, free.curve);
+}
+
+// The timeline (epic 64, story 4).
+
+const BAR: u32 = crate::object_model::BAR_TICKS;
+
+fn tree(r: &Rig) -> String {
+    r.session.read(|d| d.tree().serialise())
+}
+
+fn clip_ids(r: &Rig, track: usize) -> Vec<u64> {
+    r.session.timeline().tracks[track]
+        .clips
+        .iter()
+        .map(|c| c.id)
+        .collect()
+}
+
+/// Switches on step `k` of track 0 and sends the tracker back.
+fn press(r: &Rig, k: usize) {
+    let mut t = r.session.tracker();
+    t.tracks[0].steps[k].on = true;
+    r.session.set_tracker(t).unwrap();
+}
+
+fn on_steps(r: &Rig) -> Vec<usize> {
+    let t = r.session.tracker();
+    (0..64).filter(|&k| t.tracks[0].steps[k].on).collect()
+}
+
+/// The steps of `melody_rig`'s pattern, "A".
+const RIG_STEPS: [usize; 4] = [0, 4, 8, 12];
+
+/// Two clips of track 0, a bar each: "A" as the rig has it, then "B" with
+/// step 1 alone, none selected.
+fn two_patterns() -> Rig {
+    let r = melody_rig();
+    assert_eq!(on_steps(&r), RIG_STEPS);
+    r.session
+        .edit_clips(&ClipEdit::Add {
+            track: 0,
+            start: BAR,
+            length: BAR,
+        })
+        .unwrap();
+    press(&r, 1);
+    r.session.select_clip(None).unwrap();
+    r
+}
+
+#[test]
+fn every_clip_edit_is_one_step_and_undo_gives_back_the_same_tree() {
+    let r = two_patterns();
+    r.session.add_track(false).unwrap();
+    let [first, second] = clip_ids(&r, 0)[..] else {
+        panic!("two clips")
+    };
+    let b = r.session.timeline().tracks[0].patterns[1].id;
+    let edits = [
+        (
+            "Add Clip",
+            ClipEdit::Add {
+                track: 0,
+                start: 0,
+                length: 4 * BAR,
+            },
+        ),
+        (
+            "Move Clip",
+            ClipEdit::Move {
+                clip: second,
+                track: 0,
+                start: 0,
+            },
+        ),
+        (
+            "Move Clip",
+            ClipEdit::Move {
+                clip: second,
+                track: 1,
+                start: 0,
+            },
+        ),
+        (
+            "Resize Clip",
+            ClipEdit::Resize {
+                clip: first,
+                start: 0,
+                length: 3 * BAR,
+            },
+        ),
+        (
+            "Duplicate Clip",
+            ClipEdit::Duplicate {
+                clip: first,
+                track: Some(1),
+                start: Some(0),
+            },
+        ),
+        ("Delete Clip", ClipEdit::Delete { clip: first }),
+        (
+            "Change Pattern",
+            ClipEdit::ChangePattern {
+                clip: first,
+                pattern: Some(b),
+            },
+        ),
+        (
+            "Rename Pattern",
+            ClipEdit::Rename {
+                pattern: b,
+                label: "Turn".into(),
+            },
+        ),
+        (
+            "Set Loop",
+            ClipEdit::SetLoop {
+                start: BAR,
+                end: 2 * BAR,
+            },
+        ),
+    ];
+    let before = tree(&r);
+    let steps = r.session.history_labels().0.len();
+    for (label, edit) in edits {
+        // Undo gives the nodes back under new runtime ids, so look them up.
+        let ids = clip_ids(&r, 0);
+        let pattern = r.session.timeline().tracks[0].patterns[1].id;
+        let edit = edit
+            .try_map(|named, id| {
+                Ok(match named {
+                    crate::clips::Named::Clip if id == first => ids[0],
+                    crate::clips::Named::Clip => ids[1],
+                    crate::clips::Named::Pattern => pattern,
+                })
+            })
+            .unwrap();
+        r.session.edit_clips(&edit).unwrap();
+        assert_eq!(r.session.history_labels().0.len(), steps + 1, "{label}");
+        assert_ne!(tree(&r), before, "{label}");
+        assert_eq!(r.session.undo().unwrap().as_deref(), Some(label));
+        assert_eq!(tree(&r), before, "undoing {label}");
+    }
+    // Make Unique needs a linked pair first.
+    let linked = ClipEdit::Duplicate {
+        clip: clip_ids(&r, 0)[0],
+        track: None,
+        start: Some(2 * BAR),
+    };
+    r.session.edit_clips(&linked).unwrap();
+    let before = tree(&r);
+    let clip = clip_ids(&r, 0)[0];
+    r.session
+        .edit_clips(&ClipEdit::MakeUnique { clip })
+        .unwrap();
+    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Make Unique"));
+    assert_eq!(tree(&r), before);
+}
+
+#[test]
+fn ten_linked_clips_change_with_one_step_edit_until_made_unique() {
+    let r = melody_rig();
+    for _ in 1..10 {
+        let last = *clip_ids(&r, 0).last().unwrap();
+        r.session
+            .edit_clips(&ClipEdit::Duplicate {
+                clip: last,
+                track: None,
+                start: None,
+            })
+            .unwrap();
+    }
+    let events = |r: &Rig| r.session.tracker().tracks[0].event_count();
+    assert_eq!((clip_ids(&r, 0).len(), events(&r)), (10, 40));
+    press(&r, 1);
+    assert_eq!(events(&r), 50);
+    let third = clip_ids(&r, 0)[2];
+    r.session
+        .edit_clips(&ClipEdit::MakeUnique { clip: third })
+        .unwrap();
+    r.session.select_clip(Some(third)).unwrap();
+    press(&r, 2);
+    assert_eq!(events(&r), 51);
+}
+
+#[test]
+fn a_selected_clip_shows_its_pattern_and_changes_no_sound() {
+    let r = two_patterns();
+    assert_eq!(on_steps(&r), RIG_STEPS);
+    let (a, heard) = (r.session.tracker(), r.session.handed_voice(0));
+    let history = r.session.history_labels();
+    let second = clip_ids(&r, 0)[1];
+    r.session.select_clip(Some(second)).unwrap();
+    assert_eq!(on_steps(&r), [1]);
+    assert_ne!(r.session.tracker().tracks[0].pattern, a.tracks[0].pattern);
+    assert_eq!(r.session.handed_voice(0), heard);
+    assert_eq!(r.session.history_labels(), history, "not an edit");
+    r.session.select_clip(None).unwrap();
+    assert_eq!(on_steps(&r), RIG_STEPS);
+}
+
+#[test]
+fn a_selected_clip_that_goes_falls_back_to_the_first() {
+    let r = two_patterns();
+    let second = clip_ids(&r, 0)[1];
+    r.session.select_clip(Some(second)).unwrap();
+    r.session
+        .edit_clips(&ClipEdit::Delete { clip: second })
+        .unwrap();
+    assert_eq!(r.session.timeline().selected, None);
+    assert_eq!(on_steps(&r), RIG_STEPS);
+
+    r.session.undo().unwrap();
+    assert_eq!(r.session.timeline().selected, None, "not selected again");
+    r.session.select_clip(Some(clip_ids(&r, 0)[1])).unwrap();
+    // Undone away: the steps into B, then the clip that made it.
+    r.session.undo().unwrap();
+    r.session.undo().unwrap();
+    assert_eq!(r.session.timeline().selected, None);
+    assert_eq!(on_steps(&r), RIG_STEPS);
+    assert!(r.session.select_clip(Some(second)).is_err());
+}
+
+#[test]
+fn selecting_another_track_or_a_new_document_drops_the_clip() {
+    let r = two_patterns();
+    r.session.add_track(false).unwrap();
+    let second = clip_ids(&r, 0)[1];
+    r.session.select_clip(Some(second)).unwrap();
+    r.session.select_track(0).unwrap();
+    assert!(r.session.timeline().selected.is_some(), "its own track");
+    r.session.select_track(1).unwrap();
+    assert_eq!(r.session.timeline().selected, None);
+    assert_eq!(on_steps(&r), RIG_STEPS);
+    r.session.select_clip(Some(second)).unwrap();
+    r.session.new_document(2).unwrap();
+    assert_eq!(r.session.timeline().selected, None);
+}
+
+#[test]
+fn steps_sent_for_a_pattern_no_longer_shown_change_neither() {
+    let r = two_patterns();
+    let mut late = r.session.tracker();
+    late.tracks[0].steps[7].on = true;
+    late.tracks[0].length = 32;
+    let second = clip_ids(&r, 0)[1];
+    r.session.select_clip(Some(second)).unwrap();
+    let before = tree(&r);
+    r.session.set_tracker(late.clone()).unwrap();
+    assert_eq!(tree(&r), before);
+    // The track's own settings on the same call are still taken.
+    late.tracks[0].gain = 0.5;
+    r.session.set_tracker(late).unwrap();
+    assert_eq!(r.session.tracker().tracks[0].gain, 0.5);
+    assert_eq!(on_steps(&r), [1]);
+    r.session.select_clip(None).unwrap();
+    assert_eq!(on_steps(&r), RIG_STEPS);
+    assert_eq!(r.session.tracker().tracks[0].length, 16);
+}
+
+#[test]
+fn edits_to_two_patterns_never_share_an_undo_step() {
+    let r = two_patterns();
+    press(&r, 2);
+    let second = clip_ids(&r, 0)[1];
+    r.session.select_clip(Some(second)).unwrap();
+    press(&r, 5);
+    r.session.undo().unwrap();
+    assert_eq!(on_steps(&r), [1]);
+    r.session.select_clip(None).unwrap();
+    assert_eq!(on_steps(&r), [0, 2, 4, 8, 12]);
+}
+
+/// Track 0's clips as (start, length) in bars, and the region's end.
+fn spans(r: &Rig) -> (Vec<(u32, u32)>, u32) {
+    let t = r.session.timeline();
+    let clips = t.tracks[0]
+        .clips
+        .iter()
+        .map(|c| (c.start / BAR, c.length / BAR))
+        .collect();
+    (clips, t.loop_end / BAR)
+}
+
+fn lengthen(r: &Rig, steps: u32) {
+    let mut t = r.session.tracker();
+    t.tracks[0].length = steps;
+    r.session.set_tracker(t).unwrap();
+}
+
+#[test]
+fn a_longer_pattern_grows_clip_and_region_and_one_undo_takes_it_all_back() {
+    let r = melody_rig();
+    let before = tree(&r);
+    lengthen(&r, 32);
+    assert_eq!(spans(&r), (vec![(0, 2)], 2));
+    r.session.undo().unwrap();
+    assert_eq!(tree(&r), before);
+    assert_eq!(spans(&r), (vec![(0, 1)], 1));
+}
+
+#[test]
+fn a_clip_with_a_neighbour_in_the_way_stays_as_long_as_it_was() {
+    let r = two_patterns();
+    lengthen(&r, 32);
+    assert_eq!(spans(&r), (vec![(0, 1), (1, 1)], 1));
+    assert_eq!(r.session.tracker().tracks[0].length, 32);
+    // The selected clip's pattern has room.
+    r.session.select_clip(Some(clip_ids(&r, 0)[1])).unwrap();
+    lengthen(&r, 32);
+    assert_eq!(spans(&r), (vec![(0, 1), (1, 2)], 3));
 }

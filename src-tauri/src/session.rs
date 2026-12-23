@@ -91,12 +91,14 @@ use shard_dsp::arrangement::{self, TRACK_GAIN_DEFAULT};
 use shard_dsp::fx::{self, Kind as Fx};
 use shard_dsp::kit::{KitParams, Lane, LaneKind, KICK, MAX_LANES};
 use shard_dsp::params::{GENERATORS, PARAMS};
+use shard_dsp::schedule::TICKS_PER_STEP;
 use shard_dsp::steps::StepBank;
 use shard_dsp::{
     Alone, Duck, DuckBank, Generator, Globals, KitBank, Mix, ModSet, ParamBank, ReadingBank,
     Schedule, StepParams, KITS, VOICES,
 };
 
+use crate::clips::{self, ClipEdit, Named, Timeline, TimelineClip, TimelinePattern, TimelineTrack};
 use crate::mapping::MapRef;
 use crate::materials::{self, Pool, Wires, DRONE_NAME};
 use crate::modulation::{self, Modulation, Refused};
@@ -463,6 +465,9 @@ struct Sent {
     voices: [Voiced; VOICES],
     /// The track selected in the scene view, or none with a patch selected.
     selected_track: Option<usize>,
+    /// The clip selected on the timeline, whose pattern its track's steps
+    /// show. Like the selected track, never saved and no undo step.
+    selected_clip: Option<NodeId>,
     /// What each kit was handed, the lanes it was built, by slot, and the
     /// lane node each slot is held by.
     kits: [KitVoiced; KITS],
@@ -632,6 +637,7 @@ impl Session {
                 kit_lanes: [[None; MAX_LANES]; KITS],
                 kit_slots: [[None; MAX_LANES]; KITS],
                 selected_track: None,
+                selected_clip: None,
                 tracks: Vec::new(),
                 slots: Vec::new(),
                 mix: HashMap::new(),
@@ -682,6 +688,11 @@ impl Session {
         if let Some(Some(p)) = sent.selected_track.and_then(|t| plan.track_patches.get(t)) {
             plan.select(*p);
         }
+        // The selected clip's track shows that clip's pattern. A clip that
+        // has gone, deleted or undone away, is selected no more.
+        sent.selected_clip = sent
+            .selected_clip
+            .filter(|c| !all && show_clip(&mut plan, doc.tree(), *c));
         if all || plan.patch != sent.plan.patch {
             plan.write_patch(&self.feeds.bank);
         }
@@ -1362,6 +1373,111 @@ impl Session {
             .collect()
     }
 
+    // The timeline.
+
+    /// The loop region, and every track's patterns and clips.
+    pub fn timeline(&self) -> Timeline {
+        let doc = lock(&self.doc);
+        let sent = lock(&self.sent);
+        let plan = &sent.plan;
+        let ticks = |step: u64| step as u32 * TICKS_PER_STEP;
+        let (from, to) = plan
+            .region
+            .map_or((0, om::BAR_TICKS), |(a, b)| (ticks(a), ticks(b)));
+        let tracks = om::tracks(doc.tree())
+            .into_iter()
+            .map(|t| TimelineTrack {
+                patterns: om::notes::patterns_of(t)
+                    .into_iter()
+                    .filter_map(|p| {
+                        Some(TimelinePattern {
+                            id: plan.id_of(p.id())?,
+                            label: match p.value(om::PATTERN_LABEL) {
+                                Some(Value::Text(s)) => s,
+                                _ => String::new(),
+                            },
+                            length: om::notes::pattern_ticks(p),
+                        })
+                    })
+                    .collect(),
+                clips: om::notes::clips_of(t)
+                    .into_iter()
+                    .filter_map(|c| {
+                        Some(TimelineClip {
+                            id: plan.id_of(c.node)?,
+                            pattern: c.pattern.and_then(|p| plan.id_of(p)),
+                            start: c.start,
+                            length: c.length,
+                            offset: c.offset,
+                        })
+                    })
+                    .collect(),
+            })
+            .collect();
+        Timeline {
+            loop_start: from,
+            loop_end: to,
+            selected: sent.selected_clip.and_then(|c| plan.id_of(c)),
+            tracks,
+        }
+    }
+
+    /// Makes one edit to the clips, patterns or loop region: one undo step,
+    /// and none when it changes nothing. A clip it makes or moves is selected.
+    /// Answers whether the current patch changed with that, which the webview
+    /// reads everything again for.
+    pub fn edit_clips(&self, edit: &ClipEdit) -> Result<bool, String> {
+        let arr = self.owner("arrangement")?;
+        let found = self.read(|d| {
+            edit.try_map(|named, id| {
+                let (kind, what) = match named {
+                    Named::Clip => (om::CLIP, "clip"),
+                    Named::Pattern => (om::PATTERN, "pattern"),
+                };
+                d.projection()
+                    .node_of(id)
+                    .filter(|n| d.tree().get(*n).is_some_and(|n| n.type_name() == kind))
+                    .ok_or_else(|| format!("there is no {what} {id}"))
+            })
+        })?;
+        let (applied, _) = self.edit(found.label(), None, |tx| clips::apply(tx, arr, &found))?;
+        match applied? {
+            Some(clip) => self.select_clip_node(clip),
+            None => Ok(false),
+        }
+    }
+
+    /// Selects a clip, and its track, whose steps then show the clip's
+    /// pattern; none, the track shows its first clip's again. Not an edit.
+    /// Answers as `select_track` does.
+    pub fn select_clip(&self, id: Option<u64>) -> Result<bool, String> {
+        let Some(id) = id else {
+            let doc = lock(&self.doc);
+            lock(&self.sent).selected_clip = None;
+            self.sync(&doc, false);
+            return Ok(false);
+        };
+        let node = self
+            .read(|d| {
+                d.projection()
+                    .node_of(id)
+                    .filter(|n| d.tree().get(*n).is_some_and(|n| n.type_name() == om::CLIP))
+            })
+            .ok_or_else(|| format!("there is no clip {id}"))?;
+        self.select_clip_node(node)
+    }
+
+    fn select_clip_node(&self, clip: NodeId) -> Result<bool, String> {
+        let track = self
+            .read(|d| {
+                let on = d.tree().get(clip)?.parent()?.id();
+                om::tracks(d.tree()).iter().position(|t| t.id() == on)
+            })
+            .ok_or("that clip is on no track")?;
+        lock(&self.sent).selected_clip = Some(clip);
+        self.select_track(track)
+    }
+
     /// Takes the tempo, swing and each track's steps or grid, length, fader,
     /// kit and sidechain settings from `next`, matching tracks by place, as
     /// one step. Never adds or removes a track, and never changes what one
@@ -1369,7 +1485,13 @@ impl Session {
     /// its Depth or Release "Set Depth" or "Set Release", its Key only
     /// switch "Set Key only", and on a drums track's Tune or Decay "Set
     /// Tune" or "Set Decay", its switch "Set Drums"; anything else "Edit the
-    /// steps", coalesced per track, so edits to two tracks are two steps.
+    /// steps", coalesced per track and pattern, so edits to two tracks or two
+    /// patterns are two steps.
+    ///
+    /// Steps and hits sent for a pattern the track no longer shows (another
+    /// clip was picked while they were on their way) are dropped, with the
+    /// length: they change neither pattern. The rest of the track is taken.
+    /// A track sent with no pattern id means the one shown.
     pub fn set_tracker(&self, next: Tracker) -> Result<Tracker, String> {
         let mut next = next.sanitised();
         let now = self.tracker();
@@ -1391,7 +1513,22 @@ impl Session {
         // A writer that sends notes of its own (a sketch) is the exception:
         // those are the track's, and its steps and hits show them.
         for (a, b) in now.tracks.iter().zip(&mut next.tracks) {
-            if a.is_drums() == b.is_drums() && b.notes.is_empty() {
+            if a.is_drums() != b.is_drums() {
+                continue;
+            }
+            if b.pattern.is_some() && b.pattern != a.pattern {
+                b.length = a.length;
+                b.steps.clone_from(&a.steps);
+                b.notes.clear();
+                if let (Some(x), Some(y)) = (&a.drums, &mut b.drums) {
+                    for (was, lane) in x.lanes.iter().zip(&mut y.lanes) {
+                        lane.hits.clone_from(&was.hits);
+                    }
+                }
+            }
+            b.pattern = a.pattern;
+            b.shown = a.shown;
+            if b.notes.is_empty() {
                 b.notes.clone_from(&a.notes);
             }
         }
@@ -1399,7 +1536,9 @@ impl Session {
         // counts for nothing.
         // Nor who ducks it, which is `set_track_duck`'s.
         let differs = |a: &Track, b: &Track| {
-            (a.length, &a.steps, a.gain, &a.drums, a.duck.settings())
+            // A pattern can be a length the steps aren't set to, 3 bars say.
+            let length = tracker::snap_length(a.length);
+            (length, &a.steps, a.gain, &a.drums, a.duck.settings())
                 != (b.length, &b.steps, b.gain, &b.drums, b.duck.settings())
         };
         let changed: Vec<usize> = now
@@ -1414,10 +1553,20 @@ impl Session {
         let (label, key) = match changed.as_slice() {
             [i] if !shared => {
                 let (a, b) = (&now.tracks[*i], &next.tracks[*i]);
-                let (label, field) = one_setting(a, b).unwrap_or(("Edit the steps", "tracker"));
-                (label, format!("{field}:{i}"))
+                match one_setting(a, b) {
+                    Some((label, field)) => (label, format!("{field}:{i}")),
+                    None => (
+                        "Edit the steps",
+                        format!("tracker:{i}:{}", a.pattern.unwrap_or(0)),
+                    ),
+                }
             }
-            _ => ("Edit the steps", "tracker".to_string()),
+            _ => (
+                "Edit the steps",
+                changed.iter().fold("tracker".to_string(), |key, &i| {
+                    format!("{key}:{}", now.tracks[i].pattern.unwrap_or(0))
+                }),
+            ),
         };
         // A switch is a click, not a drag: each one its own step.
         let coalesce = (label != "Set Key only").then_some(key.as_str());
@@ -1763,7 +1912,7 @@ impl Session {
         let Some(played) = om::played_by(doc.tree(), t).map(|p| p.id()) else {
             // A drums track plays no patch: the current patch stays, and
             // nothing is auditioned while it is selected.
-            lock(&self.sent).selected_track = Some(track);
+            select_in(&mut lock(&self.sent), doc.tree(), track);
             self.sync(&doc, false);
             return Ok(false);
         };
@@ -1772,7 +1921,7 @@ impl Session {
         let ended = moved && self.end_gesture(&mut doc);
         {
             let mut sent = lock(&self.sent);
-            sent.selected_track = Some(track);
+            select_in(&mut sent, doc.tree(), track);
             sent.plan.current = Some(played);
         }
         self.sync(&doc, false);
@@ -2999,6 +3148,45 @@ impl Session {
     fn store(&self) -> MixedStore {
         MixedStore(Arc::clone(&self.pending), Arc::clone(&self.upgraded))
     }
+}
+
+/// Selects track `track`. A clip selected on another track is selected no
+/// more, so its track shows its first clip's pattern again.
+fn select_in(sent: &mut Sent, tree: &Tree, track: usize) {
+    sent.selected_track = Some(track);
+    let on = om::tracks(tree).get(track).map(|t| t.id());
+    sent.selected_clip = sent
+        .selected_clip
+        .filter(|c| tree.get(*c).and_then(|c| c.parent()).map(|t| t.id()) == on);
+}
+
+/// Makes `clip`'s pattern the one its track shows in `plan`. False when there
+/// is no such clip; one naming no pattern leaves the track as it was.
+fn show_clip(plan: &mut Plan, tree: &Tree, clip: NodeId) -> bool {
+    let Some(node) = tree.get(clip).filter(|n| n.type_name() == om::CLIP) else {
+        return false;
+    };
+    let tracks = om::tracks(tree);
+    let Some(at) = node
+        .parent()
+        .and_then(|on| tracks.iter().position(|t| t.id() == on.id()))
+    else {
+        return false;
+    };
+    let pattern = node.resolve(om::CLIP_PATTERN).map(|p| p.id());
+    let tempo = plan.tracker.tempo;
+    let Some(track) = plan.tracker.tracks.get_mut(at) else {
+        return false;
+    };
+    let found = track.song.as_ref().and_then(|s| {
+        s.patterns
+            .iter()
+            .position(|p| p.node.is_some() && p.node == pattern)
+    });
+    if let Some(i) = found {
+        track.show(i, tempo);
+    }
+    true
 }
 
 /// `tree`'s text with every track's mute and solo from `mix` written in, for

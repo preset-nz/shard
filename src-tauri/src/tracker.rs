@@ -375,6 +375,13 @@ pub struct Track {
     /// lanes' `hits` are the shown pattern's. Never sent to the webview.
     #[serde(skip)]
     pub song: Option<Song>,
+    /// The runtime id of the pattern its steps and hits are, which the
+    /// webview sends back with them: steps of a pattern no longer shown are
+    /// dropped (`Session::set_tracker`). None on a track with no pattern.
+    pub pattern: Option<u64>,
+    /// That pattern's node, where `write_track` writes them.
+    #[serde(skip)]
+    pub shown: Option<NodeId>,
 }
 
 /// A track's part of the song (epic 64).
@@ -388,6 +395,9 @@ pub struct Song {
 /// One of a track's patterns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PatternPlan {
+    /// Its node, and its runtime id, which `compile` fills in.
+    pub node: Option<NodeId>,
+    pub id: Option<u64>,
     /// In ticks.
     pub length: u32,
     pub notes: Vec<Note>,
@@ -506,6 +516,8 @@ impl Default for Track {
             drums: None,
             duck: Duck::default(),
             song: None,
+            pattern: None,
+            shown: None,
         }
     }
 }
@@ -523,6 +535,8 @@ impl Track {
             drums: None,
             duck: Duck::default(),
             song: None,
+            pattern: None,
+            shown: None,
         }
     }
 
@@ -559,6 +573,26 @@ impl Track {
                 }
             }
             None => notes::apply_steps(&mut self.notes, &self.steps, shown_at, written_at),
+        }
+    }
+
+    /// Makes pattern `i` of its song the one `length`, `steps`, `notes` and
+    /// the lanes' `hits` are, the steps as typed at `tempo_bpm`.
+    pub fn show(&mut self, i: usize, tempo_bpm: f32) {
+        let Some(p) = self.song.as_ref().and_then(|s| s.patterns.get(i)) else {
+            return;
+        };
+        self.length = (p.length / TICKS_PER_STEP).clamp(1, STEPS as u32);
+        self.notes.clone_from(&p.notes);
+        self.pattern = p.id;
+        self.shown = p.node;
+        match &mut self.drums {
+            Some(kit) => {
+                for (at, lane) in kit.lanes.iter_mut().enumerate() {
+                    lane.hits = notes::hits_view(&self.notes, at);
+                }
+            }
+            None => self.steps = notes::steps_view(&self.notes, tempo_bpm),
         }
     }
 
@@ -837,6 +871,8 @@ impl Tracker {
     pub fn unsung(mut self) -> Self {
         for t in &mut self.tracks {
             t.song = None;
+            t.pattern = None;
+            t.shown = None;
         }
         self
     }
