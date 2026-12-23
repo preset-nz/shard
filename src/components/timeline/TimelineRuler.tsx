@@ -1,5 +1,6 @@
-import { memo } from 'react';
+import { type HTMLAttributes, memo } from 'react';
 import { type PlayheadStore, usePlayhead } from './playhead';
+import { type PreviewStore, usePreview } from './TimelineGhost';
 import { HEADER_W } from './TimelineLane';
 import { type Mark, type Ruler, type Viewport, xOf } from './timelineMath';
 
@@ -16,6 +17,8 @@ export const TimelineRuler = memo(function TimelineRuler({
   loopEnd,
   playhead,
   areaRef,
+  preview,
+  gestures,
 }: {
   ruler: Ruler;
   marks: Mark[];
@@ -26,9 +29,11 @@ export const TimelineRuler = memo(function TimelineRuler({
   playhead: PlayheadStore;
   /** The scale's box, which the view measures: the lanes are as wide. */
   areaRef: React.Ref<HTMLDivElement>;
+  /** The loop region while it is being dragged. */
+  preview: PreviewStore;
+  /** The pointer's handlers, for a click to seek and a drag to set the loop. */
+  gestures: HTMLAttributes<HTMLDivElement>;
 }) {
-  const loopX = Math.max(0, xOf(loopStart, view));
-  const loopW = Math.min(width, xOf(loopEnd, view)) - loopX;
   return (
     <div className="flex h-[18px] shrink-0">
       <div
@@ -37,7 +42,14 @@ export const TimelineRuler = memo(function TimelineRuler({
       >
         {ruler === 'bars' ? 'Bars' : 'Seconds'}
       </div>
-      <div ref={areaRef} className="relative min-w-0 flex-1">
+      <div
+        ref={areaRef}
+        data-ruler
+        className="relative min-w-0 flex-1 data-[cursor=resize]:cursor-ew-resize"
+        {...gestures}
+      >
+        {/* Room above, so the thin loop bar can be taken hold of. */}
+        <div className="absolute inset-x-0 -top-2 bottom-0" />
         {marks.map((m) => {
           const x = xOf(m.tick, view);
           if (x < -0.5 || x > width) return null;
@@ -56,14 +68,7 @@ export const TimelineRuler = memo(function TimelineRuler({
             </span>
           );
         })}
-        {loopW > 0 && (
-          <div
-            data-loop
-            aria-hidden
-            className="absolute -top-[3px] h-0.5 bg-primary"
-            style={{ left: loopX, width: loopW }}
-          />
-        )}
+        <RulerLoop preview={preview} start={loopStart} end={loopEnd} view={view} width={width} />
         <RulerPlayhead store={playhead} view={view} width={width} />
       </div>
     </div>
@@ -92,5 +97,33 @@ function RulerPlayhead({
     >
       <path d="M0 0H9L4.5 6Z" />
     </svg>
+  );
+}
+
+/** The loop region's bar, where it is or where a drag would put it. */
+function RulerLoop({
+  preview,
+  start,
+  end,
+  view,
+  width,
+}: {
+  preview: PreviewStore;
+  start: number;
+  end: number;
+  view: Viewport;
+  width: number;
+}) {
+  const dragged = usePreview(preview)?.loop;
+  const x = Math.max(0, xOf(dragged?.start ?? start, view));
+  const w = Math.min(width, xOf(dragged?.end ?? end, view)) - x;
+  if (w <= 0) return null;
+  return (
+    <div
+      data-loop
+      aria-hidden
+      className="pointer-events-none absolute -top-[3px] h-0.5 bg-primary"
+      style={{ left: x, width: w }}
+    />
   );
 }

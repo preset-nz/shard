@@ -95,8 +95,8 @@ pub const MENU_CONFIG: &str = include_str!("../menu.toml");
 /// else, and held unique by a test.
 pub const SHORTCUTS: &[(&str, &str)] = &[
     ("file-new-patch", "CmdOrCtrl+Shift+N"),
-    // One Duplicate, on the selection: the pattern with the track selected,
-    // the patch with a patch selected (epic 10, story d).
+    // One Duplicate, on the selection: the clip with the timeline focused
+    // (epic 64), the patch with a patch selected (epic 10, story d).
     ("edit.duplicate", "CmdOrCtrl+D"),
     ("file-reset-sound", "CmdOrCtrl+Shift+R"),
     ("file-add-material", "CmdOrCtrl+Shift+I"),
@@ -171,6 +171,7 @@ pub fn commands(platform: Platform) -> Vec<Command> {
     let view = |id, label, section| item(id, label).menu(MenuName::View).section(section);
     let effect = |id, label| item(id, label).domain("Effect").section(1);
     let track = |id, label, section| item(id, label).domain("Track").section(section);
+    let clip = |id, label| item(id, label).domain("Clip").section(0);
     let pattern = |id, label, section| item(id, label).domain("Pattern").section(section);
     let mut all = vec![
         // First of Shard's File items, under app-kit's New, Open… and Open
@@ -248,11 +249,17 @@ pub fn commands(platform: Platform) -> Vec<Command> {
         track("lane.remove", "Remove Lane", 3).submenu("Kit"),
         track("lane.move-up", "Move Lane Up", 3).submenu("Kit"),
         track("lane.move-down", "Move Lane Down", 3).submenu("Kit"),
+        // The timeline's clips (epic 64): Add Clip at the playhead on the
+        // selected track, the others on the selected clip. No chords; Edit's
+        // Duplicate and Delete take a clip too.
+        clip("clip.add", "Add Clip"),
+        clip("clip.make-unique", "Make Unique"),
+        clip("clip.loop", "Loop Clip"),
         // The tracker's bar commands, on the step last focused.
         pattern("pattern-copy", "Copy Bar", 0),
         pattern("pattern-paste", "Paste Bar", 0),
         pattern("pattern-repeat", "Repeat Bar", 0),
-        pattern("pattern-duplicate", "Duplicate Pattern", 0),
+        pattern("pattern-duplicate", "Double Pattern", 0),
         pattern("pattern-clear", "Clear Bar", 0),
         pattern("pattern-up", "Transpose Up", 1),
         pattern("pattern-down", "Transpose Down", 1),

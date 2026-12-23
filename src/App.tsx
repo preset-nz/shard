@@ -36,11 +36,13 @@ import {
   arrangementDefs,
   auditionGrain,
   type ChainLevel,
+  type ClipEdit,
   cancelLearn,
   deletePatch,
   detectRegions,
   duplicatePatch,
   EMPTY_MAPPINGS,
+  editClips,
   editTracker,
   envelopeCurve,
   envelopeGestureApply,
@@ -111,6 +113,7 @@ import {
   renameTrack,
   resetSound,
   type SourceInfo,
+  seek,
   selectClip,
   selectPatch,
   selectTrack,
@@ -149,8 +152,11 @@ import { SceneView } from '@/components/SceneView';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { type LaneUi, StepStrip } from '@/components/StepStrip';
 import { TrackFader } from '@/components/TrackFader';
+import { editTargets, selectedClip } from '@/components/timeline/clipCommands';
+import { barFloor } from '@/components/timeline/gestures';
 import type { LaneActions } from '@/components/timeline/TimelineLane';
 import { TimelineView } from '@/components/timeline/TimelineView';
+import { BAR_TICKS } from '@/components/timeline/timelineMath';
 import { useTimelineView } from '@/components/timeline/useTimelineView';
 import {
   Select,
@@ -402,6 +408,15 @@ export default function App() {
   const timelineView = useTimelineView(tracker);
   const { playhead } = timelineView;
   const timelineActionsRef = useRef<LaneActions | null>(null);
+  // Whether the timeline has the focus: then Delete and Duplicate are the clip's.
+  const [timelineFocused, setTimelineFocused] = useState(false);
+  const editTimelineRef = useRef<(edit: ClipEdit) => void>(() => {});
+  const onTimelineEdit = useCallback((edit: ClipEdit) => editTimelineRef.current(edit), []);
+  const onTimelineSeek = useCallback((tick: number) => {
+    seek(tick).catch((e) => setError(String(e)));
+  }, []);
+  /** Backspace on the focused timeline; answers whether a clip was taken. */
+  const deleteClipRef = useRef<() => boolean>(() => false);
   const timelineActions = useMemo<LaneActions>(
     () => ({
       onSelectClip: (id) => timelineActionsRef.current?.onSelectClip(id),
@@ -1094,6 +1109,14 @@ export default function App() {
       const t = e.target as HTMLElement | null;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
 
+      // The selected clip, while the timeline has the focus.
+      if ((e.key === 'Backspace' || e.key === 'Delete') && t?.closest?.('[data-timeline]')) {
+        if (deleteClipRef.current()) {
+          e.preventDefault();
+          return;
+        }
+      }
+
       // The selected effect: Delete takes it out (moving it is the menu's
       // Alt+Up and Alt+Down). Anything else selected ignores it. Ahead of the
       // button check, because clicking a card's title focuses its button.
@@ -1205,6 +1228,22 @@ export default function App() {
       setError(String(e));
     }
   };
+  // One edit to the clips or the loop: show what Rust answered, read the
+  // steps again, and follow the selected clip to its track. Refused, the
+  // timeline stays as it was.
+  const editTimeline = async (edit: ClipEdit) => {
+    try {
+      const next = await editClips(edit);
+      timelineView.show(next);
+      const track = next.tracks.findIndex((t) => t.clips.some((c) => c.id === next.selected));
+      if (track >= 0) setSelectedTrack(track);
+      showTracker(await getTracker());
+      setPatches(await listPatches());
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  editTimelineRef.current = (edit) => void editTimeline(edit);
   // A track's *Plays* picker: one undo step, "Set Plays".
   const pickPlays = async (track: number, id: number) => {
     try {
@@ -1384,8 +1423,8 @@ export default function App() {
     }
   };
   // Edit's Rename, Duplicate and Delete act on the selection (menu
-  // standard): with the track selected Duplicate doubles the pattern, with a
-  // patch selected it copies the patch. Delete takes a selected effect, as
+  // standard): with the timeline focused Duplicate and Delete take the
+  // selected clip, with a patch selected it copies the patch. Delete takes a selected effect, as
   // Backspace does, and the patch only when nothing in it is selected, so a
   // card selected in the inspector never takes its whole patch with it.
   const currentPatch = patches.find((p) => p.current);
@@ -1396,17 +1435,35 @@ export default function App() {
   // Cmd+D reaches the menu even while a name is being typed.
   const typing = useTextFocus();
   const canRename = !typing && (patchSelected !== null || (mode === 'tracker' && tracker != null));
-  const canDuplicate = !typing && (mode === 'tracker' ? tracker !== null : patchSelected !== null);
   // With a track showing, Delete removes its selected lane (Georg,
   // 2026-10-30), or with nothing in it selected the track.
   const deletableLane = selection === null ? lane : null;
   const deletableTrack = mode === 'tracker' && selection === null && canRemoveTrack;
-  const canDelete =
-    selectedFx !== null || deletablePatch !== null || deletableLane !== null || deletableTrack;
+  const clip = selectedClip(timelineView.timeline);
+  const targets = editTargets({
+    trackView: mode === 'tracker',
+    typing,
+    timelineFocused,
+    clip,
+    patch: patchSelected !== null,
+    other:
+      selectedFx !== null || deletablePatch !== null || deletableLane !== null || deletableTrack,
+  });
+  const canDuplicate = targets.duplicate !== null;
+  const canDelete = targets.remove !== null;
+  const deleteClip = () => {
+    if (targets.remove !== 'clip' || !clip) return false;
+    void editTimeline({ op: 'delete', clip: clip.id });
+    return true;
+  };
+  deleteClipRef.current = deleteClip;
 
   // View > Zoom works on the timeline in the Track view, and in sound scaping
   // on the material waveform when it shows one.
   const timelineShown = mode === 'tracker';
+  useEffect(() => {
+    if (!timelineShown) setTimelineFocused(false);
+  }, [timelineShown]);
   const waveZoomable = mode === 'soundscape' && shownWave !== null && !blank;
   const menuRef = useRef<(id: string) => void>(() => {});
   menuRef.current = (id) => {
@@ -1490,8 +1547,11 @@ export default function App() {
           .catch((e) => setError(String(e)));
         break;
       case 'edit.duplicate':
-        if (mode === 'tracker') void editTrackerView(selectedTrack, { op: 'duplicate' });
-        else if (patchSelected) void duplicatePatchRow(patchSelected.id);
+        if (targets.duplicate === 'clip' && clip) {
+          void editTimeline({ op: 'duplicate', clip: clip.id });
+        } else if (targets.duplicate === 'patch' && patchSelected) {
+          void duplicatePatchRow(patchSelected.id);
+        }
         break;
       case 'edit.rename':
         if (lane !== null) setLaneSel({ track: selectedTrack, lane, renaming: true });
@@ -1499,10 +1559,26 @@ export default function App() {
         else if (mode === 'tracker') setRenamingTrack(selectedTrack);
         break;
       case 'edit.delete':
+        if (deleteClip()) break;
         if (node?.fx) removeEffect(node);
         else if (deletablePatch) void deletePatchRow(deletablePatch.id);
         else if (deletableLane !== null) void removeLaneRow(deletableLane);
         else if (deletableTrack) void removeTrackRow(selectedTrack);
+        break;
+      case 'clip.add':
+        if (targets.addClip) {
+          const start = barFloor(playhead.get());
+          void editTimeline({ op: 'add', track: selectedTrack, start, length: BAR_TICKS });
+        }
+        break;
+      case 'clip.make-unique':
+        if (targets.onClip && clip) void editTimeline({ op: 'make_unique', clip: clip.id });
+        break;
+      case 'clip.loop':
+        if (targets.onClip && clip) {
+          const end = clip.start + clip.length;
+          void editTimeline({ op: 'set_loop', start: clip.start, end });
+        }
         break;
       case 'track.add:melody':
         if (canAddMelody) void addTrackRow(false);
@@ -1576,6 +1652,8 @@ export default function App() {
     (tracker?.tracks ?? []).map((_, i) => trackName(tracker?.tracks ?? [], i)),
   );
   const timelineNames = useMemo<string[]>(() => JSON.parse(namesKey), [namesKey]);
+  const drumsKey = JSON.stringify((tracker?.tracks ?? []).map((t) => t.drums != null));
+  const timelineDrums = useMemo<boolean[]>(() => JSON.parse(drumsKey), [drumsKey]);
   const commandTable = useCommandTable();
   const selectedMute = meter.mix[selectedTrack]?.mute ?? false;
   const selectedSolo = meter.mix[selectedTrack]?.solo ?? false;
@@ -1587,6 +1665,9 @@ export default function App() {
       'edit.rename': canRename || (!typing && lane !== null),
       'edit.duplicate': canDuplicate,
       'edit.delete': canDelete,
+      'clip.add': targets.addClip,
+      'clip.make-unique': targets.onClip,
+      'clip.loop': targets.onClip,
       'view-zoom-in': timelineShown || waveZoomable,
       'view-zoom-out': timelineShown || waveZoomable,
       'view-zoom-fit': timelineShown || waveZoomable,
@@ -1633,6 +1714,8 @@ export default function App() {
     canRename,
     canDuplicate,
     canDelete,
+    targets.addClip,
+    targets.onClip,
     canAddMelody,
     canAddDrums,
     canRemoveTrack,
@@ -2005,6 +2088,10 @@ export default function App() {
                   playhead={playhead}
                   actions={timelineActions}
                   handle={timelineView.handle}
+                  drums={timelineDrums}
+                  onEdit={onTimelineEdit}
+                  onSeek={onTimelineSeek}
+                  onFocus={setTimelineFocused}
                 />
               </div>
             )}
