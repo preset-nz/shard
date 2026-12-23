@@ -1856,3 +1856,178 @@ fn the_tools_take_a_place_between_steps_and_do_not_require_a_step() {
         );
     }
 }
+
+// Patterns (epic 64, story 6).
+
+const BAR: u32 = crate::object_model::BAR_TICKS;
+
+/// A write of one note on `step`, to Track 1 unless `more` says otherwise.
+fn one_note(step: u32, more: Json) -> Json {
+    let mut p = json!({ "track": "Track 1", "steps": [{ "step": step, "note": 45 }] });
+    for (k, v) in more.as_object().expect("an object") {
+        p[k] = v.clone();
+    }
+    p
+}
+
+/// Track 1's patterns by name, each with the steps its notes start on, and
+/// its clips as (pattern, first bar, bars).
+type Held = (Vec<(String, Vec<u32>)>, Vec<(String, u32, u32)>);
+
+fn song_of(r: &crate::session_tests::Rig) -> Held {
+    let t = r.session.tracker();
+    let song = t.tracks[0].song.as_ref().expect("a song");
+    let mut patterns: Vec<(String, Vec<u32>)> = song
+        .patterns
+        .iter()
+        .map(|p| {
+            let steps = p.notes.iter().map(|n| n.start / 240 + 1).collect();
+            (p.label.clone(), steps)
+        })
+        .collect();
+    patterns.sort();
+    let clips = song
+        .clips
+        .iter()
+        .map(|c| {
+            (
+                song.patterns[c.pattern].label.clone(),
+                c.start / BAR + 1,
+                c.length / BAR,
+            )
+        })
+        .collect();
+    (patterns, clips)
+}
+
+fn named_steps(list: &[(&str, &[u32])]) -> Vec<(String, Vec<u32>)> {
+    list.iter()
+        .map(|(n, s)| (n.to_string(), s.to_vec()))
+        .collect()
+}
+
+/// A at bar 1 and a new B at bar 2, then a second clip of A at bar 3.
+fn two_patterns(r: &crate::session_tests::Rig) {
+    let mut d = Draft::of(&r.session).unwrap();
+    call(&mut d, "set_melody", one_note(1, json!({}))).unwrap();
+    let out = call(
+        &mut d,
+        "set_melody",
+        one_note(5, json!({ "pattern": "new" })),
+    )
+    .unwrap();
+    assert!(out.contains("new pattern, \"B\""), "{out}");
+    assert!(out.contains("from bar 2"), "{out}");
+    assert!(d.apply(&r.session, "Agent: two").unwrap());
+    let first = r.session.timeline().tracks[0].clips[0].id;
+    r.session
+        .edit_clips(&crate::clips::ClipEdit::Duplicate {
+            clip: first,
+            track: None,
+            start: Some(2 * BAR),
+        })
+        .unwrap();
+    r.session.select_clip(None).unwrap();
+}
+
+#[test]
+fn a_new_pattern_lands_after_the_last_clip_and_leaves_the_first_alone() {
+    let r = rig();
+    two_patterns(&r);
+    let (patterns, clips) = song_of(&r);
+    assert_eq!(patterns, named_steps(&[("A", &[1]), ("B", &[5])]));
+    assert_eq!(
+        clips,
+        [("A".into(), 1, 1), ("B".into(), 2, 1), ("A".into(), 3, 1)]
+    );
+
+    // One more goes after the last clip, not after B's; one undo takes it.
+    let mut d = Draft::of(&r.session).unwrap();
+    call(
+        &mut d,
+        "set_melody",
+        one_note(9, json!({ "pattern": "new", "length": 32 })),
+    )
+    .unwrap();
+    assert!(d.apply(&r.session, "Agent: three").unwrap());
+    assert_eq!(song_of(&r).1.last(), Some(&("C".to_string(), 4, 2)));
+    r.session.undo().unwrap();
+    assert_eq!(song_of(&r), (patterns, clips));
+}
+
+#[test]
+fn a_write_goes_to_the_pattern_shown_or_named_and_every_clip_of_it() {
+    let r = rig();
+    two_patterns(&r);
+    // Track 1 is selected with B's clip picked: B is written, and read.
+    let b = r.session.timeline().tracks[0].clips[1].id;
+    r.session.select_clip(Some(b)).unwrap();
+    let mut d = Draft::of(&r.session).unwrap();
+    let song = d.song();
+    assert_eq!(song["tracks"][0]["showing"], json!("B"), "{song}");
+    assert_eq!(song["tracks"][0]["steps"][0]["step"], json!(5), "{song}");
+    assert_eq!(
+        song["tracks"][0]["clips"][1],
+        json!({ "pattern": "B", "bar": 2, "bars": 1 }),
+        "{song}"
+    );
+    call(&mut d, "set_melody", one_note(7, json!({}))).unwrap();
+    assert!(d.apply(&r.session, "Agent: b").unwrap());
+    assert_eq!(
+        song_of(&r).0,
+        named_steps(&[("A", &[1]), ("B", &[7])]),
+        "the selected clip's"
+    );
+
+    // Named, in any case; the clip picked stays B's.
+    let mut d = Draft::of(&r.session).unwrap();
+    call(&mut d, "set_melody", one_note(3, json!({ "pattern": "a" }))).unwrap();
+    assert!(d.apply(&r.session, "Agent: a").unwrap());
+    assert_eq!(song_of(&r).0, named_steps(&[("A", &[3]), ("B", &[7])]));
+    assert_eq!(song_of(&r).1.len(), 3, "no clip moved");
+
+    // A letter the track hasn't got is refused with the ones it has.
+    let mut d = Draft::of(&r.session).unwrap();
+    let why = call(&mut d, "set_melody", one_note(3, json!({ "pattern": "C" }))).unwrap_err();
+    assert!(why.contains("it has A, B"), "{why}");
+    assert!(d.queue().is_empty());
+
+    // A track that isn't selected: its first clip's.
+    r.session.select_clip(Some(b)).unwrap();
+    r.session.select_track(1).unwrap();
+    let mut d = Draft::of(&r.session).unwrap();
+    call(&mut d, "set_melody", one_note(11, json!({}))).unwrap();
+    assert!(d.apply(&r.session, "Agent: first").unwrap());
+    assert_eq!(song_of(&r).0, named_steps(&[("A", &[11]), ("B", &[7])]));
+}
+
+#[test]
+fn the_make_tools_take_a_pattern_and_the_arps_shape_stays_its_own() {
+    let r = rig();
+    let mut d = Draft::of(&r.session).unwrap();
+    let bass = json!({ "track": "Track 1", "name": "Low", "key": "A", "figure": "sparse" });
+    call(&mut d, "make_bass", bass.clone()).unwrap();
+    let mut second = bass;
+    second["pattern"] = json!("new");
+    // Off the drone the first write moved to a track of its own.
+    second["track"] = json!("Low");
+    call(&mut d, "make_bass", second).unwrap();
+    let out = call(
+        &mut d,
+        "make_arp",
+        json!({ "track": "Low", "key": "A", "pattern": "up", "to_pattern": "new" }),
+    )
+    .unwrap();
+    assert!(out.contains("new pattern, \"C\""), "{out}");
+    call(
+        &mut d,
+        "make_drums",
+        json!({ "track": "Drums 1", "style": "ebm_straight", "bars": 1, "pattern": "new" }),
+    )
+    .unwrap();
+    assert_eq!(d.queue().len(), 4, "each pattern's write stays");
+    assert!(d.apply(&r.session, "Agent: patterns").unwrap());
+    let timeline = r.session.timeline();
+    let clips: Vec<usize> = timeline.tracks.iter().map(|t| t.clips.len()).collect();
+    assert_eq!(clips, [1, 2, 3], "{timeline:?}");
+}

@@ -16,7 +16,7 @@
       "id": "01M9XHP6GZA02THFP2P9GHRSZG",
       "type": "arrangement",
       "values": {
-        "arrangement.format": 2,
+        "arrangement.format": 3,
         "arrangement.tempo": 60.0
       },
       "orders": {
@@ -47,6 +47,17 @@
           "01M9XHP6GZ1TGMVHD4H4QZYAKD",
           "01M9XHP6GZQEM6KEA62P1371TD"
         ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/clip",
+      "id": "01M9XHP6GZXXS14F5KENQWC0PG",
+      "type": "clip",
+      "refs": {
+        "clip.pattern": {
+          "node": "01M9XHP6GZM86Q5M7ZVBRWWV35",
+          "path": "/arrangements/arrangement/drums/pattern"
+        }
       }
     },
     {
@@ -88,7 +99,10 @@
     {
       "path": "/arrangements/arrangement/drums/pattern",
       "id": "01M9XHP6GZM86Q5M7ZVBRWWV35",
-      "type": "pattern"
+      "type": "pattern",
+      "values": {
+        "pattern.label": "A"
+      }
     },
     {
       "path": "/arrangements/arrangement/drums/pattern/note",
@@ -171,6 +185,11 @@
       "type": "filter"
     },
     {
+      "path": "/arrangements/arrangement/timeline",
+      "id": "01M9XHP6GZA02THFP2P9GHRSZH",
+      "type": "timeline"
+    },
+    {
       "path": "/arrangements/arrangement/track",
       "id": "01M9XHP6GZM6GQZQRGZ4PATZDR",
       "type": "track",
@@ -186,9 +205,23 @@
       }
     },
     {
+      "path": "/arrangements/arrangement/track/clip",
+      "id": "01M9XHP6GZM6GQZQRGZ4PATZDS",
+      "type": "clip",
+      "refs": {
+        "clip.pattern": {
+          "node": "01M9XHP6GZXT0PWSH6SK4YTKF4",
+          "path": "/arrangements/arrangement/track/pattern"
+        }
+      }
+    },
+    {
       "path": "/arrangements/arrangement/track/pattern",
       "id": "01M9XHP6GZXT0PWSH6SK4YTKF4",
-      "type": "pattern"
+      "type": "pattern",
+      "values": {
+        "pattern.label": "A"
+      }
     },
     {
       "path": "/arrangements/arrangement/track/pattern/note",

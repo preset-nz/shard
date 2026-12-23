@@ -395,6 +395,8 @@ pub struct Song {
 /// One of a track's patterns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PatternPlan {
+    /// Its name on its track: "A".
+    pub label: String,
     /// Its node, and its runtime id, which `compile` fills in.
     pub node: Option<NodeId>,
     pub id: Option<u64>,
