@@ -54,7 +54,7 @@ export function LanePlays({
         size="sm"
         aria-label={`${lane.label} plays`}
         title="What this lane plays: a synthesised drum or a material"
-        className="h-4 w-24 px-1.5 text-[10px]"
+        className="w-26 border-transparent bg-transparent px-1.5 text-[11px] text-muted-foreground hover:border-border data-[size=sm]:h-6 dark:bg-transparent"
       >
         <SelectValue />
       </SelectTrigger>

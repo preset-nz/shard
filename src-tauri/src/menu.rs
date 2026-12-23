@@ -209,6 +209,16 @@ pub fn commands(platform: Platform) -> Vec<Command> {
         toggle("view-repeat-marks", "Repeats as Marks")
             .menu(MenuName::View)
             .section(3),
+        // The Track view's two halves: folded away, and swapped.
+        toggle("view-collapse-song", "Collapse Song")
+            .menu(MenuName::View)
+            .section(4),
+        toggle("view-collapse-editor", "Collapse Editor")
+            .menu(MenuName::View)
+            .section(4),
+        toggle("view-swap-panes", "Swap Song and Editor")
+            .menu(MenuName::View)
+            .section(4),
     ];
     if ai {
         // The session and the agent's log, in a folder, for looking into a run.

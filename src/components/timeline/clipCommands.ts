@@ -4,7 +4,7 @@
  * focus and no field does; otherwise they stay with what had them.
  */
 
-import type { Timeline, TimelineClip } from '@/audio';
+import type { Timeline, TimelineClip, TimelineTrack } from '@/audio';
 
 export function selectedClip(timeline: Timeline | null): TimelineClip | null {
   for (const t of timeline?.tracks ?? []) {
@@ -12,6 +12,20 @@ export function selectedClip(timeline: Timeline | null): TimelineClip | null {
     if (clip) return clip;
   }
   return null;
+}
+
+/** The ids of the clips on a track that play `pattern`. */
+export function clipsUsing(track: TimelineTrack | undefined, pattern: number | null): number[] {
+  if (pattern === null) return [];
+  return (track?.clips ?? []).filter((c) => c.pattern === pattern).map((c) => c.id);
+}
+
+/**
+ * The clip the editor shows: the selected one, when it is on the selected
+ * track. Null leaves the arrangement's lanes in its place.
+ */
+export function editorClipOf(timeline: Timeline | null, track: number): TimelineClip | null {
+  return timeline?.tracks[track]?.clips.find((c) => c.id === timeline.selected) ?? null;
 }
 
 export interface EditSelection {

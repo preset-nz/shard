@@ -129,6 +129,7 @@ import {
   setTrackDuck,
   setTracker,
   setTrackPatch,
+  showPage,
   type Tracker,
   type TrackerEdit,
   toggleTrackMute,
@@ -146,13 +147,15 @@ import { MaterialTree } from '@/components/MaterialTree';
 import { Meter } from '@/components/Meter';
 import { ModulatorTree } from '@/components/ModulatorTree';
 import { NodeCard } from '@/components/NodeCard';
+import { PaneHeader } from '@/components/PaneHeader';
 import type { ParamRowContext } from '@/components/ParamRow';
 import { PatchPreview } from '@/components/PatchPreview';
+import { PatternEditor } from '@/components/PatternEditor';
 import { SceneView } from '@/components/SceneView';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { type LaneUi, StepStrip } from '@/components/StepStrip';
 import { TrackFader } from '@/components/TrackFader';
-import { editTargets, selectedClip } from '@/components/timeline/clipCommands';
+import { editorClipOf, editTargets, selectedClip } from '@/components/timeline/clipCommands';
 import { barFloor } from '@/components/timeline/gestures';
 import type { LaneActions } from '@/components/timeline/TimelineLane';
 import { TimelineView } from '@/components/timeline/TimelineView';
@@ -199,6 +202,20 @@ import { agentDump, agentEnabled, copyText } from './lib/agent';
  * cloud you see at once.
  */
 const GRAIN_SCROLLBACK = 200;
+/** The Pattern menu's commands on the steps shown: `StepStrip` runs them. */
+const PATTERN_COMMANDS = [
+  'copy',
+  'paste',
+  'repeat',
+  'duplicate',
+  'clear',
+  'up',
+  'down',
+  'octave-up',
+  'octave-down',
+  'rotate-back',
+  'rotate-forward',
+].map((id) => `pattern-${id}`);
 
 /**
  * What the middle shows: a track's steps (`tracker`) or a patch's lanes
@@ -407,6 +424,27 @@ export default function App() {
   // actions keep one identity, so the lanes do not render with every poll.
   const timelineView = useTimelineView(tracker);
   const { playhead } = timelineView;
+  // The Track view's two halves (epic 64): each folds away, and they swap.
+  // How the window is laid out, so remembered and no part of the document.
+  const [songCollapsed, setSongCollapsed] = usePersistedState('shard.track.songCollapsed', false);
+  const [editorCollapsed, setEditorCollapsed] = usePersistedState(
+    'shard.track.editorCollapsed',
+    false,
+  );
+  const [editorOnTop, setEditorOnTop] = usePersistedState('shard.track.editorOnTop', false);
+  /** The selected clip, on the selected track: its pattern is what the editor shows. */
+  const editorClip = editorClipOf(timelineView.timeline, selectedTrack);
+  // The steps are on screen: the Pattern menu and a selected lane are theirs.
+  const editorShown = mode === 'tracker' && editorClip !== null && !editorCollapsed;
+  const trackerRef = useRef(tracker);
+  trackerRef.current = tracker;
+  const changeTempoSwing = useCallback(
+    (change: { tempo?: number; swing?: number }) => {
+      if (trackerRef.current) void changeTracker({ ...trackerRef.current, ...change });
+    },
+    [changeTracker],
+  );
+  const swapPanes = useCallback(() => setEditorOnTop((v) => !v), [setEditorOnTop]);
   const timelineActionsRef = useRef<LaneActions | null>(null);
   // Whether the timeline has the focus: then Delete and Duplicate are the clip's.
   const [timelineFocused, setTimelineFocused] = useState(false);
@@ -415,6 +453,8 @@ export default function App() {
   const onTimelineSeek = useCallback((tick: number) => {
     seek(tick).catch((e) => setError(String(e)));
   }, []);
+  /** Escape in the Track view: deselects the clip, and answers whether one was. */
+  const deselectClipRef = useRef<() => boolean>(() => false);
   /** Backspace on the focused timeline; answers whether a clip was taken. */
   const deleteClipRef = useRef<() => boolean>(() => false);
   const timelineActions = useMemo<LaneActions>(
@@ -1131,6 +1171,17 @@ export default function App() {
           return;
         }
       }
+      // Escape leaves the editor for the lanes, from one of its cells too. A
+      // field, a drag and an open menu or list have had theirs first.
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !t?.closest?.('[role="menu"], [role="listbox"], [role="dialog"]') &&
+        deselectClipRef.current()
+      ) {
+        e.preventDefault();
+        return;
+      }
       if (t?.tagName === 'BUTTON') return;
 
       // Deselect all. The inspector empties with it. A row waiting for a
@@ -1216,7 +1267,7 @@ export default function App() {
   };
   // A click on a clip: it and its track are selected, and the steps below
   // show its pattern.
-  const selectTimelineClip = async (id: number) => {
+  const selectTimelineClip = async (id: number | null) => {
     try {
       const next = await selectClip(id);
       timelineView.show(next);
@@ -1244,6 +1295,19 @@ export default function App() {
     }
   };
   editTimelineRef.current = (edit) => void editTimeline(edit);
+  deselectClipRef.current = () => {
+    if (mode !== 'tracker' || editorClip === null) return false;
+    void selectTimelineClip(null);
+    return true;
+  };
+  // Another four bars of a long pattern.
+  const turnPage = async (first: number) => {
+    try {
+      showTracker(await showPage(first));
+    } catch (e) {
+      setError(String(e));
+    }
+  };
   // A track's *Plays* picker: one undo step, "Set Plays".
   const pickPlays = async (track: number, id: number) => {
     try {
@@ -1317,7 +1381,7 @@ export default function App() {
   // one undo step named for the lane; Rust refuses a ninth lane.
   const shownLanes = tracker?.tracks[selectedTrack]?.drums?.lanes.length ?? null;
   const lane =
-    mode === 'tracker' &&
+    editorShown &&
     shownLanes !== null &&
     laneSel?.track === selectedTrack &&
     laneSel.lane < shownLanes
@@ -1499,6 +1563,15 @@ export default function App() {
         break;
       case 'view-repeat-marks':
         timelineView.setRepeats((r) => (r === 'blocks' ? 'marks' : 'blocks'));
+        break;
+      case 'view-collapse-song':
+        setSongCollapsed((v) => !v);
+        break;
+      case 'view-collapse-editor':
+        setEditorCollapsed((v) => !v);
+        break;
+      case 'view-swap-panes':
+        swapPanes();
         break;
       case 'app.settings':
         setSettingsOpen(true);
@@ -1683,7 +1756,11 @@ export default function App() {
       'lane.move-down': lane !== null && lane < (shownLanes ?? 0) - 1,
       'track.mute': mode === 'tracker',
       'track.solo': mode === 'tracker',
-      'pattern-repeat': canRepeatBar,
+      ...Object.fromEntries(PATTERN_COMMANDS.map((id) => [id, editorShown])),
+      'pattern-repeat': editorShown && canRepeatBar,
+      'view-collapse-song': mode === 'tracker',
+      'view-collapse-editor': mode === 'tracker',
+      'view-swap-panes': mode === 'tracker',
       // Opt+arrows are the caret's in a text field, so they pass through there.
       'fx-earlier': !typing && fxSelected,
       'fx-later': !typing && fxSelected,
@@ -1696,6 +1773,9 @@ export default function App() {
       'track.mute': mode === 'tracker' && selectedMute,
       'track.solo': mode === 'tracker' && selectedSolo,
       'view-agent': showAgent,
+      'view-collapse-song': songCollapsed,
+      'view-collapse-editor': editorCollapsed,
+      'view-swap-panes': editorOnTop,
       'view-ruler-seconds': timelineView.ruler === 'seconds',
       'view-repeat-marks': timelineView.repeats === 'marks',
     };
@@ -1732,6 +1812,10 @@ export default function App() {
     aiOk,
     waveZoomable,
     canRepeatBar,
+    editorShown,
+    songCollapsed,
+    editorCollapsed,
+    editorOnTop,
     timelineShown,
     timelineView.ruler,
     timelineView.repeats,
@@ -1783,6 +1867,103 @@ export default function App() {
     onMapMidi: (id, control) => void mapMidi(id, control).catch((e) => setError(String(e))),
     onForgetMidi: (id) => void forgetMidi(id).catch((e) => setError(String(e))),
   };
+
+  /** One track's card: in the arrangement's lanes, and in the inspector under the editor. */
+  const trackFader = (i: number, inLanes = true) => {
+    const t = tracker?.tracks[i];
+    if (!tracker || !t) return null;
+    const change = (patch: Partial<typeof t>) =>
+      void changeTracker({
+        ...tracker,
+        tracks: tracker.tracks.map((x, j) => (j === i ? { ...x, ...patch } : x)),
+      });
+    return (
+      <TrackFader
+        key={i}
+        name={trackName(tracker.tracks, i)}
+        detail={patches.find((p) => p.id === t.patch)?.name}
+        kit={t.drums}
+        onKit={(drums) => change({ drums })}
+        gain={t.gain}
+        duck={t.duck}
+        keys={tracker.tracks
+          .map((_, j) => ({ place: j, name: trackName(tracker.tracks, j) }))
+          .filter((k) => k.place !== i)}
+        onDuckedBy={(key) => void pickDuckedBy(i, key)}
+        onDuck={(duck) => change({ duck })}
+        selected={inLanes && selectedTrack === i && selection === null}
+        mix={meter.mix[i]}
+        onMute={() => void toggleMute(i)}
+        onSolo={() => void toggleSolo(i)}
+        onSelect={() => void selectTrackRow(i)}
+        onGain={(gain) => change({ gain })}
+      />
+    );
+  };
+  /* The work area. A click anywhere but on a card deselects, including a
+    lane's empty space below its cards; Escape does the same from the
+    keyboard. Sound scaping shows the patch's nodes; the tracker shows the
+    arrangement's, the same three lanes with the patches first (Georg,
+    2026-09-26). Selecting a card shows it in the inspector in either mode. */
+  const workArea = defs && (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape deselects from the keyboard
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape deselects from the keyboard
+    <div
+      className="grid min-h-0 flex-1 grid-cols-3 content-start gap-4 overflow-y-auto"
+      onClick={(e) => {
+        // Clicks from a menu's portal bubble here through React; only the work area's own count.
+        if (!e.currentTarget.contains(e.target as Node)) return;
+        if (!(e.target as Element).closest('[data-node-card]')) clear();
+      }}
+    >
+      {(mode === 'tracker' ? ARRANGEMENT_LANES : LANES).map((lane) => (
+        <section key={lane.id} className="flex min-w-0 flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              {lane.label}
+            </h2>
+            {lane.id === 'process' && (
+              <AddMenu title="Add an effect" choices={addChoices} onAdd={addEffect} />
+            )}
+          </div>
+          {/* The tracker's Patches lane: every track's fader first,
+              a melody track labelled by the patch it plays, a drums
+              track with its kit's switch, Tune and Decay. */}
+          {mode === 'tracker' &&
+            lane.id === 'generate' &&
+            tracker?.tracks.map((_, i) => trackFader(i))}
+          {(() => {
+            // The sections, drawn at their defaults until a write
+            // makes them, and the chain in its order: in signal
+            // order, so a patch's envelope, filter and ladder come
+            // before its effects, and the arrangement's chain
+            // before its filter.
+            const sections = (mode === 'tracker' ? ARRANGEMENT_NODES : NODES)
+              .filter((n: NodeInfo) => n.lane === lane.id && !n.fx)
+              // A generator the patch lacks has no card; the tree adds it.
+              .filter((n: NodeInfo) => mode === 'tracker' || !absent.has(n.id));
+            const effects = lane.id === 'process' ? chain : [];
+            return mode === 'tracker' ? [...effects, ...sections] : [...sections, ...effects];
+          })().map((node) => (
+            <NodeCard
+              key={node.id}
+              node={node}
+              defs={defs}
+              values={values}
+              ctx={panelCtx}
+              selected={selection?.kind === 'node' && selection.id === node.id}
+              onSelect={() => select({ kind: 'node', id: node.id })}
+              onError={setError}
+              onNote={setNote}
+              onPresetApplied={refreshMod}
+              onMove={node.fx ? (by) => moveEffect(node, by) : undefined}
+              onRemove={node.fx ? () => removeEffect(node) : undefined}
+            />
+          ))}
+        </section>
+      ))}
+    </div>
+  );
 
   return (
     <SnackbarProvider>
@@ -2075,7 +2256,15 @@ export default function App() {
           <main className="flex min-w-0 flex-1 flex-col gap-4 p-4">
             {timelineShown && tracker && timelineView.timeline && (
               // Out to the column's edges above: its header is the column's top.
-              <div className="-mt-3 flex max-h-[45%] min-h-24 shrink-0 flex-col">
+              <div
+                className={`flex flex-col ${editorOnTop ? 'order-2' : 'order-1 -mt-3'} ${
+                  songCollapsed
+                    ? 'shrink-0'
+                    : editorCollapsed
+                      ? 'min-h-0 flex-1'
+                      : 'max-h-[45%] min-h-24 shrink-0'
+                }`}
+              >
                 <TimelineView
                   timeline={timelineView.timeline}
                   names={timelineNames}
@@ -2092,6 +2281,12 @@ export default function App() {
                   onEdit={onTimelineEdit}
                   onSeek={onTimelineSeek}
                   onFocus={setTimelineFocused}
+                  swing={tracker.swing}
+                  onTempoSwing={changeTempoSwing}
+                  collapsed={songCollapsed}
+                  onCollapsed={setSongCollapsed}
+                  below={editorOnTop}
+                  onSwap={swapPanes}
                 />
               </div>
             )}
@@ -2309,7 +2504,11 @@ export default function App() {
             {/* The patch only: the tracker's preview may be something else. */}
             {mode === 'soundscape' && <PatchPreview preview={preview} busy={previewBusy} />}
 
-            <div className="flex items-center gap-6 text-xs text-muted-foreground">
+            <div
+              className={`flex items-center gap-6 text-xs text-muted-foreground ${
+                mode === 'tracker' ? 'order-3' : ''
+              }`}
+            >
               <Meter peak={meter.peak} reduction={meter.reduction} />
               <span title="Concurrent grains. Roughly density x grain length.">
                 {meter.grains} grains
@@ -2340,151 +2539,96 @@ export default function App() {
               )}
             </div>
 
-            {mode === 'tracker' && tracker && (
-              <StepStrip
-                tracker={tracker}
-                index={selectedTrack}
-                step={meter.steps[selectedTrack] ?? -1}
-                // The current patch is the selected track's.
-                root={pool.materials.find((m) => m.id === pool.wires.material)?.root ?? null}
-                patches={patches}
-                onPlays={(id) => void pickPlays(selectedTrack, id)}
-                materials={pool.materials}
-                onLanePlays={(lane, kind, material) =>
-                  void pickLanePlays(selectedTrack, lane, kind, material)
-                }
-                onEdit={(edit) => void editTrackerView(selectedTrack, edit)}
-                onChange={(next) => void changeTracker(next)}
-                lanes={laneUi}
-              />
-            )}
+            {mode === 'soundscape' && workArea}
 
-            {/* The work area. A click anywhere but on a card deselects,
-              including a lane's empty space below its cards; Escape does the
-              same from the keyboard. Sound scaping shows the patch's nodes;
-              the tracker shows the arrangement's, the same three lanes with
-              the patches first (Georg, 2026-09-26). Selecting a card shows
-              it in the inspector in either mode. */}
-            {defs && (
-              // biome-ignore lint/a11y/noStaticElementInteractions: Escape deselects from the keyboard
-              // biome-ignore lint/a11y/useKeyWithClickEvents: Escape deselects from the keyboard
+            {/* The Track view's lower half: the selected clip's editor, and
+              with no clip selected the arrangement's lanes (guess 8). */}
+            {mode === 'tracker' && tracker && (
               <div
-                className="grid min-h-0 flex-1 grid-cols-3 content-start gap-4 overflow-y-auto"
-                onClick={(e) => {
-                  // Clicks from a menu's portal bubble here through React; only the work area's own count.
-                  if (!e.currentTarget.contains(e.target as Node)) return;
-                  if (!(e.target as Element).closest('[data-node-card]')) clear();
-                }}
+                className={`flex flex-col ${editorOnTop ? 'order-1 -mt-3' : 'order-2'} ${
+                  editorCollapsed ? 'shrink-0' : 'min-h-0 flex-1'
+                }`}
               >
-                {(mode === 'tracker' ? ARRANGEMENT_LANES : LANES).map((lane) => (
-                  <section key={lane.id} className="flex min-w-0 flex-col gap-2">
-                    <div className="flex items-center justify-between">
-                      <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        {lane.label}
-                      </h2>
-                      {lane.id === 'process' && (
-                        <AddMenu title="Add an effect" choices={addChoices} onAdd={addEffect} />
-                      )}
-                    </div>
-                    {/* The tracker's Patches lane: every track's fader first,
-                      a melody track labelled by the patch it plays, a drums
-                      track with its kit's switch, Tune and Decay. */}
-                    {mode === 'tracker' &&
-                      lane.id === 'generate' &&
-                      tracker?.tracks.map((t, i) => (
-                        <TrackFader
-                          // biome-ignore lint/suspicious/noArrayIndexKey: a track is its place
-                          key={i}
-                          name={trackName(tracker.tracks, i)}
-                          detail={patches.find((p) => p.id === t.patch)?.name}
-                          kit={t.drums}
-                          onKit={(drums) =>
-                            void changeTracker({
-                              ...tracker,
-                              tracks: tracker.tracks.map((x, j) => (j === i ? { ...x, drums } : x)),
-                            })
-                          }
-                          gain={t.gain}
-                          duck={t.duck}
-                          keys={tracker.tracks
-                            .map((_, j) => ({ place: j, name: trackName(tracker.tracks, j) }))
-                            .filter((k) => k.place !== i)}
-                          onDuckedBy={(key) => void pickDuckedBy(i, key)}
-                          onDuck={(duck) =>
-                            void changeTracker({
-                              ...tracker,
-                              tracks: tracker.tracks.map((x, j) => (j === i ? { ...x, duck } : x)),
-                            })
-                          }
-                          selected={selectedTrack === i && selection === null}
-                          mix={meter.mix[i]}
-                          onMute={() => void toggleMute(i)}
-                          onSolo={() => void toggleSolo(i)}
-                          onSelect={() => void selectTrackRow(i)}
-                          onGain={(gain) =>
-                            void changeTracker({
-                              ...tracker,
-                              tracks: tracker.tracks.map((x, j) => (j === i ? { ...x, gain } : x)),
-                            })
-                          }
-                        />
-                      ))}
-                    {(() => {
-                      // The sections, drawn at their defaults until a write
-                      // makes them, and the chain in its order: in signal
-                      // order, so a patch's envelope, filter and ladder come
-                      // before its effects, and the arrangement's chain
-                      // before its filter.
-                      const sections = (mode === 'tracker' ? ARRANGEMENT_NODES : NODES)
-                        .filter((n: NodeInfo) => n.lane === lane.id && !n.fx)
-                        // A generator the patch lacks has no card; the tree adds it.
-                        .filter((n: NodeInfo) => mode === 'tracker' || !absent.has(n.id));
-                      const effects = lane.id === 'process' ? chain : [];
-                      return mode === 'tracker'
-                        ? [...effects, ...sections]
-                        : [...sections, ...effects];
-                    })().map((node) => (
-                      <NodeCard
-                        key={node.id}
-                        node={node}
-                        defs={defs}
-                        values={values}
-                        ctx={panelCtx}
-                        selected={selection?.kind === 'node' && selection.id === node.id}
-                        onSelect={() => select({ kind: 'node', id: node.id })}
-                        onError={setError}
-                        onNote={setNote}
-                        onPresetApplied={refreshMod}
-                        onMove={node.fx ? (by) => moveEffect(node, by) : undefined}
-                        onRemove={node.fx ? () => removeEffect(node) : undefined}
-                      />
-                    ))}
-                  </section>
-                ))}
+                {editorClip && timelineView.timeline ? (
+                  <PatternEditor
+                    name={trackName(tracker.tracks, selectedTrack)}
+                    drums={tracker.tracks[selectedTrack]?.drums != null}
+                    track={tracker.tracks[selectedTrack] ?? tracker.tracks[0]}
+                    timeline={timelineView.timeline.tracks[selectedTrack]}
+                    clip={editorClip}
+                    patches={patches}
+                    onPlays={(id) => void pickPlays(selectedTrack, id)}
+                    onEdit={onTimelineEdit}
+                    onLength={(length) =>
+                      void changeTracker({
+                        ...tracker,
+                        tracks: tracker.tracks.map((t, i) =>
+                          i === selectedTrack ? { ...t, length } : t,
+                        ),
+                      })
+                    }
+                    onPage={(first) => void turnPage(first)}
+                    collapsed={editorCollapsed}
+                    onCollapsed={setEditorCollapsed}
+                  >
+                    <StepStrip
+                      tracker={tracker}
+                      index={selectedTrack}
+                      step={meter.steps[selectedTrack] ?? -1}
+                      // The current patch is the selected track's.
+                      root={pool.materials.find((m) => m.id === pool.wires.material)?.root ?? null}
+                      materials={pool.materials}
+                      onLanePlays={(lane, kind, material) =>
+                        void pickLanePlays(selectedTrack, lane, kind, material)
+                      }
+                      onEdit={(edit) => void editTrackerView(selectedTrack, edit)}
+                      onChange={(next) => void changeTracker(next)}
+                      onPage={(first) => void turnPage(first)}
+                      lanes={laneUi}
+                    />
+                  </PatternEditor>
+                ) : (
+                  <>
+                    <PaneHeader
+                      title="Arrangement"
+                      what="the editor"
+                      collapsed={editorCollapsed}
+                      onCollapsed={setEditorCollapsed}
+                    />
+                    {!editorCollapsed && (
+                      <div className="flex min-h-0 flex-1 flex-col pt-3">{workArea}</div>
+                    )}
+                  </>
+                )}
               </div>
             )}
 
-            {showDebugger && (
-              <GrainInspector
-                grains={grains}
-                frozen={frozen}
-                selected={picked}
-                playing={meter.playing}
-                auditioning={meter.auditioning}
-                sampleRate={shownWave?.sample_rate ?? 48000}
-                windowNames={defs?.find((d) => d.id === 'grain.window')?.step_names ?? []}
-                onFreeze={setFrozen}
-                onClear={() => {
-                  setGrains([]);
-                  setPicked(null);
-                }}
-                onSelect={(g) => void doAudition(g)}
-              />
-            )}
+            <div className={mode === 'tracker' ? 'order-4' : 'contents'}>
+              {showDebugger && (
+                <GrainInspector
+                  grains={grains}
+                  frozen={frozen}
+                  selected={picked}
+                  playing={meter.playing}
+                  auditioning={meter.auditioning}
+                  sampleRate={shownWave?.sample_rate ?? 48000}
+                  windowNames={defs?.find((d) => d.id === 'grain.window')?.step_names ?? []}
+                  onFreeze={setFrozen}
+                  onClear={() => {
+                    setGrains([]);
+                    setPicked(null);
+                  }}
+                  onSelect={(g) => void doAudition(g)}
+                />
+              )}
+            </div>
           </main>
 
           <div className="flex w-80 shrink-0 flex-col border-l border-border">
             <aside className="min-h-0 flex-1 overflow-y-auto">
+              {/* The pattern and the faders are not on screen together, so the
+                selected track's comes along (guess 8). */}
+              {editorShown && <div className="p-3 pb-0">{trackFader(selectedTrack, false)}</div>}
               {defs ? (
                 <Inspector
                   selection={selection}

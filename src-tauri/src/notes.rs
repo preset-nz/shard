@@ -21,10 +21,11 @@ use shard_dsp::steps::{HOLD_MAX, PITCH_RANGE, STEPS, VELOCITY_MAX};
 
 use crate::tracker::{Note, Step, BAR};
 
-/// The step a note start is in reach of, if any.
+/// The step a note start is in reach of, if any, counted from the pattern's
+/// start.
 pub fn step_in_reach(start: u32) -> Option<usize> {
     let k = ((start + TICKS_PER_STEP / 2) / TICKS_PER_STEP) as usize;
-    (k < STEPS && start.abs_diff(k as u32 * TICKS_PER_STEP) <= REACH).then_some(k)
+    (start.abs_diff(k as u32 * TICKS_PER_STEP) <= REACH).then_some(k)
 }
 
 /// The step a note counts as being on for a whole-pattern edit: the one it
@@ -38,15 +39,20 @@ fn is_melody(n: &Note) -> bool {
     n.lane.is_none()
 }
 
-/// For each step, the index in `notes` of the note it shows among those
-/// `keep` takes: the earliest in reach, the lowest pitch on a tie.
-pub fn chosen(notes: &[Note], keep: impl Fn(&Note) -> bool) -> Vec<Option<usize>> {
+/// For each of the `STEPS` steps from `first`, the index in `notes` of the
+/// note it shows among those `keep` takes: the earliest in reach, the lowest
+/// pitch on a tie.
+pub fn chosen(notes: &[Note], first: u32, keep: impl Fn(&Note) -> bool) -> Vec<Option<usize>> {
+    let first = first as usize;
     let mut out: Vec<Option<usize>> = vec![None; STEPS];
     for (i, n) in notes.iter().enumerate() {
         if !keep(n) {
             continue;
         }
-        let Some(k) = step_in_reach(n.start) else {
+        let Some(k) = step_in_reach(n.start)
+            .and_then(|k| k.checked_sub(first))
+            .filter(|k| *k < STEPS)
+        else {
             continue;
         };
         let better = out[k].is_none_or(|j| {
@@ -81,20 +87,25 @@ pub fn step_of(n: &Note, k: usize, tempo_bpm: f32) -> Step {
     }
 }
 
-/// A melody track's steps, read out of its notes: `STEPS` of them, a step no
-/// note is in reach of left blank.
-pub fn steps_view(notes: &[Note], tempo_bpm: f32) -> Vec<Step> {
-    chosen(notes, is_melody)
+/// A melody track's steps, read out of its notes: `STEPS` of them from step
+/// `first`, a step no note is in reach of left blank.
+pub fn steps_view(notes: &[Note], first: u32, tempo_bpm: f32) -> Vec<Step> {
+    chosen(notes, first, is_melody)
         .iter()
         .enumerate()
-        .map(|(k, c)| c.map_or_else(Step::default, |i| step_of(&notes[i], k, tempo_bpm)))
+        .map(|(k, c)| {
+            c.map_or_else(Step::default, |i| {
+                step_of(&notes[i], first as usize + k, tempo_bpm)
+            })
+        })
         .collect()
 }
 
 /// A drums lane's hits, read out of the notes that name its place: a
-/// velocity for each of `STEPS` steps, 0 where it doesn't hit.
-pub fn hits_view(notes: &[Note], lane: usize) -> Vec<u8> {
-    chosen(notes, |n| n.lane == Some(lane))
+/// velocity for each of the `STEPS` steps from `first`, 0 where it doesn't
+/// hit.
+pub fn hits_view(notes: &[Note], first: u32, lane: usize) -> Vec<u8> {
+    chosen(notes, first, |n| n.lane == Some(lane))
         .iter()
         .map(|c| c.map_or(0, |i| notes[i].velocity))
         .collect()
@@ -111,22 +122,30 @@ pub fn sort(notes: &mut [Note]) {
     notes.sort_by_key(order_key);
 }
 
-/// Makes the melody notes show `steps`. Only a step whose view differs from
+/// Makes the melody notes show `steps` from step `first`; a note outside
+/// those `STEPS` steps is never touched. Only a step whose view differs from
 /// what is wanted is touched, and only the fields that differ: a hold or a
 /// nudge that wasn't edited keeps its exact ticks. The view is compared at
 /// `shown_at`, the tempo the steps were read at; a nudge being written is
 /// typed at `written_at`.
-pub fn apply_steps(notes: &mut Vec<Note>, steps: &[Step], shown_at: f32, written_at: f32) {
-    let pick = chosen(notes, is_melody);
+pub fn apply_steps(
+    notes: &mut Vec<Note>,
+    first: u32,
+    steps: &[Step],
+    shown_at: f32,
+    written_at: f32,
+) {
+    let pick = chosen(notes, first, is_melody);
     let blank = Step::default();
     let mut dead = vec![false; notes.len()];
     let mut added = Vec::new();
     for (k, pick) in pick.iter().enumerate() {
         let want = steps.get(k).copied().unwrap_or(blank);
-        let at = (k as u32 * TICKS_PER_STEP) as i64;
+        let step = first as usize + k;
+        let at = (step as u32 * TICKS_PER_STEP) as i64;
         match *pick {
             Some(i) => {
-                let have = step_of(&notes[i], k, shown_at);
+                let have = step_of(&notes[i], step, shown_at);
                 if have == want {
                     continue;
                 }
@@ -163,8 +182,8 @@ pub fn apply_steps(notes: &mut Vec<Note>, steps: &[Step], shown_at: f32, written
 }
 
 /// Makes the hits on `lane` show `hits`, as `apply_steps` does.
-pub fn apply_hits(notes: &mut Vec<Note>, lane: usize, hits: &[u8]) {
-    let pick = chosen(notes, |n| n.lane == Some(lane));
+pub fn apply_hits(notes: &mut Vec<Note>, first: u32, lane: usize, hits: &[u8]) {
+    let pick = chosen(notes, first, |n| n.lane == Some(lane));
     let mut dead = vec![false; notes.len()];
     let mut added = Vec::new();
     for (k, pick) in pick.iter().enumerate() {
@@ -177,7 +196,7 @@ pub fn apply_hits(notes: &mut Vec<Note>, lane: usize, hits: &[u8]) {
             (Some(i), 0) => dead[i] = true,
             (Some(i), v) => notes[i].velocity = v,
             (None, v) => added.push(Note {
-                start: k as u32 * TICKS_PER_STEP,
+                start: (first + k as u32) * TICKS_PER_STEP,
                 velocity: v,
                 lane: Some(lane),
                 ..Note::default()
@@ -212,7 +231,7 @@ pub fn keep_nodes(old: &[Note], new: &mut [Note]) {
 /// notes listed.
 pub fn steps_tell_all(notes: &[Note], steps: &[Step], tempo_bpm: f32) -> bool {
     let mut made = Vec::new();
-    apply_steps(&mut made, steps, tempo_bpm, tempo_bpm);
+    apply_steps(&mut made, 0, steps, tempo_bpm, tempo_bpm);
     let mut have: Vec<Note> = notes.iter().filter(|n| is_melody(n)).copied().collect();
     sort(&mut have);
     made == have
@@ -222,7 +241,7 @@ pub fn steps_tell_all(notes: &[Note], steps: &[Step], tempo_bpm: f32) -> bool {
 pub fn hits_tell_all(notes: &[Note], lanes: &[&[u8]]) -> bool {
     let mut made = Vec::new();
     for (place, hits) in lanes.iter().enumerate() {
-        apply_hits(&mut made, place, hits);
+        apply_hits(&mut made, 0, place, hits);
     }
     let mut have: Vec<Note> = notes.iter().filter(|n| n.lane.is_some()).copied().collect();
     sort(&mut have);
@@ -316,16 +335,27 @@ fn shifted(n: &Note, by: i64) -> Note {
     }
 }
 
+/// `owner` within a pattern of `steps` steps: a note just short of its end,
+/// in reach of the step past it, is on its last step.
+fn owner_within(start: u32, steps: usize) -> usize {
+    let k = owner(start);
+    if k == steps && start < steps as u32 * TICKS_PER_STEP {
+        k - 1
+    } else {
+        k
+    }
+}
+
 /// Plays the first `steps` steps twice: the notes of steps `steps..2 × steps`
 /// become copies of those of `0..steps`.
 pub fn duplicate(notes: &mut Vec<Note>, steps: usize) {
     let by = (steps as u32 * TICKS_PER_STEP) as i64;
     let copies: Vec<Note> = notes
         .iter()
-        .filter(|n| is_melody(n) && owner(n.start) < steps)
+        .filter(|n| is_melody(n) && owner_within(n.start, steps) < steps)
         .map(|n| shifted(n, by))
         .collect();
-    notes.retain(|n| !is_melody(n) || !(steps..steps * 2).contains(&owner(n.start)));
+    notes.retain(|n| !is_melody(n) || !(steps..steps * 2).contains(&owner_within(n.start, steps)));
     notes.extend(copies);
     sort(notes);
 }
@@ -336,7 +366,7 @@ pub fn rotate(notes: &mut [Note], steps: usize, by: usize) {
     let span = (steps as u32 * TICKS_PER_STEP) as u64;
     for n in notes
         .iter_mut()
-        .filter(|n| is_melody(n) && owner(n.start) < steps)
+        .filter(|n| is_melody(n) && owner_within(n.start, steps) < steps)
     {
         n.start = ((u64::from(n.start) + (by as u32 * TICKS_PER_STEP) as u64) % span) as u32;
     }

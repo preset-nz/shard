@@ -60,7 +60,7 @@ use shard_dsp::modulation::{Shape as LfoShape, MAX_RATE_HZ, MIN_RATE_HZ};
 use shard_dsp::params::{ParamDef, Taper, Unit, GENERATORS, PARAMS};
 use shard_dsp::schedule::TICKS_PER_STEP;
 use shard_dsp::sources::OCTAVE_RANGE;
-use shard_dsp::steps::{PITCH_RANGE, STEPS, VELOCITY_MAX};
+use shard_dsp::steps::{PITCH_RANGE, VELOCITY_MAX};
 
 use crate::clips;
 use crate::materials::Pool;
@@ -1794,7 +1794,7 @@ impl NoteWrites for Edit<'_> {
         let Some(old) = self.at(pattern).map(notes::pattern_ticks) else {
             return Ok(());
         };
-        let shown = (old / TICKS_PER_STEP).clamp(1, STEPS as u32);
+        let shown = (old / TICKS_PER_STEP).clamp(1, crate::tracker::LENGTH_MAX);
         if length == shown || length == crate::tracker::snap_length(shown) {
             return Ok(());
         }

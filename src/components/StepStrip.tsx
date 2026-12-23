@@ -1,9 +1,8 @@
 import { listen } from '@tauri-apps/api/event';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   type Kit,
   type MaterialView,
-  type PatchInfo,
   type Step,
   type Track,
   type Tracker,
@@ -11,35 +10,19 @@ import {
   trackName,
 } from '@/audio';
 import { LanePlays } from '@/components/LanePlays';
-import { PlaysPicker } from '@/components/PlaysPicker';
-import { Slider } from '@/components/ui/slider';
 import { noteName } from '@/lib/notes';
 
-const LENGTHS = [4, 8, 16, 32, 64];
 /** Steps in a bar: the strip is drawn a bar to a row. */
 const BAR = 16;
-/** Every step a track holds. `STEPS` in Rust. */
+/** The steps sent at a time: a page of the pattern. `STEPS` in Rust. */
 const STEPS = 64;
-const TEMPO_MIN = 40;
-const TEMPO_MAX = 240;
-/**
- * Swing is stored as the delay of every second sixteenth, 0 to 0.5 of one,
- * and shown the drum-machine way, 50 % straight to 75 % heavy, so the 56 % in
- * `design/drum-programming.md` means what it says.
- */
-const toPercent = (swing: number) => 50 + swing * 50;
-const fromPercent = (percent: number) => (percent - 50) / 50;
 
 /**
- * The tracker: the level above the patch (Georg, 2026-09-14).
- *
- * Tempo and swing belong to the arrangement, the steps to the track the
- * scene view has selected, and none of it to the patch, so none of it is a
- * parameter row. Every track plays while the transport runs; this strip
- * shows and edits one. One button per
- * sixteenth, the step playing ringed. Buttons keep a sixteenth's width
- * whatever the length, so four steps read as one beat rather than a bar
- * stretched out, and a longer track is drawn a bar of sixteen to a row.
+ * The selected clip's steps, under its heading (`PatternEditor`): the tracker,
+ * the level above the patch (Georg, 2026-09-14). One button per sixteenth,
+ * sixteen to the column's width, the step playing ringed. A shorter pattern
+ * keeps a sixteenth's width, so four steps read as one beat, and a longer one
+ * is drawn a bar to a row, four bars at a time (`Track.first`).
  *
  * Shortening a track keeps the steps past its new end, so lengthening it
  * again gives them back. They cannot be seen or reached while hidden, so the
@@ -59,16 +42,14 @@ export function StepStrip(props: StripProps) {
 
 interface StripProps {
   tracker: Tracker;
+  /** Shows the page of the pattern that holds step `first`. */
+  onPage: (first: number) => void;
   /** The track shown and edited, by its place. */
   index: number;
   /** The step that track is playing, from zero, or -1. */
   step: number;
   /** The Sample material's root note, a MIDI number, so pitches show as names. */
   root: number | null;
-  /** The session's patches, for the *Plays* picker. */
-  patches: PatchInfo[];
-  /** The track now plays this patch. */
-  onPlays: (id: number) => void;
   /** The pool, for a drums lane's *Plays* picker. */
   materials: MaterialView[];
   /** A drums lane, by place, now plays a drum, or `material` and this material. */
@@ -92,106 +73,13 @@ export interface LaneUi {
   onRemove: (lane: number) => void;
 }
 
-/** The arrangement's tempo and swing, on every track's strip. */
-function TempoSwing({
-  tracker,
-  onChange,
-}: {
-  tracker: Tracker;
-  onChange: (next: Tracker) => void;
-}) {
-  // Typed as text and committed on Enter or leaving the field, so typing 95
-  // does not clamp to 40 on the way through the 9.
-  const shown = String(Math.round(tracker.tempo));
-  const [tempo, setTempo] = useState(shown);
-  useEffect(() => setTempo(shown), [shown]);
-  const commitTempo = () => {
-    const v = Number(tempo);
-    if (tempo.trim() === '' || !Number.isFinite(v)) {
-      setTempo(shown);
-      return;
-    }
-    const clamped = Math.min(TEMPO_MAX, Math.max(TEMPO_MIN, Math.round(v)));
-    setTempo(String(clamped));
-    if (clamped !== Math.round(tracker.tempo)) onChange({ ...tracker, tempo: clamped });
-  };
-  return (
-    <>
-      <label className="flex items-center gap-1">
-        <input
-          type="number"
-          min={TEMPO_MIN}
-          max={TEMPO_MAX}
-          value={tempo}
-          onChange={(e) => setTempo(e.target.value)}
-          onBlur={commitTempo}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
-            if (e.key === 'Escape') {
-              setTempo(shown);
-              e.currentTarget.blur();
-            }
-          }}
-          aria-label="Tempo"
-          className="w-12 rounded-sm border border-border bg-transparent px-1 py-0.5 text-right font-mono tabular-nums text-foreground"
-        />
-        bpm
-      </label>
-
-      <div className="flex items-center gap-2">
-        <span>Swing</span>
-        <Slider
-          min={50}
-          max={75}
-          step={1}
-          value={[toPercent(tracker.swing)]}
-          onValueChange={(v) =>
-            onChange({ ...tracker, swing: fromPercent(Array.isArray(v) ? v[0] : (v as number)) })
-          }
-          aria-label="Swing"
-          className="w-20"
-        />
-        <span className="w-8 font-mono text-[11px] tabular-nums">
-          {Math.round(toPercent(tracker.swing))}%
-        </span>
-      </div>
-    </>
-  );
-}
-
-/** A track's length: 4, 8, 16, 32 or 64 steps. */
-function LengthPicker({ length, onPick }: { length: number; onPick: (n: number) => void }) {
-  return (
-    <fieldset className="flex items-center gap-0.5" aria-label="Length">
-      {LENGTHS.map((n) => (
-        <button
-          key={n}
-          type="button"
-          aria-pressed={length === n}
-          title={`${n} steps`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onPick(n)}
-          className={`rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
-            length === n ? 'bg-primary/15 text-primary' : 'hover:text-foreground'
-          }`}
-        >
-          {n}
-        </button>
-      ))}
-    </fieldset>
-  );
-}
-
 /** Replaces track `index` of `tracker` with `change` applied. */
 const withTrack = (tracker: Tracker, index: number, change: Partial<Track>): Tracker => ({
   ...tracker,
   tracks: tracker.tracks.map((t, i) => (i === index ? { ...t, ...change } : t)),
 });
 
-/**
- * A drums track's strip: its name, the tempo and swing, its length and its
- * grid. Its switch, fader, Tune and Decay are its card in the Patches lane.
- */
+/** A drums track's grid. Its switch, fader, Tune and Decay are its card. */
 function DrumsStrip({
   tracker,
   index,
@@ -199,22 +87,22 @@ function DrumsStrip({
   materials,
   onLanePlays,
   onChange,
+  onPage,
   lanes,
   kit,
 }: StripProps & { kit: Kit }) {
   const track = tracker.tracks[index];
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-      <span className="text-[11px] font-semibold uppercase tracking-wider">
-        {trackName(tracker.tracks, index)}
-      </span>
-      <TempoSwing tracker={tracker} onChange={onChange} />
-      <LengthPicker
-        length={track.length}
-        onPick={(length) => onChange(withTrack(tracker, index, { length }))}
-      />
+    // biome-ignore lint/a11y/noStaticElementInteractions: keys bubble up from the focusable cells
+    <div
+      className="text-xs text-muted-foreground"
+      onKeyDown={(e) => {
+        if (turnPage(e.key, track, onPage)) e.preventDefault();
+      }}
+    >
       <KitGrid
         kit={kit}
+        first={track.first}
         length={track.length}
         name={trackName(tracker.tracks, index)}
         step={step}
@@ -227,17 +115,49 @@ function DrumsStrip({
   );
 }
 
-function MelodyStrip({
-  tracker,
-  index,
-  step,
-  root,
-  patches,
-  onPlays,
-  onChange,
-  onEdit,
-}: StripProps) {
+/** Page Up and Page Down turn a long pattern four bars at a time. */
+function turnPage(key: string, track: Track, onPage: (first: number) => void): boolean {
+  const by = key === 'PageDown' ? STEPS : key === 'PageUp' ? -STEPS : 0;
+  if (by === 0 || track.length <= STEPS) return false;
+  const next = track.first + by;
+  if (next >= 0 && next < track.length) onPage(next);
+  return true;
+}
+
+/** The steps of the page shown: four bars at most. */
+const shownSteps = (first: number, length: number) => Math.max(0, Math.min(STEPS, length - first));
+
+/** A cell's place in its row: a beat's gap before every fourth. */
+const beat = (k: number) => (k > 0 && k % 4 === 0 ? 'ml-1' : '');
+
+/** Holds the columns a bar shorter than sixteen steps doesn't have. */
+function Rest({ from }: { from: number }) {
+  return Array.from({ length: BAR - from }, (_, k) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a column is its place
+    <span key={from + k} aria-hidden className={`min-w-0 flex-1 ${beat(from + k)}`} />
+  ));
+}
+
+/** The step numbers on the beats, under the grid. */
+function StepNumbers({ label }: { label: string }) {
+  return (
+    <div aria-hidden className="flex items-center gap-1 font-mono text-[10px] tabular-nums">
+      <span className={label} />
+      {Array.from({ length: BAR }, (_, k) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a column is its place
+        <span key={k} className={`min-w-0 flex-1 text-center ${beat(k)}`}>
+          {k % 4 === 0 ? k + 1 : ''}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function MelodyStrip({ tracker, index, step, root, onChange, onEdit, onPage }: StripProps) {
   const track = tracker.tracks[index] ?? tracker.tracks[0];
+  // Cells count from the page's start; their names from the pattern's.
+  const first = track.first;
+  const shown = shownSteps(first, track.length);
   const setTrack = (change: Partial<Track>) => onChange(withTrack(tracker, index, change));
   const stepAt = (i: number): Step =>
     track.steps[i] ?? { on: false, pitch: 0, hold: 0, velocity: VELOCITY_MAX, nudge: 0 };
@@ -246,7 +166,7 @@ function MelodyStrip({
     steps[i] = { ...steps[i], ...change };
     setTrack({ steps });
   };
-  const bars = Array.from({ length: Math.ceil(track.length / BAR) }, (_, b) => b);
+  const bars = Array.from({ length: Math.ceil(shown / BAR) }, (_, b) => b);
 
   // Entering music from the keyboard, tracker-style. The octave the piano
   // keys sound in, a bar copied to paste, and the grid to move focus in.
@@ -259,11 +179,13 @@ function MelodyStrip({
   // The step last focused, which the Pattern menu's commands act on.
   const cursor = useRef(0);
 
-  /** One of the Pattern commands, on bar `bar`. The menu and the keys share it. */
-  const pattern = (cmd: string, bar: number) => {
+  /** One of the Pattern commands, on bar `on` of the page. The menu and the keys share it. */
+  const pattern = (cmd: string, on: number) => {
+    // Edits count bars from the pattern's start.
+    const bar = first / BAR + on;
     switch (cmd) {
       case 'copy':
-        clip.current = Array.from({ length: BAR }, (_, k) => stepAt(bar * BAR + k));
+        clip.current = Array.from({ length: BAR }, (_, k) => stepAt(on * BAR + k));
         break;
       case 'paste':
         if (clip.current) onEdit({ op: 'paste_bar', bar, steps: clip.current });
@@ -304,10 +226,13 @@ function MelodyStrip({
   // still sees the track as it is now.
   const patternRef = useRef(pattern);
   patternRef.current = pattern;
+  const lastRef = useRef(0);
+  lastRef.current = Math.max(0, shown - 1);
   useEffect(() => {
     const unlisten = listen<string>('command', (e) => {
       if (e.payload.startsWith('pattern-')) {
-        patternRef.current(e.payload.slice('pattern-'.length), Math.floor(cursor.current / BAR));
+        const on = Math.min(cursor.current, lastRef.current);
+        patternRef.current(e.payload.slice('pattern-'.length), Math.floor(on / BAR));
       }
     });
     return () => {
@@ -349,7 +274,9 @@ function MelodyStrip({
     if (e.key === 'ArrowLeft') {
       focusStep(row, Math.max(0, i - 1));
     } else if (e.key === 'ArrowRight') {
-      focusStep(row, Math.min(track.length - 1, i + 1));
+      focusStep(row, Math.min(shown - 1, i + 1));
+    } else if (turnPage(e.key, track, onPage)) {
+      // Turned.
     } else if (e.key === '[' || e.key === ']') {
       onEdit({ op: 'rotate', by: e.key === ']' ? 1 : -1 });
     } else if (e.code === 'KeyZ') {
@@ -362,7 +289,7 @@ function MelodyStrip({
       // note is taken against middle C.
       const midi = 12 * (keyOctave + 1) + PIANO[e.code];
       setStep(i, { on: true, pitch: midi - (root ?? 60) });
-      focusStep(row, Math.min(track.length - 1, i + 1));
+      focusStep(row, Math.min(shown - 1, i + 1));
     } else if (row === 'steps' && (e.key === 'Backspace' || e.key === 'Delete')) {
       setStep(i, { on: false, pitch: 0, hold: 0, velocity: VELOCITY_MAX, nudge: 0 });
     } else {
@@ -372,28 +299,7 @@ function MelodyStrip({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-      {/* No switch: every track plays while the transport runs. */}
-      <span className="text-[11px] font-semibold uppercase tracking-wider">
-        {trackName(tracker.tracks, index)}
-      </span>
-
-      <div className="flex items-center gap-1.5">
-        <span>Plays</span>
-        <PlaysPicker patches={patches} value={track.patch} onPick={onPlays} />
-      </div>
-
-      <TempoSwing tracker={tracker} onChange={onChange} />
-
-      <LengthPicker length={track.length} onPick={(length) => setTrack({ length })} />
-
-      <span
-        className="font-mono text-[10px] tabular-nums"
-        title="Keys: A W S E D F T G Y H U J K play C to C in this octave and enter the note on the focused step, then move on. Z and X change octave. Arrows move between steps. [ and ] rotate the steps. The Pattern menu copies, pastes, repeats, clears and transposes the bar of the step last focused (⌥⌘C, ⌥⌘V, ⌥⌘D, ⌥⌘⌫, ⌃⌘↑ and ⌃⌘↓), duplicates the pattern to twice its length (⌘D), and rotates the track (⌘[ and ⌘]). Delete clears a step."
-      >
-        keys C{keyOctave}
-      </span>
-
+    <div className="flex flex-col gap-2 text-xs text-muted-foreground">
       {/* Steps over their pitches and holds, a column a sixteenth, like a
           tracker's columns under its triggers. A bar to a row. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: keys bubble up from the focusable cells */}
@@ -404,21 +310,17 @@ function MelodyStrip({
           const at = (e.target as HTMLElement).closest<HTMLElement>('[data-step]');
           if (at) cursor.current = Number(at.dataset.step);
         }}
-        className="flex min-w-0 flex-col gap-2"
+        className="flex min-w-0 flex-col gap-3"
       >
         {bars.map((bar) => {
-          const first = bar * BAR;
-          const cells = Array.from(
-            { length: Math.min(BAR, track.length - first) },
-            (_, k) => first + k,
-          );
+          const start = bar * BAR;
+          const cells = Array.from({ length: Math.min(BAR, shown - start) }, (_, k) => start + k);
+          const at = first / BAR + bar + 1;
           return (
             <div key={bar} className="flex min-w-0 flex-col gap-1">
-              <fieldset
-                className="flex min-w-0 items-center gap-1"
-                aria-label={`Steps, bar ${bar + 1}`}
-              >
-                {cells.map((i) => {
+              <fieldset className="flex min-w-0 items-center gap-1" aria-label={`Steps, bar ${at}`}>
+                <span className={MELODY_LABEL}>{track.length > BAR ? `Bar ${at}` : 'Steps'}</span>
+                {cells.map((i, k) => {
                   const set = stepAt(i).on;
                   const playing = step === i;
                   return (
@@ -428,82 +330,111 @@ function MelodyStrip({
                       data-row="steps"
                       data-step={i}
                       aria-pressed={set}
-                      aria-label={`Step ${i + 1}`}
-                      title={`Step ${i + 1}`}
+                      aria-label={`Step ${first + i + 1}`}
+                      title={`Step ${first + i + 1}`}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => setStep(i, { on: !set })}
-                      className={`h-6 w-6 shrink-0 rounded-sm border transition-colors ${
-                        i % BAR > 0 && i % 4 === 0 ? 'ml-2' : ''
-                      } ${set ? 'border-primary bg-primary' : 'border-border hover:bg-muted'} ${
+                      className={`h-6 min-w-0 flex-1 rounded-sm border transition-colors ${beat(k)} ${
+                        set ? 'border-primary bg-primary' : 'border-border hover:bg-muted'
+                      } ${
                         playing ? 'ring-2 ring-foreground ring-offset-1 ring-offset-background' : ''
                       }`}
                     />
                   );
                 })}
+                <Rest from={cells.length} />
               </fieldset>
-              <fieldset className="flex min-w-0 items-center gap-1" aria-label="Pitch">
-                {cells.map((i) => (
+              <NumberRow name="Pitch">
+                {cells.map((i, k) => (
                   <NumberCell
                     key={i}
                     kind={PITCH}
                     step={i}
+                    number={first + i}
+                    className={beat(k)}
                     value={stepAt(i).pitch}
                     root={root}
                     set={stepAt(i).on}
                     onChange={(pitch) => setStep(i, { pitch })}
                   />
                 ))}
-              </fieldset>
-              <fieldset className="flex min-w-0 items-center gap-1" aria-label="Velocity">
-                {cells.map((i) => (
+              </NumberRow>
+              <NumberRow name="Velocity">
+                {cells.map((i, k) => (
                   <NumberCell
                     key={i}
                     kind={VELOCITY}
                     step={i}
+                    number={first + i}
+                    className={beat(k)}
                     value={stepAt(i).velocity}
                     root={root}
                     set={stepAt(i).on}
                     onChange={(velocity) => setStep(i, { velocity })}
                   />
                 ))}
-              </fieldset>
-              <fieldset className="flex min-w-0 items-center gap-1" aria-label="Nudge">
-                {cells.map((i) => (
+              </NumberRow>
+              <NumberRow name="Nudge">
+                {cells.map((i, k) => (
                   <NumberCell
                     key={i}
                     kind={NUDGE}
                     step={i}
+                    number={first + i}
+                    className={beat(k)}
                     value={stepAt(i).nudge}
                     root={root}
                     set={stepAt(i).on}
                     onChange={(nudge) => setStep(i, { nudge })}
                   />
                 ))}
-              </fieldset>
-              <fieldset className="flex min-w-0 items-center gap-1" aria-label="Hold">
-                {cells.map((i) => (
+              </NumberRow>
+              <NumberRow name="Hold">
+                {cells.map((i, k) => (
                   <NumberCell
                     key={i}
                     kind={HOLD}
                     step={i}
+                    number={first + i}
+                    className={beat(k)}
                     value={stepAt(i).hold}
                     root={root}
                     set={stepAt(i).on}
                     onChange={(hold) => setStep(i, { hold })}
                   />
                 ))}
-              </fieldset>
+              </NumberRow>
             </div>
           );
         })}
       </div>
+      <StepNumbers label={MELODY_LABEL} />
 
-      {hiddenSteps(track) > 0 && (
-        <span title="Kept from a longer track. Lengthen it to see and change them.">
-          +{hiddenSteps(track)} past step {track.length}
+      <div className="flex items-center gap-4 font-mono text-[10px] tabular-nums">
+        <span title="Keys: A W S E D F T G Y H U J K play C to C in this octave and enter the note on the focused step, then move on. Z and X change octave. Arrows move between steps, Page Up and Page Down between pages. [ and ] rotate the steps. The Pattern menu copies, pastes, repeats, clears and transposes the bar of the step last focused (⌥⌘C, ⌥⌘V, ⌥⌘D, ⌥⌘⌫, ⌃⌘↑ and ⌃⌘↓), doubles the pattern (Double Pattern), and rotates the track (⌘[ and ⌘]). Delete clears a step.">
+          keys C{keyOctave}
         </span>
-      )}
+        {hiddenSteps(track) > 0 && (
+          <span title="Kept from a longer pattern. Lengthen it to see and change them.">
+            +{hiddenSteps(track)} past step {track.length}
+          </span>
+        )}
+      </div>
     </div>
+  );
+}
+
+/** The width of a melody row's name, left of its cells. */
+const MELODY_LABEL = 'w-16 shrink-0 text-[11px]';
+
+/** A row of numbers, named at its left. */
+function NumberRow({ name, children }: { name: string; children: ReactNode[] }) {
+  return (
+    <fieldset className="flex min-w-0 items-center gap-1" aria-label={name}>
+      <span className={`${MELODY_LABEL} text-muted-foreground/70`}>{name}</span>
+      {children}
+      <Rest from={children.length} />
+    </fieldset>
   );
 }
 
@@ -523,6 +454,7 @@ const nextHit = (v: number) => (v === 0 ? HIT_MAX : v === HIT_MAX ? HIT_GHOST : 
  */
 function KitGrid({
   kit,
+  first,
   length,
   name,
   step,
@@ -532,41 +464,67 @@ function KitGrid({
   onChange,
 }: {
   kit: Kit;
-  /** The track's length, in steps. */
+  /** The step the page starts at, and the pattern's length, in steps. */
+  first: number;
   length: number;
   /** The track's name, for the cells' labels. */
   name: string;
-  /** The kit's step playing, from zero, or -1. */
+  /** The page's step playing, from zero, or -1. */
   step: number;
   lanes: LaneUi;
   materials: MaterialView[];
   onLanePlays: (lane: number, kind: string, material: number | null) => void;
   onChange: (next: Kit) => void;
 }) {
-  const bars = Array.from({ length: Math.ceil(length / BAR) }, (_, b) => b);
+  const shown = shownSteps(first, length);
+  const bars = Array.from({ length: Math.ceil(shown / BAR) }, (_, b) => b);
   const setHit = (lane: number, i: number, v: number) => {
     const hits = Array.from({ length: STEPS }, (_, j) => kit.lanes[lane]?.hits[j] ?? 0);
     hits[i] = v;
     onChange({ ...kit, lanes: kit.lanes.map((l, n) => (n === lane ? { ...l, hits } : l)) });
   };
   return (
-    <div className="flex basis-full flex-col gap-2">
+    <div className="flex flex-col gap-3">
       {bars.map((bar) => {
-        const first = bar * BAR;
-        const cells = Array.from({ length: Math.min(BAR, length - first) }, (_, k) => first + k);
+        const start = bar * BAR;
+        const cells = Array.from({ length: Math.min(BAR, shown - start) }, (_, k) => start + k);
+        const at = first / BAR + bar + 1;
         return (
-          <div key={bar} className="flex min-w-0 flex-col gap-1">
+          <div key={bar} className="flex min-w-0 flex-col">
+            {length > BAR && <span className="text-[11px]">Bar {at}</span>}
             {kit.lanes.map((lane, n) => (
               <fieldset
                 // biome-ignore lint/suspicious/noArrayIndexKey: the webview has no lane id, only its place
                 key={n}
-                className="flex min-w-0 items-center gap-1"
-                aria-label={`${name}, ${lane.label}, bar ${bar + 1}`}
+                className={`flex h-7 min-w-0 items-center gap-1 rounded-sm ${
+                  lanes.selected === n ? 'bg-muted/60' : ''
+                }`}
+                aria-label={`${name}, ${lane.label}, bar ${at}`}
               >
-                {cells.map((i) => {
+                <span className="flex w-24 shrink-0 items-center overflow-hidden">
+                  <LaneName
+                    label={lane.label}
+                    selected={lanes.selected === n}
+                    renaming={bar === 0 && lanes.selected === n && lanes.renaming}
+                    onSelect={() => lanes.onSelect(n)}
+                    onRenameStart={() => lanes.onRenameStart(n)}
+                    onRename={(name) => lanes.onRename(n, name)}
+                    onRemove={() => lanes.onRemove(n)}
+                  />
+                </span>
+                <span className="flex w-28 shrink-0 items-center overflow-hidden pr-1">
+                  {bar === 0 && (
+                    <LanePlays
+                      lane={lane}
+                      materials={materials}
+                      onPick={(kind, material) => onLanePlays(n, kind, material)}
+                    />
+                  )}
+                </span>
+                {cells.map((i, k) => {
                   const v = lane.hits[i] ?? 0;
                   const playing = step === i;
-                  const label = `${lane.label}, step ${i + 1}`;
+                  const label = `${lane.label}, step ${first + i + 1}`;
                   return (
                     <button
                       key={i}
@@ -580,9 +538,7 @@ function KitGrid({
                       }
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => setHit(n, i, nextHit(v))}
-                      className={`h-4 w-6 shrink-0 rounded-sm border transition-colors ${
-                        i % BAR > 0 && i % 4 === 0 ? 'ml-2' : ''
-                      } ${
+                      className={`h-5 min-w-0 flex-1 rounded-sm border transition-colors ${beat(k)} ${
                         v === 0
                           ? 'border-border hover:bg-muted'
                           : v >= HIT_MAX
@@ -592,29 +548,13 @@ function KitGrid({
                     />
                   );
                 })}
-                {bar === 0 && (
-                  <LaneName
-                    label={lane.label}
-                    selected={lanes.selected === n}
-                    renaming={lanes.selected === n && lanes.renaming}
-                    onSelect={() => lanes.onSelect(n)}
-                    onRenameStart={() => lanes.onRenameStart(n)}
-                    onRename={(name) => lanes.onRename(n, name)}
-                    onRemove={() => lanes.onRemove(n)}
-                  />
-                )}
-                {bar === 0 && (
-                  <LanePlays
-                    lane={lane}
-                    materials={materials}
-                    onPick={(kind, material) => onLanePlays(n, kind, material)}
-                  />
-                )}
+                <Rest from={cells.length} />
               </fieldset>
             ))}
           </div>
         );
       })}
+      <StepNumbers label="w-[13.25rem] shrink-0" />
     </div>
   );
 }
@@ -660,7 +600,7 @@ function LaneName({
             e.currentTarget.blur();
           }
         }}
-        className="w-24 rounded-sm border border-border bg-transparent px-1 text-[10px] text-foreground"
+        className="w-24 rounded-sm border border-border bg-transparent px-1 text-xs text-foreground"
       />
     );
   }
@@ -679,7 +619,7 @@ function LaneName({
         e.stopPropagation();
         onRemove();
       }}
-      className={`rounded-sm px-1 text-[10px] ${
+      className={`truncate rounded-sm px-1 text-xs ${
         selected ? 'bg-primary/15 text-primary' : 'hover:text-foreground'
       }`}
     >
@@ -807,13 +747,19 @@ const NUDGE: CellKind = {
 function NumberCell({
   kind,
   step,
+  number,
+  className,
   value,
   root,
   set,
   onChange,
 }: {
   kind: CellKind;
+  /** The cell's place on the page. */
   step: number;
+  /** Its step of the pattern, from zero. */
+  number: number;
+  className: string;
   value: number;
   root: number | null;
   /** Whether the step above it is on; an off step's number is drawn quieter. */
@@ -838,11 +784,11 @@ function NumberCell({
       tabIndex={0}
       data-row={kind.row}
       data-step={step}
-      aria-label={`Step ${step + 1} ${kind.label}`}
+      aria-label={`Step ${number + 1} ${kind.label}`}
       aria-valuemin={kind.min}
       aria-valuemax={kind.max}
       aria-valuenow={value}
-      title={kind.title(step, value, root)}
+      title={kind.title(number, value, root)}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = { y: e.clientY, from: value };
@@ -868,9 +814,7 @@ function NumberCell({
         else return;
         e.preventDefault();
       }}
-      className={`flex h-5 w-6 shrink-0 cursor-ns-resize select-none items-center justify-center rounded-sm font-mono text-[10px] tabular-nums outline-none hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring ${
-        step % BAR > 0 && step % 4 === 0 ? 'ml-2' : ''
-      } ${tone}`}
+      className={`flex h-5 min-w-0 flex-1 cursor-ns-resize select-none items-center justify-center rounded-sm font-mono text-[10px] tabular-nums outline-none hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring ${className} ${tone}`}
     >
       {kind.show(value, root)}
     </div>
@@ -879,5 +823,5 @@ function NumberCell({
 
 /** Steps that are on past the track's end. */
 function hiddenSteps(track: Track): number {
-  return track.steps.slice(track.length).filter((s) => s.on).length;
+  return track.steps.slice(Math.max(0, track.length - track.first)).filter((s) => s.on).length;
 }

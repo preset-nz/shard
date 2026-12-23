@@ -53,8 +53,11 @@ pub const TEMPO_MAX: f32 = 240.0;
 /// drum-machine way, 50 % straight to 75 % heavy, which is this value times
 /// 50 plus 50: the pocket at 56 % is 0.12 (`design/drum-programming.md`).
 pub const SWING_MAX: f32 = 0.5;
-/// The lengths a track can have, in sixteenths: up to four bars.
+/// The lengths a new beat or a write is given, in sixteenths: up to four
+/// bars.
 pub const LENGTHS: [u32; 5] = [4, 8, 16, 32, 64];
+/// The longest a pattern can be, in sixteenths: 256 bars.
+pub const LENGTH_MAX: u32 = 256 * BAR as u32;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -342,8 +345,12 @@ impl PartialEq for Note {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Track {
-    /// 4, 8, 16, 32 or 64 sixteenths: its pattern's length.
+    /// Its pattern's length in sixteenths: 4, 8 or whole bars.
     pub length: u32,
+    /// The step of the shown pattern that `steps` and the lanes' `hits`
+    /// begin at: a pattern longer than them is shown that many at a time.
+    #[serde(default)]
+    pub first: u32,
     /// Its fader in the mix, 0 to `TRACK_GAIN_MAX`.
     pub gain: f32,
     /// The runtime id of the patch it plays, as the session compiled it.
@@ -517,6 +524,7 @@ impl Default for Track {
         let p = StepParams::default();
         Self {
             length: p.length,
+            first: 0,
             gain: TRACK_GAIN_DEFAULT,
             patch: None,
             label: String::new(),
@@ -544,6 +552,7 @@ impl Track {
     pub fn blank() -> Self {
         Self {
             length: 16,
+            first: 0,
             gain: TRACK_GAIN_DEFAULT,
             patch: None,
             label: String::new(),
@@ -586,10 +595,16 @@ impl Track {
         match &self.drums {
             Some(kit) => {
                 for (place, lane) in kit.lanes.iter().enumerate() {
-                    notes::apply_hits(&mut self.notes, place, &lane.hits);
+                    notes::apply_hits(&mut self.notes, self.first, place, &lane.hits);
                 }
             }
-            None => notes::apply_steps(&mut self.notes, &self.steps, shown_at, written_at),
+            None => notes::apply_steps(
+                &mut self.notes,
+                self.first,
+                &self.steps,
+                shown_at,
+                written_at,
+            ),
         }
     }
 
@@ -599,17 +614,52 @@ impl Track {
         let Some(p) = self.song.as_ref().and_then(|s| s.patterns.get(i)) else {
             return;
         };
-        self.length = (p.length / TICKS_PER_STEP).clamp(1, STEPS as u32);
+        self.length = (p.length / TICKS_PER_STEP).clamp(1, LENGTH_MAX);
         self.notes.clone_from(&p.notes);
         self.pattern = p.id;
         self.shown = p.node;
+        self.turn(0, tempo_bpm);
+    }
+
+    /// Makes `steps` and the lanes' `hits` show the page of the pattern that
+    /// holds step `first`, `STEPS` steps of it read from its notes.
+    pub fn turn(&mut self, first: u32, tempo_bpm: f32) {
+        self.first = page_of(first, self.length);
         match &mut self.drums {
             Some(kit) => {
                 for (at, lane) in kit.lanes.iter_mut().enumerate() {
-                    lane.hits = notes::hits_view(&self.notes, at);
+                    lane.hits = notes::hits_view(&self.notes, self.first, at);
                 }
             }
-            None => self.steps = notes::steps_view(&self.notes, tempo_bpm),
+            None => self.steps = notes::steps_view(&self.notes, self.first, tempo_bpm),
+        }
+    }
+
+    /// The step of `steps` to light when the engine is `step` sixteenths into
+    /// the song, or -1. In a song it is the place a clip of the shown pattern
+    /// has reached; with none playing it, or on another page, nothing is lit.
+    /// A patch played on its own goes round at the pattern's length.
+    pub fn light(&self, step: u32, in_song: bool) -> i32 {
+        let place = match self.song.as_ref().filter(|_| in_song) {
+            Some(song) => {
+                let at = u64::from(step) * u64::from(TICKS_PER_STEP);
+                let playing = song.clips.iter().find(|c| {
+                    song.patterns
+                        .get(c.pattern)
+                        .is_some_and(|p| p.node == self.shown)
+                        && at >= u64::from(c.start)
+                        && at < u64::from(c.start) + u64::from(c.length)
+                });
+                let Some(c) = playing else { return -1 };
+                let len = u64::from(self.length.max(1)) * u64::from(TICKS_PER_STEP);
+                let into = (at - u64::from(c.start) + u64::from(c.offset)) % len;
+                (into / u64::from(TICKS_PER_STEP)) as u32
+            }
+            None => step % self.length.max(1),
+        };
+        match place.checked_sub(self.first) {
+            Some(k) if (k as usize) < STEPS => k as i32,
+            _ => -1,
         }
     }
 
@@ -667,13 +717,33 @@ impl Track {
     }
 }
 
-/// The nearest of the lengths a track's steps are set to.
+/// The nearest length a pattern can be set to: 4, 8, or whole bars up to
+/// `LENGTH_MAX`, the shorter on a tie.
 pub fn snap_length(length: u32) -> u32 {
-    LENGTHS
-        .iter()
-        .copied()
-        .min_by_key(|n| n.abs_diff(length))
-        .unwrap_or(16)
+    let bar = BAR as u32;
+    if length <= bar {
+        [4, 8, bar]
+            .into_iter()
+            .min_by_key(|n| n.abs_diff(length))
+            .unwrap_or(bar)
+    } else {
+        ((length.min(LENGTH_MAX) + bar / 2 - 1) / bar) * bar
+    }
+}
+
+/// The first step of the page that holds step `first` of a pattern `length`
+/// steps long; past its end, its last page's.
+pub fn page_of(first: u32, length: u32) -> u32 {
+    let page = STEPS as u32;
+    first.min(length.saturating_sub(1)) / page * page
+}
+
+/// A step brought into range.
+fn clamp_step(step: &mut Step) {
+    step.pitch = step.pitch.clamp(-PITCH_RANGE, PITCH_RANGE);
+    step.hold = step.hold.min(HOLD_MAX);
+    step.velocity = step.velocity.min(VELOCITY_MAX);
+    step.nudge = step.nudge.clamp(-NUDGE_MAX_MS, NUDGE_MAX_MS);
 }
 
 impl Tracker {
@@ -742,6 +812,7 @@ impl Tracker {
                 }
             }
             t.length = snap_length(t.length);
+            t.first = page_of(t.first, t.length);
             t.gain = if t.gain.is_finite() {
                 t.gain.clamp(0.0, TRACK_GAIN_MAX)
             } else {
@@ -750,10 +821,7 @@ impl Tracker {
             notes::sanitise(&mut t.notes);
             t.steps.resize(STEPS, Step::default());
             for step in &mut t.steps {
-                step.pitch = step.pitch.clamp(-PITCH_RANGE, PITCH_RANGE);
-                step.hold = step.hold.min(HOLD_MAX);
-                step.velocity = step.velocity.min(VELOCITY_MAX);
-                step.nudge = step.nudge.clamp(-NUDGE_MAX_MS, NUDGE_MAX_MS);
+                clamp_step(step);
             }
         }
         self
@@ -918,8 +986,8 @@ pub enum Edit {
     /// Copy bar `from` over every other bar within the track's length.
     RepeatBar { from: usize },
     /// Play the pattern twice: copy the steps within the track's length after
-    /// themselves and double the length. A track already at `STEPS` is left
-    /// alone.
+    /// themselves and double the length. A pattern more than half of
+    /// `LENGTH_MAX` long is left alone.
     Duplicate,
     /// Slide the steps within the track's length by `by` places, wrapping
     /// round: positive is later.
@@ -961,41 +1029,42 @@ impl Tracker {
         // What the steps say that the notes don't yet, so the edit acts on
         // all of it.
         t.settle(tempo, tempo);
+        // Bars count from the pattern's start, whatever page is shown.
         let bars = (t.length as usize / BAR).max(1);
+        let reach = bars.max(STEPS / BAR);
         match edit {
-            Edit::ClearBar { bar } if *bar < STEPS / BAR => notes::clear_bar(&mut t.notes, *bar),
-            Edit::PasteBar { bar, steps } if *bar < STEPS / BAR => {
-                for (dst, src) in t.steps[bar * BAR..(bar + 1) * BAR].iter_mut().zip(steps) {
+            Edit::ClearBar { bar } if *bar < reach => notes::clear_bar(&mut t.notes, *bar),
+            Edit::PasteBar { bar, steps } if *bar < reach => {
+                let at = (bar * BAR) as u32;
+                let mut view = notes::steps_view(&t.notes, at, tempo);
+                for (dst, src) in view[..BAR].iter_mut().zip(steps) {
                     *dst = *src;
+                    clamp_step(dst);
                 }
+                notes::apply_steps(&mut t.notes, at, &view, tempo, tempo);
             }
-            Edit::RepeatBar { from } if *from < STEPS / BAR => {
+            Edit::RepeatBar { from } if *from < reach => {
                 for bar in (0..bars).filter(|bar| bar != from) {
                     notes::copy_bar(&mut t.notes, *from, bar);
                 }
             }
-            Edit::Duplicate if (t.length as usize) * 2 <= STEPS => {
+            Edit::Duplicate if t.length * 2 <= LENGTH_MAX => {
                 notes::duplicate(&mut t.notes, t.length as usize);
                 t.length *= 2;
             }
             Edit::Rotate { by } => {
-                let n = (t.length as usize).min(STEPS);
+                let n = t.length as usize;
                 notes::rotate(&mut t.notes, n, by.rem_euclid(n as i32) as usize);
             }
             Edit::Transpose { semis, bar } => match bar {
-                Some(b) if *b >= STEPS / BAR => {}
+                Some(b) if *b >= reach => {}
                 _ => notes::transpose(&mut t.notes, *semis, *bar),
             },
             _ => {}
         }
-        // A paste is the one edit made on the steps: sanitise them and fold
-        // them into the notes. Every other edit's steps are then its notes'.
         let mut next = self.sanitised();
         let t = &mut next.tracks[track];
-        if matches!(edit, Edit::PasteBar { .. }) {
-            t.settle(tempo, tempo);
-        }
-        t.steps = notes::steps_view(&t.notes, tempo);
+        t.steps = notes::steps_view(&t.notes, t.first, tempo);
         next
     }
 }
@@ -1127,15 +1196,17 @@ mod tests {
     }
 
     #[test]
-    fn lengths_snap_to_the_nearest_of_five() {
+    fn a_length_is_4_8_or_whole_bars() {
         for (asked, want) in [
             (1, 4),
             (6, 4),
             (7, 8),
             (20, 16),
             (25, 32),
-            (50, 64),
-            (999, 64),
+            (48, 48),
+            (100, 96),
+            (999, 992),
+            (u32::MAX, LENGTH_MAX),
         ] {
             let t = Tracker {
                 tracks: vec![track(asked, 0)],
@@ -1144,6 +1215,43 @@ mod tests {
             .sanitised();
             assert_eq!(t.tracks[0].length, want, "{asked}");
         }
+    }
+
+    #[test]
+    fn the_light_follows_the_clip_playing_the_shown_pattern() {
+        let (a, b) = (NodeId::from_u128(1), NodeId::from_u128(2));
+        let bar = BAR as u32 * TICKS_PER_STEP;
+        let plan = |node, length| PatternPlan {
+            label: String::new(),
+            node: Some(node),
+            id: None,
+            length,
+            notes: Vec::new(),
+        };
+        let clip = |start, length, offset, pattern| Clip {
+            start,
+            length,
+            offset,
+            pattern,
+        };
+        let mut t = Track {
+            length: 128,
+            shown: Some(b),
+            song: Some(Song {
+                patterns: vec![plan(a, bar), plan(b, 8 * bar)],
+                clips: vec![clip(0, 4 * bar, 0, 0), clip(4 * bar, 16 * bar, 2 * bar, 1)],
+            }),
+            ..Track::blank()
+        };
+        assert_eq!(t.light(3, true), -1, "another pattern is playing");
+        assert_eq!(t.light(64, true), 32, "bar 5 is the clip's bar 3");
+        assert_eq!(t.light(64 + 48, true), -1, "on page 2");
+        t.first = 64;
+        assert_eq!(t.light(64 + 48, true), 16);
+        assert_eq!(t.light(64, true), -1);
+        assert_eq!(t.light(64 + 128 + 48, true), 16, "round the pattern");
+        assert_eq!(t.light(320, true), -1, "past the last clip");
+        assert_eq!(t.light(128 + 70, false), 6, "a patch on its own");
     }
 
     #[test]
@@ -1579,6 +1687,10 @@ mod tests {
             }
             base.settle();
             for edit in &edits {
+                // Past the 64 steps there is nothing for the oracle to copy to.
+                if *edit == Edit::Duplicate && length * 2 > STEPS as u32 {
+                    continue;
+                }
                 let mut by_notes = base.clone().apply(0, edit);
                 let by_steps = base.clone().apply_by_steps(0, edit);
                 assert_eq!(
@@ -1629,7 +1741,11 @@ mod tests {
         let short = counted(4).apply(0, &Edit::Duplicate);
         assert_eq!(short.tracks[0].length, 8);
         assert_eq!(&short.tracks[0].steps[4..8], &short.tracks[0].steps[..4]);
-        let full = counted(64);
+        let four = counted(64).apply(0, &Edit::Duplicate);
+        assert_eq!(four.tracks[0].length, 128, "past what the steps hold");
+        assert_eq!(four.tracks[0].notes.len(), 128);
+        let mut full = counted(64);
+        full.tracks[0].length = LENGTH_MAX;
         assert_eq!(full.clone().apply(0, &Edit::Duplicate), full);
     }
 
