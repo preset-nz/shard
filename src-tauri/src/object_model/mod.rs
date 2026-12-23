@@ -62,6 +62,7 @@ use shard_dsp::schedule::TICKS_PER_STEP;
 use shard_dsp::sources::OCTAVE_RANGE;
 use shard_dsp::steps::{PITCH_RANGE, STEPS, VELOCITY_MAX};
 
+use crate::clips;
 use crate::materials::Pool;
 use crate::modulation::{pluck_curve, MODES, NEW_RATE_HZ, NEW_SHAPE};
 use crate::tracker::{
@@ -1704,16 +1705,8 @@ trait NoteWrites {
     /// `track.length` as `pattern`'s length, when it differs from the length
     /// the pattern is already shown at (a longer pattern than the steps reach
     /// is left as it is). A pattern made longer than its clips keeps playing
-    /// whole (`grow_clips`).
+    /// whole (`clips::grow`).
     fn write_length(&mut self, track: NodeId, pattern: NodeId, length: u32) -> Result<()>;
-    /// `pattern` went from `old` ticks to `new`: its clips that held it once
-    /// through, or spanned the loop region, grow to hold it, where no other
-    /// clip is in the way. When that passes the region's end, the region and
-    /// every clip that ended there grow too (epic 64, guess 6).
-    fn grow_clips(&mut self, track: NodeId, pattern: NodeId, old: u32, new: u32) -> Result<()>;
-    /// The loop region, in ticks: the timeline's, a bar at the start while
-    /// there is none.
-    fn loop_region(&self, track: NodeId) -> (u32, u32);
     /// `write_track`, its nudges typed at `write_tempo` when it is given.
     fn write_track_at(
         &mut self,
@@ -1746,7 +1739,17 @@ impl NoteWrites for Edit<'_> {
             .and_then(as_f32)
             .unwrap_or(Tracker::default().tempo);
         let written_at = write_tempo.unwrap_or(shown_at);
-        let pattern = self.pattern_for(node)?;
+        // The pattern the steps came from, else the one the track shows by
+        // itself.
+        let shown = track.shown.filter(|p| {
+            self.at(*p).is_some_and(|n| {
+                n.type_name() == PATTERN && n.parent().is_some_and(|t| t.id() == node)
+            })
+        });
+        let pattern = match shown {
+            Some(p) => p,
+            None => self.pattern_for(node)?,
+        };
         self.write_length(node, pattern, track.length)?;
         // The notes are the truth; a view that differs from them (a step
         // edited, a track made from steps) is merged into them first, so a
@@ -1781,11 +1784,8 @@ impl NoteWrites for Edit<'_> {
             .at(track)
             .is_some_and(|t| notes::clips_of(t).is_empty())
         {
-            let (from, to) = self.loop_region(track);
-            let clip = self.add_unique(track, CLIP, CLIP)?;
-            self.put(clip, CLIP_START, int(from))?;
-            self.put(clip, CLIP_LENGTH, int(to - from))?;
-            self.set_ref(clip, CLIP_PATTERN, Ref::here(pattern))?;
+            let (from, to) = clips::loop_region(self, track);
+            clips::new_clip(self, track, from, to - from, 0, Some(pattern))?;
         }
         Ok(pattern)
     }
@@ -1801,59 +1801,7 @@ impl NoteWrites for Edit<'_> {
         let new = length * TICKS_PER_STEP;
         self.put(pattern, PATTERN_LENGTH, int(new))?;
         if new > old {
-            self.grow_clips(track, pattern, old, new)?;
-        }
-        Ok(())
-    }
-
-    fn loop_region(&self, track: NodeId) -> (u32, u32) {
-        self.at(track)
-            .and_then(|t| t.parent())
-            .and_then(notes::region_of)
-            .unwrap_or((0, BAR_TICKS))
-    }
-
-    fn grow_clips(&mut self, track: NodeId, pattern: NodeId, old: u32, new: u32) -> Result<()> {
-        let bars = |ticks: u32| ticks.div_ceil(BAR_TICKS) * BAR_TICKS;
-        let (from, to) = self.loop_region(track);
-        let held: Vec<notes::ClipNode> = self.at(track).map(notes::clips_of).unwrap_or_default();
-        let mut reach = 0;
-        for c in &held {
-            let end = c.start + c.length;
-            let whole = c.start == from && end == to;
-            if c.pattern != Some(pattern) || c.length >= new || !(c.length == bars(old) || whole) {
-                continue;
-            }
-            let grown = c.start + bars(new);
-            if held.iter().any(|o| o.start >= end && o.start < grown) {
-                continue;
-            }
-            self.put(c.node, CLIP_LENGTH, int(grown - c.start))?;
-            reach = reach.max(grown);
-        }
-        if reach <= to {
-            return Ok(());
-        }
-        let Some(arr) = self.at(track).and_then(|t| t.parent()).map(|a| a.id()) else {
-            return Ok(());
-        };
-        let timeline = match self.at(arr).and_then(|a| a.child(TIMELINE)) {
-            Some(t) => t.id(),
-            None => self.add(arr, TIMELINE, TIMELINE)?,
-        };
-        self.put(timeline, LOOP_END, int(reach))?;
-        let mut stretch = Vec::new();
-        for t in self.at(arr).map(|a| a.order(TRACKS)).unwrap_or_default() {
-            let clips = notes::clips_of(t);
-            for c in &clips {
-                let end = c.start + c.length;
-                if end == to && !clips.iter().any(|o| o.start >= end && o.start < reach) {
-                    stretch.push((c.node, reach - c.start));
-                }
-            }
-        }
-        for (clip, length) in stretch {
-            self.put(clip, CLIP_LENGTH, int(length))?;
+            clips::grow(self, track, pattern, old, new)?;
         }
         Ok(())
     }

@@ -115,7 +115,8 @@ fn removing_a_drums_track_is_one_step_and_undo_brings_its_grid_back() {
     assert!(!kit_active(&r, 1));
 
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Remove Drums 1"));
-    assert_eq!(r.session.tracker(), before);
+    // Its patterns come back under new runtime ids.
+    assert_eq!(r.session.tracker().unsung(), before.unsung());
     assert!(kit_active(&r, 1));
     assert_eq!(r.kit_grid(1).0.hits[1][6], 90);
 }
