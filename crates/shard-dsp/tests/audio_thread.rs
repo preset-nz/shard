@@ -15,8 +15,8 @@ use shard_dsp::arm::Arm;
 use shard_dsp::arrangement;
 use shard_dsp::rt::{no_alloc, GuardedAlloc};
 use shard_dsp::{
-    adsr_curve, Engine, EnvSpec, Generator, Globals, GrainSpawn, LfoSpec, Mix, ModSet, ParamBank,
-    Reading, Schedule, Shape, StepParams, Tap, Taper, KITS, PARAMS, VOICES,
+    adsr_curve, Engine, EnvSpec, Event, Generator, Globals, GrainSpawn, KitParams, LfoSpec, Mix,
+    ModSet, ParamBank, Reading, Schedule, Shape, StepParams, Tap, Taper, KITS, PARAMS, VOICES,
 };
 
 #[global_allocator]
@@ -1617,4 +1617,67 @@ fn scrubbing_never_touches_the_allocator() {
         });
         assert_eq!(caught, 0, "block {block} touched the allocator");
     }
+}
+
+#[test]
+fn jumps_seeks_and_the_songs_end_never_touch_the_allocator() {
+    // A two-bar song on a voice and a kit: looped, sought about in, then
+    // played out so the engine stops itself.
+    let bar = 16 * 240;
+    let song = || {
+        Schedule::from_events(
+            (0..64).map(|k| Event {
+                tick: k * 120,
+                length: 2 * bar - k * 120,
+                velocity: 100,
+                ..Event::default()
+            }),
+            2 * bar,
+        )
+    };
+    let mut e = Engine::new(SR, 256);
+    e.set_source(tone(48_000));
+    e.standard_kit_lanes(0);
+    e.set_kit_params(
+        0,
+        KitParams {
+            on: true,
+            ..Default::default()
+        },
+    );
+    e.set_transport(&StepParams {
+        on: true,
+        tempo_bpm: 300.0,
+        swing: 0.3,
+        ..Default::default()
+    });
+    e.set_voice_on(0, true);
+    drop(e.set_voice_schedule(0, song()));
+    drop(e.set_kit_schedule(0, song()));
+    let bank = ParamBank::new();
+    bank.set_by_id("patch.length", 2.0);
+    let mut out = vec![0.0f32; 2048];
+
+    let ((), caught) = no_alloc(|| {
+        e.set_song_place(16);
+        e.set_region(Some((16, 32)));
+        e.set_playing(true);
+        for block in 0..600 {
+            if block % 70 == 0 {
+                e.seek((block % 3) as u64 * 16);
+            }
+            e.process_block(&mut out, &bank);
+        }
+        e.set_region(None);
+        e.set_song_end(Some(32));
+        e.seek(16);
+        for _ in 0..1_000 {
+            e.process_block(&mut out, &bank);
+        }
+    });
+    assert_eq!(
+        caught, 0,
+        "the song's place touched the allocator {caught} time(s)"
+    );
+    assert!(!e.playing(), "the song should have ended");
 }
