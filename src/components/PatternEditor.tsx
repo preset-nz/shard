@@ -16,6 +16,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
+export type MelodyView = 'steps' | 'roll';
+
 /** Steps shown at a time. `STEPS` in Rust. */
 const PAGE = 64;
 
@@ -41,6 +43,8 @@ export function PatternEditor({
   onEdit,
   onLength,
   onPage,
+  view = 'steps',
+  onView,
   collapsed,
   onCollapsed,
   children,
@@ -58,9 +62,12 @@ export function PatternEditor({
   onEdit: (edit: ClipEdit) => void;
   onLength: (steps: number) => void;
   onPage: (first: number) => void;
+  /** A melody pattern's two views. A kit has only its grid. */
+  view?: MelodyView;
+  onView?: (view: MelodyView) => void;
   collapsed: boolean;
   onCollapsed: (collapsed: boolean) => void;
-  /** The steps. */
+  /** The steps, or the roll. */
   children: ReactNode;
 }) {
   const pattern = timeline.patterns.find((p) => p.id === clip.pattern);
@@ -68,9 +75,14 @@ export function PatternEditor({
   const [renaming, setRenaming] = useState<number | null>(null);
   const label = pattern?.label ?? '';
   const last = Math.min(track.length, track.first + PAGE);
+  // The roll takes what height there is; the steps take what they need.
+  const roll = !drums && view === 'roll';
 
   return (
-    <section aria-label="Pattern editor" className="flex min-h-0 flex-col">
+    <section
+      aria-label="Pattern editor"
+      className={`flex min-h-0 flex-col ${roll && !collapsed ? 'flex-1' : ''}`}
+    >
       <PaneHeader
         title={name}
         detail={drums ? 'Kit' : undefined}
@@ -168,7 +180,7 @@ export function PatternEditor({
                 </span>
               </>
             )}
-            {track.length > PAGE && (
+            {!roll && track.length > PAGE && (
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -209,9 +221,29 @@ export function PatternEditor({
               >
                 Make Unique
               </button>
+              {!drums && (
+                <fieldset aria-label="Pattern view" className="flex">
+                  {(['steps', 'roll'] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={view === v}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => onView?.(v)}
+                      className={`${TEXT_BUTTON} ${view === v ? 'bg-muted text-foreground' : ''}`}
+                    >
+                      {v === 'steps' ? 'Steps' : 'Roll'}
+                    </button>
+                  ))}
+                </fieldset>
+              )}
             </div>
           </div>
-          <div className="min-h-0 overflow-y-auto pb-1">{children}</div>
+          <div
+            className={roll ? 'flex min-h-40 flex-1 flex-col pb-1' : 'min-h-0 overflow-y-auto pb-1'}
+          >
+            {children}
+          </div>
         </>
       )}
     </section>

@@ -37,6 +37,8 @@ export interface EditSelection {
   clip: TimelineClip | null;
   /** Whether the Patch view has a patch selected. */
   patch: boolean;
+  /** The note roll's, while it has the focus. */
+  roll?: 'note' | 'empty' | null;
   /** Whether Delete has something else: an effect, a patch, a lane, a track. */
   other: boolean;
 }
@@ -44,10 +46,19 @@ export interface EditSelection {
 export function editTargets(s: EditSelection) {
   const clip = s.trackView && s.timelineFocused && !s.typing && s.clip !== null;
   const duplicate = clip ? 'clip' : !s.typing && !s.trackView && s.patch ? 'patch' : null;
-  const remove = clip ? 'clip' : s.other ? 'other' : null;
+  // While the roll has the focus, Delete is its note's and nothing else's.
+  const remove = clip
+    ? 'clip'
+    : s.roll
+      ? s.roll === 'note'
+        ? 'note'
+        : null
+      : s.other
+        ? 'other'
+        : null;
   return {
     duplicate: duplicate as 'clip' | 'patch' | null,
-    remove: remove as 'clip' | 'other' | null,
+    remove: remove as 'clip' | 'note' | 'other' | null,
     /** Add Clip goes to the selected track, at the playhead. */
     addClip: s.trackView,
     /** Make Unique and Loop Clip. */

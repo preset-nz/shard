@@ -423,6 +423,10 @@ pub fn compile(tree: &Tree, plan: &mut Plan) {
         t.pattern = t.shown.map(|n| ids.of(n));
         for p in t.song.iter_mut().flat_map(|s| &mut s.patterns) {
             p.id = p.node.map(|n| ids.of(n));
+            // The roll names a note by one too.
+            for node in p.notes.iter().filter_map(|n| n.node) {
+                ids.of(node);
+            }
         }
     }
     for t in tracks(tree) {

@@ -44,7 +44,7 @@
 //!
 //! Brake and reverse are not in the tree. They are played, not edited.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rhizome_core::{
     Changeset, Edit, Node, NodeId, NodeType, On, Origin, Ref, Result, Shape, Tree, Value,
@@ -1718,6 +1718,16 @@ pub trait ShardEdit {
     /// Sets `key` to `want`, or resets it when `want` is its default, and
     /// writes nothing when it already is.
     fn put(&mut self, node: NodeId, key: &str, want: Value) -> Result<()>;
+    /// A melody pattern's notes changed from `before` to `after`, the same
+    /// notes by their nodes: one gone is removed, one with no node is added,
+    /// and only the values that differ are written. Answers the node of each
+    /// note of `after`.
+    fn change_notes(
+        &mut self,
+        pattern: NodeId,
+        before: &[Note],
+        after: &[Note],
+    ) -> Result<Vec<NodeId>>;
     /// Every material in a pool, with the node each became.
     fn add_pool(&mut self, pool: &Pool) -> Result<Vec<(u64, NodeId)>>;
 }
@@ -2056,6 +2066,47 @@ impl ShardEdit for Edit<'_> {
         self.put(node, keys.depth, Value::Float(float(d.depth)))?;
         self.put(node, keys.release, Value::Float(float(d.release)))?;
         self.put(node, keys.key_only, Value::Bool(d.key_only))
+    }
+
+    fn change_notes(
+        &mut self,
+        pattern: NodeId,
+        before: &[Note],
+        after: &[Note],
+    ) -> Result<Vec<NodeId>> {
+        let was: HashMap<NodeId, &Note> = before
+            .iter()
+            .filter_map(|n| n.node.map(|id| (id, n)))
+            .collect();
+        let kept: HashSet<NodeId> = after.iter().filter_map(|n| n.node).collect();
+        for gone in was.keys().filter(|id| !kept.contains(id)) {
+            self.remove(*gone)?;
+        }
+        let mut nodes = Vec::with_capacity(after.len());
+        for n in after {
+            let old = n.node.and_then(|id| was.get(&id));
+            let node = match n.node {
+                Some(id) => id,
+                None => self.add_unique(pattern, NOTE, NOTE)?,
+            };
+            nodes.push(node);
+            if old.is_none_or(|o| o.on != n.on) {
+                self.put(node, NOTE_ON, Value::Bool(n.on))?;
+            }
+            if old.is_none_or(|o| o.start != n.start) {
+                self.put(node, NOTE_START, int(n.start))?;
+            }
+            if old.is_none_or(|o| o.length != n.length) {
+                self.put(node, NOTE_LENGTH, int(n.length))?;
+            }
+            if old.is_none_or(|o| o.pitch != n.pitch) {
+                self.put(node, NOTE_PITCH, int(n.pitch))?;
+            }
+            if old.is_none_or(|o| o.velocity != n.velocity) {
+                self.put(node, NOTE_VELOCITY, int(n.velocity))?;
+            }
+        }
+        Ok(nodes)
     }
 
     fn put(&mut self, node: NodeId, key: &str, want: Value) -> Result<()> {

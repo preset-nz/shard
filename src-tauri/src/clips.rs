@@ -198,6 +198,26 @@ pub struct TimelinePattern {
     pub rev: u32,
 }
 
+/// A melody pattern as the roll draws and edits it (story k).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RollNotes {
+    /// The pattern's length in ticks.
+    pub length: u32,
+    /// The notes that are on and start inside it, in start order.
+    pub notes: Vec<RollNote>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct RollNote {
+    /// What an edit names it by. It holds until the note is removed.
+    pub id: u64,
+    pub start: u32,
+    /// Zero is the patch's own Hold.
+    pub length: u32,
+    pub pitch: i8,
+    pub velocity: u8,
+}
+
 /// What a pattern's clips draw: the notes that play, in start order.
 #[derive(Debug, Clone, PartialEq, Hash, Serialize)]
 pub struct PatternNotes {

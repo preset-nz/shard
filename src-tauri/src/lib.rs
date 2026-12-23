@@ -61,6 +61,8 @@ mod patch_tests;
 mod preview_tests;
 mod profile;
 mod recorder;
+#[cfg(test)]
+mod roll_tests;
 pub mod session;
 #[cfg(test)]
 mod session_tests;
@@ -936,6 +938,23 @@ fn timeline(state: tauri::State<'_, Audio>) -> clips::Timeline {
 #[tauri::command]
 fn pattern_notes(state: tauri::State<'_, Audio>, id: u64) -> Result<clips::PatternNotes, String> {
     state.session.pattern_notes(id)
+}
+
+/// A melody pattern's notes, for the roll.
+#[tauri::command]
+fn roll_notes(state: tauri::State<'_, Audio>, id: u64) -> Result<clips::RollNotes, String> {
+    state.session.roll_notes(id)
+}
+
+/// One edit to one note of a melody pattern (`notes::NoteEdit`): one step of
+/// Undo. Answers the id of the note added, moved or stretched.
+#[tauri::command]
+fn edit_notes(
+    state: tauri::State<'_, Audio>,
+    pattern: u64,
+    edit: notes::NoteEdit,
+) -> Result<Option<u64>, String> {
+    state.session.edit_notes(pattern, &edit)
 }
 
 /// Sets whether a track's clips draw their notes. Not an edit. Answers the
@@ -3056,6 +3075,8 @@ pub fn run() {
             timeline,
             edit_clips,
             pattern_notes,
+            roll_notes,
+            edit_notes,
             set_track_preview,
             select_clip,
             add_track,

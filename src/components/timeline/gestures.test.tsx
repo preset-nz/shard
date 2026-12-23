@@ -254,4 +254,9 @@ describe('who Delete and Duplicate act on', () => {
       onClip: false,
     });
   });
+  it('gives Delete to the note while the roll has the focus, and to nothing else', () => {
+    const inRoll = { ...base, timelineFocused: false };
+    expect(editTargets({ ...inRoll, roll: 'note' }).remove).toBe('note');
+    expect(editTargets({ ...inRoll, roll: 'empty' }).remove).toBeNull();
+  });
 });

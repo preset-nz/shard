@@ -103,11 +103,13 @@ use shard_dsp::{
 };
 
 use crate::clips::{
-    self, ClipEdit, Named, PatternNotes, Timeline, TimelineClip, TimelinePattern, TimelineTrack,
+    self, ClipEdit, Named, PatternNotes, RollNote, RollNotes, Timeline, TimelineClip,
+    TimelinePattern, TimelineTrack,
 };
 use crate::mapping::MapRef;
 use crate::materials::{self, Pool, Wires, DRONE_NAME};
 use crate::modulation::{self, Modulation, Refused};
+use crate::notes::{self, NoteEdit};
 use crate::object_model::{
     self as om, arrangement_node, home, instance_of, locate, patch_node, to_value, Home, Plan,
     Shard, ShardEdit,
@@ -1583,6 +1585,74 @@ impl Session {
         (0..sent.plan.tracker.tracks.len())
             .find_map(|i| pattern_notes_at(&sent.plan, i, |p| p.id == Some(id)))
             .ok_or_else(|| format!("there is no pattern {id}"))
+    }
+
+    /// Melody pattern `id` as the roll draws it.
+    pub fn roll_notes(&self, id: u64) -> Result<RollNotes, String> {
+        let sent = lock(&self.sent);
+        let pattern = sent
+            .plan
+            .tracker
+            .tracks
+            .iter()
+            .filter(|t| t.drums.is_none())
+            .flat_map(|t| t.song.iter().flat_map(|s| &s.patterns))
+            .find(|p| p.id == Some(id))
+            .ok_or_else(|| format!("there is no melody pattern {id}"))?;
+        let notes = pattern
+            .notes
+            .iter()
+            .filter(|n| n.on && n.lane.is_none() && n.start < pattern.length)
+            .filter_map(|n| {
+                Some(RollNote {
+                    id: sent.plan.id_of(n.node?)?,
+                    start: n.start,
+                    length: n.length,
+                    pitch: n.pitch,
+                    velocity: n.velocity,
+                })
+            })
+            .collect();
+        Ok(RollNotes {
+            length: pattern.length,
+            notes,
+        })
+    }
+
+    /// Makes one edit to one note of melody pattern `id`: one undo step, and
+    /// none when it changes nothing. A pattern or a note that has gone is
+    /// refused. Answers the id of the note added, moved or stretched.
+    pub fn edit_notes(&self, id: u64, edit: &NoteEdit) -> Result<Option<u64>, String> {
+        let gone = || format!("there is no melody pattern {id}");
+        let (pattern, found) = self.read(|d| {
+            let node_of = |id| d.projection().node_of(id);
+            let pattern = node_of(id)
+                .and_then(|n| d.tree().get(n))
+                .filter(|n| n.type_name() == om::PATTERN)
+                .filter(|n| n.parent().is_some_and(|t| t.type_name() != om::DRUMS))
+                .ok_or_else(gone)?;
+            let found = edit.try_map(|note| {
+                node_of(note).ok_or_else(|| "that note is no longer in the pattern".to_string())
+            })?;
+            Ok::<_, String>((pattern.id(), found))
+        })?;
+        let (node, _) = self.edit(found.label(), None, |tx| {
+            let Some(at) = tx.at(pattern) else {
+                return Ok(Err(gone()));
+            };
+            let length = om::notes::pattern_ticks(at);
+            let before = om::notes::read_notes(at, &[]);
+            let mut after = before.clone();
+            let made = notes::edit_note(&mut after, length, &found, |n, node| n.node == Some(node));
+            Ok(match made {
+                Ok(made) => {
+                    let nodes = tx.change_notes(pattern, &before, &after)?;
+                    Ok(made.map(|i| nodes[i]))
+                }
+                Err(refused) => Err(refused),
+            })
+        })?;
+        Ok(node?.and_then(|n| lock(&self.sent).plan.id_of(n)))
     }
 
     /// Sets whether track `track`'s clips draw their notes. Like mute, saved

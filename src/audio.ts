@@ -1032,6 +1032,33 @@ export interface PatternNotes {
   notes: [number, number, number, number][];
 }
 export const patternNotes = (id: number) => invoke<PatternNotes>('pattern_notes', { id });
+/** A melody pattern as the roll draws it (`RollNotes` in `clips.rs`). */
+export interface RollNotes {
+  /** In ticks. */
+  length: number;
+  notes: RollNote[];
+}
+export interface RollNote {
+  id: number;
+  start: number;
+  /** Zero is the patch's own Hold. */
+  length: number;
+  pitch: number;
+  velocity: number;
+}
+export const rollNotes = (id: number) => invoke<RollNotes>('roll_notes', { id });
+
+/** One edit to one note (`NoteEdit` in `notes.rs`). `free` leaves it off the grid. */
+export type NoteEdit =
+  | { op: 'add'; start: number; length: number; pitch: number; free?: boolean }
+  | { op: 'move'; note: number; start: number; pitch: number; free?: boolean }
+  | { op: 'resize'; note: number; length: number; free?: boolean }
+  | { op: 'delete'; note: number };
+
+/** One step of Undo. Answers the id of the note added, moved or stretched. */
+export const editNotes = (pattern: number, edit: NoteEdit) =>
+  invoke<number | null>('edit_notes', { pattern, edit });
+
 /** Label or Preview for a track's clips: saved with the session, and no edit. */
 export const setTrackPreview = (track: number, on: boolean) =>
   invoke<Timeline>('set_track_preview', { track, on });
