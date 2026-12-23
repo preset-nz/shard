@@ -32,9 +32,10 @@ just eval-agent run --model qwen/qwen3.6-35b-a3b --variant fewshot schema --thin
 just eval-agent report evals/agent/results/*.jsonl
 ```
 
-The hard checks mirror what the tracker accepts: steps inside the track, pitch
-within 24 semitones, hold up to 16 steps, velocity 0 to 127, and one note per
-step per track, since a track is monophonic. Plus the tracks and bpm asked for.
+The hard checks mirror what the tracker accepts: starts inside the track, pitch
+within 24 semitones, length up to 64 steps, velocity 0 to 127, and one note per
+start per track, since a track is monophonic. A note's `at` and `length` are
+read as the app reads them. Plus the tracks and bpm asked for.
 
 ## References: what a good answer sounds like
 
