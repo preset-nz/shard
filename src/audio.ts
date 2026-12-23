@@ -981,3 +981,39 @@ export const setActiveMap = (id: number) => invoke<MappingsView>('set_active_map
 export const addMap = (name: string) => invoke<MappingsView>('add_map', { name });
 export const renameMap = (id: number, name: string) =>
   invoke<MappingsView>('rename_map', { id, name });
+
+// The timeline (epic 64). Times are ticks: 960 to a quarter.
+
+export interface TimelinePattern {
+  id: number;
+  /** "A", "B", or its own name. */
+  label: string;
+  length: number;
+}
+
+export interface TimelineClip {
+  id: number;
+  pattern: number | null;
+  start: number;
+  length: number;
+  /** How far into the pattern the clip begins. */
+  offset: number;
+}
+
+export interface TimelineTrack {
+  patterns: TimelinePattern[];
+  clips: TimelineClip[];
+}
+
+export interface Timeline {
+  loop_start: number;
+  loop_end: number;
+  /** The selected clip's id. */
+  selected: number | null;
+  /** In the tracks' order, as `Tracker.tracks` has them. */
+  tracks: TimelineTrack[];
+}
+
+export const getTimeline = () => invoke<Timeline>('timeline');
+/** Selects a clip and its track, or none. Clip ids change when undo brings a clip back. */
+export const selectClip = (id: number | null) => invoke<Timeline>('select_clip', { id });

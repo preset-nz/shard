@@ -111,7 +111,8 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     // The agent panel (roadmap row 24): free in the menu standard, and A
     // for Agent.
     (VIEW_AGENT, "CmdOrCtrl+Alt+A"),
-    // The menu standard's zoom chords (rule 4), on the material waveform.
+    // The menu standard's zoom chords (rule 4), on the timeline in the Track
+    // view and the material waveform in the Patch view.
     ("view-zoom-in", "CmdOrCtrl+="),
     ("view-zoom-out", "CmdOrCtrl+-"),
     ("view-zoom-fit", "CmdOrCtrl+0"),
@@ -195,10 +196,18 @@ pub fn commands(platform: Platform) -> Vec<Command> {
         view("view-tracker", "Track", 0),
         view("view-soundscape", "Patch", 0),
         view("view-inspector", "Grain Inspector", 1),
-        // Time zoom on the material waveform, greyed when none is shown.
+        // Time zoom on the timeline or the material waveform, greyed when
+        // neither is shown.
         view("view-zoom-in", "Zoom In", 2),
         view("view-zoom-out", "Zoom Out", 2),
         view("view-zoom-fit", "Fit in Window", 2),
+        // How the timeline draws (epic 64), checked as chosen. Track view only.
+        toggle("view-ruler-seconds", "Ruler in Seconds")
+            .menu(MenuName::View)
+            .section(3),
+        toggle("view-repeat-marks", "Repeats as Marks")
+            .menu(MenuName::View)
+            .section(3),
     ];
     if ai {
         // The session and the agent's log, in a folder, for looking into a run.
