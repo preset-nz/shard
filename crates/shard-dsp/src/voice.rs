@@ -1164,6 +1164,14 @@ impl Voice {
         let mut fired = None;
         self.cursor
             .tick(&self.schedule, beat, swing, |e| fired = Some(*e));
+        // Landed in the middle of a long note: the rest of it plays. The kits
+        // never ask.
+        if beat.landed && fired.is_none() {
+            fired = self
+                .cursor
+                .current()
+                .and_then(|step| self.schedule.held(u64::from(step)));
+        }
         if let Some(e) = fired {
             let velocity = f32::from(e.velocity.min(VELOCITY_MAX)) / f32::from(VELOCITY_MAX);
             self.fired = velocity;

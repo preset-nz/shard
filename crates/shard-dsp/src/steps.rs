@@ -199,17 +199,23 @@ pub fn step_len(sample_rate: f32, tempo_bpm: f32) -> f32 {
     sample_rate * 60.0 / tempo_bpm.clamp(20.0, 300.0) / 4.0
 }
 
-/// Where the transport is on one frame: whole sixteenths since the steps
-/// started, and how far into the current one.
+/// Where the transport is on one frame: its place in whole sixteenths, and how
+/// far into the current one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Beat {
-    /// Sixteenths completed since the steps started.
+    /// The place, in sixteenths: from zero, or from where Play began, and
+    /// back or on again at a jump.
     pub step: u64,
     /// Samples into the current sixteenth, from zero to under `len`. f64, so
     /// a sixteenth that is not a whole number of samples never drifts.
     pub offset: f64,
     /// A sixteenth, in samples, at the transport's tempo.
     pub len: f32,
+    /// The transport arrived here on this frame other than by playing on: it
+    /// started, or it jumped. A cursor finds its place afresh.
+    pub landed: bool,
+    /// Past the song's end: the place still counts, and nothing fires.
+    pub over: bool,
 }
 
 impl Beat {
@@ -258,6 +264,18 @@ pub struct Transport {
     running: bool,
     /// 0 to 0.5 of a sixteenth, on every even-numbered step.
     swing: f32,
+    /// The song's place, all in steps: where Play begins, the loop's start
+    /// and end, the song's end, and a seek waiting for its bar line.
+    start: u64,
+    region: Option<(u64, u64)>,
+    end: Option<u64>,
+    pending: Option<u64>,
+}
+
+/// The first step of the bar `step` is in.
+#[inline]
+fn bar_of(step: u64) -> u64 {
+    step - step % BAR
 }
 
 impl Transport {
@@ -269,11 +287,54 @@ impl Transport {
                 step: 0,
                 offset: 0.0,
                 len: step_len(sample_rate, p.tempo_bpm),
+                landed: false,
+                over: false,
             },
             on: p.on,
             running: false,
             swing: p.swing,
+            start: 0,
+            region: None,
+            end: None,
+            pending: None,
         }
+    }
+
+    // The song's place. Every jump lands on a bar line, so a place given
+    // inside a bar is taken back to its first step: mutes and solos find the
+    // bar by counting steps.
+
+    /// Where Play begins. Read when the steps next start.
+    pub fn set_start(&mut self, step: u64) {
+        self.start = bar_of(step);
+    }
+
+    /// The loop: at a bar line at or past its end, back to its start. A
+    /// region with no whole bar in it is none.
+    pub fn set_region(&mut self, region: Option<(u64, u64)>) {
+        self.region = region
+            .map(|(from, to)| (bar_of(from), bar_of(to)))
+            .filter(|(from, to)| from < to);
+    }
+
+    /// The song's end: from this step on the beat is `over`. One inside a bar
+    /// is taken on to the bar's end.
+    pub fn set_end(&mut self, end: Option<u64>) {
+        self.end = end.map(|e| e.div_ceil(BAR).saturating_mul(BAR));
+        self.beat.over = self.running && self.past_end();
+    }
+
+    /// Move to `step`'s bar at the next bar line. While the steps are stopped
+    /// there is nothing to move: `set_start` says where they begin.
+    pub fn seek(&mut self, step: u64) {
+        if self.running {
+            self.pending = Some(bar_of(step));
+        }
+    }
+
+    #[inline]
+    fn past_end(&self) -> bool {
+        self.end.is_some_and(|end| self.beat.step >= end)
     }
 
     /// The arrangement's half of the steps: whether they run, the tempo and
@@ -290,21 +351,32 @@ impl Transport {
         }
     }
 
-    /// Once a block, before its frames: the steps start from step one the
-    /// block they are switched on. True when they started this block.
+    /// Once a block, before its frames: the steps start from where Play
+    /// begins the block they are switched on. True when they started this
+    /// block.
     pub fn begin_block(&mut self) -> bool {
         let started = self.on && !self.running;
         if started {
-            self.beat.step = 0;
+            self.beat.step = self.start;
             self.beat.offset = 0.0;
+            self.beat.landed = true;
+            self.beat.over = self.past_end();
+            self.pending = None;
         }
         self.running = self.on;
+        if !self.running {
+            self.beat.landed = false;
+            self.beat.over = false;
+        }
         started
     }
 
     /// Stopped with the tape: the next block starts the steps again.
     pub fn stop(&mut self) {
         self.running = false;
+        self.beat.landed = false;
+        self.beat.over = false;
+        self.pending = None;
     }
 
     pub fn running(&self) -> bool {
@@ -323,18 +395,35 @@ impl Transport {
 
     /// On to the next frame at `speed` (the tape's, so a brake slows it).
     /// True when a bar began. Nothing moves while the steps are stopped.
+    ///
+    /// Jumps happen here, on a bar line: a waiting seek wins, else the end of
+    /// the loop goes back to its start.
     #[inline]
     pub fn advance(&mut self, speed: f32) -> bool {
         if !self.running {
             return false;
         }
+        self.beat.landed = false;
         self.beat.offset += f64::from(speed.abs());
         let len = f64::from(self.beat.len);
         let mut bar = false;
         while self.beat.offset >= len {
             self.beat.offset -= len;
             self.beat.step += 1;
-            bar |= self.beat.step.is_multiple_of(BAR);
+            self.beat.landed = false;
+            if self.beat.step.is_multiple_of(BAR) {
+                bar = true;
+                let step = self.beat.step;
+                let to = self.pending.take().or_else(|| {
+                    self.region
+                        .and_then(|(from, to)| (step >= to).then_some(from))
+                });
+                if let Some(to) = to {
+                    self.beat.step = to;
+                    self.beat.landed = true;
+                }
+            }
+            self.beat.over = self.past_end();
         }
         bar
     }
@@ -803,5 +892,128 @@ mod tests {
         assert_eq!(bars, 1);
         assert_eq!(t.beat().bar(), 1);
         assert_eq!(t.beat().step, 16);
+    }
+
+    /// A transport at 120 bpm with `place` set, started.
+    fn placed(place: impl FnOnce(&mut Transport)) -> Transport {
+        let mut t = Transport::new(SR);
+        t.set(&StepParams {
+            on: true,
+            ..Default::default()
+        });
+        place(&mut t);
+        t.begin_block();
+        t
+    }
+
+    /// A bar at 120 bpm and 48 kHz, in frames.
+    const BAR_FRAMES: usize = 96_000;
+
+    /// `frames` on, and the frame and the step of every jump on the way.
+    fn run(t: &mut Transport, frames: usize) -> Vec<(usize, u64)> {
+        (1..=frames)
+            .filter_map(|frame| {
+                t.advance(1.0);
+                t.beat().landed.then(|| (frame, t.beat().step))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_region_goes_round_to_the_sample() {
+        let mut t = placed(|t| {
+            t.set_start(32);
+            t.set_region(Some((32, 64)));
+        });
+        assert_eq!((t.beat().step, t.beat().landed), (32, true));
+        assert_eq!(
+            run(&mut t, 6 * BAR_FRAMES),
+            vec![
+                (2 * BAR_FRAMES, 32),
+                (4 * BAR_FRAMES, 32),
+                (6 * BAR_FRAMES, 32)
+            ]
+        );
+        assert_eq!(t.beat().offset, 0.0);
+    }
+
+    #[test]
+    fn a_region_of_one_bar_lands_every_bar_line() {
+        let mut t = placed(|t| t.set_region(Some((0, 16))));
+        assert_eq!(
+            run(&mut t, 2 * BAR_FRAMES),
+            vec![(BAR_FRAMES, 0), (2 * BAR_FRAMES, 0)]
+        );
+    }
+
+    #[test]
+    fn a_region_shortened_behind_the_playhead_still_catches_it() {
+        let mut t = placed(|t| t.set_region(Some((0, 64))));
+        assert!(run(&mut t, BAR_FRAMES * 5 / 2).is_empty());
+        t.set_region(Some((0, 16)));
+        // The bar it is in plays out.
+        assert_eq!(run(&mut t, BAR_FRAMES / 2), vec![(BAR_FRAMES / 2, 0)]);
+    }
+
+    #[test]
+    fn a_playhead_before_the_region_plays_into_it_and_one_past_it_goes_back() {
+        let mut t = placed(|t| t.set_region(Some((32, 48))));
+        // Bars one and two, then the region's one bar, twice.
+        assert_eq!(
+            run(&mut t, 4 * BAR_FRAMES),
+            vec![(3 * BAR_FRAMES, 32), (4 * BAR_FRAMES, 32)]
+        );
+        let mut t = placed(|t| {
+            t.set_start(96);
+            t.set_region(Some((32, 48)));
+        });
+        assert_eq!(run(&mut t, BAR_FRAMES), vec![(BAR_FRAMES, 32)]);
+    }
+
+    #[test]
+    fn a_seek_waits_for_the_bar_line_lands_on_a_bar_and_beats_the_region() {
+        let mut t = placed(|t| t.set_region(Some((0, 16))));
+        run(&mut t, 1_000);
+        // Step 70 is inside the fifth bar.
+        t.seek(70);
+        assert_eq!(
+            run(&mut t, BAR_FRAMES - 1_000),
+            vec![(BAR_FRAMES - 1_000, 64)]
+        );
+        // Once only: the region takes over again.
+        assert_eq!(run(&mut t, BAR_FRAMES), vec![(BAR_FRAMES, 0)]);
+    }
+
+    #[test]
+    fn a_seek_while_stopped_or_left_over_at_a_stop_moves_nothing() {
+        let mut t = Transport::new(SR);
+        t.seek(64);
+        t.set(&StepParams {
+            on: true,
+            ..Default::default()
+        });
+        t.begin_block();
+        assert_eq!(t.beat().step, 0);
+        t.seek(64);
+        t.stop();
+        t.begin_block();
+        assert!(run(&mut t, BAR_FRAMES).is_empty());
+        assert_eq!(t.beat().step, 16);
+    }
+
+    #[test]
+    fn the_end_is_over_on_its_own_sample_and_the_place_counts_on() {
+        let mut t = placed(|t| t.set_end(Some(16)));
+        for _ in 1..BAR_FRAMES {
+            t.advance(1.0);
+        }
+        assert!(!t.beat().over);
+        t.advance(1.0);
+        assert!(t.beat().over);
+        run(&mut t, BAR_FRAMES);
+        assert_eq!(t.beat().step, 32);
+        // Moved on, it is not over any more.
+        t.set_end(Some(64));
+        assert!(!t.beat().over);
     }
 }

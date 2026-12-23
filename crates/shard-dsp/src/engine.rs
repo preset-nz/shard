@@ -68,7 +68,7 @@ use crate::modulation::{Globals, ModSet};
 use crate::note::Alone;
 use crate::params::ParamBank;
 use crate::rng::salt;
-use crate::schedule::{Cursor, Schedule};
+use crate::schedule::{Cursor, Schedule, TICKS_PER_STEP};
 use crate::smooth::OnePole;
 use crate::sources::{Generator, Reading};
 use crate::steps::{StepParams, Transport, BAR, STEPS};
@@ -110,6 +110,13 @@ impl ArrangementSlots {
         }
     }
 }
+
+/// The song's end (epic 64): the engine stops itself after this long below
+/// `TAIL_FLOOR`, or after `TAIL_MAX_SECONDS` whatever still sounds.
+const TAIL_QUIET_SECONDS: f32 = 0.25;
+/// -80 dB.
+const TAIL_FLOOR: f32 = 1e-4;
+const TAIL_MAX_SECONDS: f32 = 8.0;
 
 /// The arrangement's values for one block, as `set_arrangement` last read
 /// them. Copied in whole, so the audio thread never holds the host's bank.
@@ -275,6 +282,10 @@ pub struct Engine {
     alone: Alone,
     /// The steps' clock, shared by every voice and kit.
     transport: Transport,
+    /// Frames played past the song's end, and how many of the last of them
+    /// were quiet.
+    tail: u32,
+    quiet: u32,
     /// The tape's speed, shared the same way.
     reel: Reel,
     /// The arrangement's chain, over the voices.
@@ -366,6 +377,8 @@ impl Engine {
             playing: false,
             alone: Alone::Song,
             transport,
+            tail: 0,
+            quiet: 0,
             reel: Reel::new(),
             arr_fx: Chain::new(sample_rate, arr_defs, &arr_slots.fx, 0),
             arr_slots,
@@ -748,6 +761,47 @@ impl Engine {
         self.transport.set(p);
     }
 
+    // The song's place (epic 64), all in sixteenths from the song's start.
+    // With none of it set, the steps start at zero and play on. Jumps land on
+    // bar lines, so a place inside a bar is taken to its first step.
+
+    /// Where Play begins. Once a block is fine; it is read when the steps
+    /// start.
+    pub fn set_song_place(&mut self, step: u64) {
+        self.transport.set_start(step);
+    }
+
+    /// The loop, from its first step to the step after its last, or none. At
+    /// the first bar line at or past its end the transport goes back to its
+    /// start. Once a block is fine.
+    pub fn set_region(&mut self, region: Option<(u64, u64)>) {
+        self.transport.set_region(region);
+    }
+
+    /// The step the song ends at, or none. From there nothing fires, and the
+    /// engine stops itself once the sound has died away, as `Alone::Once`
+    /// does: the host reads `playing` and follows. Only under `Alone::Song`;
+    /// a patch on its own has its own end or none. Once a block is fine.
+    pub fn set_song_end(&mut self, step: Option<u64>) {
+        self.transport.set_end(step);
+    }
+
+    /// Move to `step`'s bar at the next bar line. Once, not every block.
+    /// Nothing while stopped: `set_song_place` says where Play begins.
+    pub fn seek(&mut self, step: u64) {
+        self.transport.seek(step);
+    }
+
+    /// Where the transport is, in ticks from the song's start, or none while
+    /// the steps are not running. Past the song's end it counts on.
+    pub fn song_tick(&self) -> Option<u64> {
+        self.transport.running().then(|| {
+            let beat = self.transport.beat();
+            let part = beat.offset / f64::from(beat.len) * f64::from(TICKS_PER_STEP);
+            beat.step * u64::from(TICKS_PER_STEP) + part as u64
+        })
+    }
+
     // The single-track shorthand: voice 0.
 
     /// `swap_voice_source` on voice 0.
@@ -886,6 +940,8 @@ impl Engine {
         // The steps stop with the tape, and the next block starts them again
         // from step one.
         self.transport.stop();
+        self.tail = 0;
+        self.quiet = 0;
         // The kits too: no drum rings on into the next play.
         for d in &mut self.drums {
             d.kit.reset();
@@ -1206,6 +1262,14 @@ impl Engine {
             let r = r.clamp(-1.0, 1.0);
 
             self.peak = self.peak.max(l.abs()).max(r.abs());
+            if beat.over && self.alone == Alone::Song {
+                self.tail = self.tail.saturating_add(1);
+                let silent = l.abs().max(r.abs()) < TAIL_FLOOR;
+                self.quiet = if silent { self.quiet + 1 } else { 0 };
+            } else {
+                self.tail = 0;
+                self.quiet = 0;
+            }
 
             if tap == Some(Tap::Master) {
                 tapped = (l, r);
@@ -1223,6 +1287,14 @@ impl Engine {
 
         for &i in live {
             self.voices[i].end_block();
+        }
+
+        // The song's end: stopped the same way, once the tail has died.
+        if self.tail > 0
+            && (self.quiet as f32 >= TAIL_QUIET_SECONDS * self.sample_rate
+                || self.tail as f32 >= TAIL_MAX_SECONDS * self.sample_rate)
+        {
+            self.set_playing(false);
         }
 
         // Once, the pass has played out when every voice that plays has
@@ -4906,5 +4978,265 @@ mod tests {
         assert!(out_of_range.iter().all(|s| *s == 0.0));
         let (_, idle_kit) = tapped_run(Some(Tap::Kit(KITS - 1)), 1.0, 1.0, Mix::default());
         assert!(idle_kit.iter().all(|s| *s == 0.0));
+    }
+
+    // The song's place (epic 64), at 8 kHz and 300 bpm, so a sixteenth is 400
+    // frames and a block of one frame is cheap enough to see where a note
+    // falls.
+
+    const SONG_SR: f32 = 8_000.0;
+    const STEP_FRAMES: usize = 400;
+    const BAR_FRAMES: usize = 16 * STEP_FRAMES;
+    const BAR_TICKS: u32 = 16 * crate::schedule::TICKS_PER_STEP;
+
+    fn note(tick: u32, length: u32, velocity: u8) -> crate::schedule::Event {
+        crate::schedule::Event {
+            tick,
+            length,
+            velocity,
+            ..Default::default()
+        }
+    }
+
+    fn bars(notes: &[crate::schedule::Event], bars: u32) -> Schedule {
+        Schedule::from_events(notes.iter().copied(), bars * BAR_TICKS)
+    }
+
+    /// An FM voice under Hold playing `song`, the transport on, not yet
+    /// playing.
+    fn song(song: Schedule) -> (Engine, ParamBank) {
+        let mut e = Engine::new(SONG_SR, 64);
+        e.set_transport(&StepParams {
+            on: true,
+            tempo_bpm: 300.0,
+            ..Default::default()
+        });
+        e.set_voice_on(0, true);
+        drop(e.set_voice_schedule(0, song));
+        let bank = ParamBank::new();
+        for (id, v) in [
+            ("material.on", 0.0),
+            ("fm.on", 1.0),
+            ("fm.index", 0.0),
+            ("patch.length", HOLD),
+            ("patch.hold", 20.0),
+            ("env.on", 0.0),
+        ] {
+            set(&bank, id, v);
+        }
+        (e, bank)
+    }
+
+    /// One frame at a time: each note that began, as its frame and its
+    /// velocity.
+    fn fired(e: &mut Engine, bank: &ParamBank, frames: usize) -> Vec<(usize, u8)> {
+        let mut out = [0.0; 2];
+        (0..frames)
+            .filter_map(|frame| {
+                e.process_block(&mut out, bank);
+                let v = e.voices[0].fired();
+                (v > 0.0).then(|| (frame, (v * 127.0).round() as u8))
+            })
+            .collect()
+    }
+
+    /// The peak of each step, over `steps` of them.
+    fn step_peaks(e: &mut Engine, bank: &ParamBank, steps: usize) -> Vec<f32> {
+        let mut out = vec![0.0; STEP_FRAMES * 2];
+        (0..steps)
+            .map(|_| {
+                e.process_block(&mut out, bank);
+                out.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+            })
+            .collect()
+    }
+
+    /// How many frames until the engine stops itself, a block of 80 at a time.
+    fn stops_after(e: &mut Engine, bank: &ParamBank, limit: usize) -> Option<usize> {
+        let mut out = vec![0.0; 160];
+        (1..=limit / 80).find_map(|block| {
+            e.process_block(&mut out, bank);
+            (!e.playing()).then_some(block * 80)
+        })
+    }
+
+    #[test]
+    fn a_region_goes_round_to_the_sample_in_the_engine() {
+        let (mut e, bank) = song(bars(
+            &[
+                note(0, 0, 10),
+                note(BAR_TICKS, 0, 20),
+                note(2 * BAR_TICKS, 0, 30),
+            ],
+            4,
+        ));
+        e.set_region(Some((0, 32)));
+        e.set_playing(true);
+        let want: Vec<(usize, u8)> = (0..6)
+            .map(|k| (k * BAR_FRAMES, if k % 2 == 0 { 10 } else { 20 }))
+            .collect();
+        assert_eq!(fired(&mut e, &bank, 6 * BAR_FRAMES), want);
+    }
+
+    #[test]
+    fn the_landing_steps_first_note_fires_once_through_a_swap_too() {
+        // A region of the second bar alone, so every pass jumps back over the
+        // same step it left. The note just before it is the first bar's.
+        let s = bars(&[note(BAR_TICKS - 30, 0, 10), note(BAR_TICKS, 0, 20)], 4);
+        let (mut e, bank) = song(s.clone());
+        e.set_song_place(16);
+        e.set_region(Some((16, 32)));
+        e.set_playing(true);
+        assert_eq!(fired(&mut e, &bank, BAR_FRAMES), vec![(0, 20)]);
+        // A new schedule on the very block that lands, and on the one after.
+        drop(e.set_voice_schedule(0, s.clone()));
+        assert_eq!(fired(&mut e, &bank, 1), vec![(0, 20)]);
+        drop(e.set_voice_schedule(0, s));
+        assert_eq!(fired(&mut e, &bank, BAR_FRAMES - 1), vec![]);
+        assert_eq!(fired(&mut e, &bank, 1), vec![(0, 20)]);
+    }
+
+    #[test]
+    fn a_seek_lands_on_the_bar_and_the_tick_says_so() {
+        let (mut e, bank) = song(bars(&[note(2 * BAR_TICKS, 0, 10)], 4));
+        assert_eq!(e.song_tick(), None);
+        e.set_playing(true);
+        assert!(fired(&mut e, &bank, STEP_FRAMES).is_empty());
+        assert_eq!(e.song_tick(), Some(240));
+        // Inside bar three: it lands on the bar, at the end of this one.
+        e.seek(37);
+        assert_eq!(
+            fired(&mut e, &bank, BAR_FRAMES),
+            vec![(BAR_FRAMES - STEP_FRAMES, 10)]
+        );
+        assert_eq!(e.song_tick(), Some(u64::from(2 * BAR_TICKS) + 240));
+    }
+
+    #[test]
+    fn a_mute_asked_for_just_before_a_jump_lands_on_it() {
+        let (mut e, bank) = song(bars(&[note(0, 0, 10)], 4));
+        e.set_region(Some((0, 16)));
+        e.set_playing(true);
+        fired(&mut e, &bank, BAR_FRAMES - 1);
+        e.set_voice_mix(
+            0,
+            Mix {
+                mute: true,
+                ..Default::default()
+            },
+        );
+        assert!(e.voice_audible(0));
+        fired(&mut e, &bank, 1);
+        assert!(!e.voice_audible(0));
+        assert_eq!(e.song_tick(), Some(0), "it was the jump");
+    }
+
+    #[test]
+    fn a_four_bar_note_entered_at_bar_three_plays_two_bars() {
+        let (mut e, bank) = song(bars(&[note(0, 4 * BAR_TICKS, 100)], 8));
+        e.set_song_place(32);
+        e.set_playing(true);
+        let peaks = step_peaks(&mut e, &bank, 40);
+        assert!(peaks[..32].iter().all(|p| *p > 0.5), "{peaks:?}");
+        assert!(peaks[33..].iter().all(|p| *p < 0.01), "{peaks:?}");
+    }
+
+    #[test]
+    fn a_hit_is_not_picked_up_in_the_middle() {
+        let (mut e, bank) = song(bars(&[], 8));
+        e.standard_kit_lanes(0);
+        e.set_kit_params(
+            0,
+            KitParams {
+                on: true,
+                ..Default::default()
+            },
+        );
+        drop(e.set_kit_schedule(0, bars(&[note(0, 4 * BAR_TICKS, 100)], 8)));
+        e.set_song_place(32);
+        e.set_playing(true);
+        fired(&mut e, &bank, STEP_FRAMES);
+        assert!(!e.kit_sounding(0));
+        // From its own start it does sound.
+        e.set_playing(false);
+        e.set_song_place(0);
+        e.set_playing(true);
+        fired(&mut e, &bank, STEP_FRAMES);
+        assert!(e.kit_sounding(0));
+    }
+
+    #[test]
+    fn the_keys_dip_stops_where_the_key_does() {
+        // A one-bar kit on every beat ducks the voice. Past the song's end the
+        // schedule would come round again, and must not.
+        let (mut e, bank) = song(bars(&[note(0, 16 * BAR_TICKS, 100)], 4));
+        e.standard_kit_lanes(0);
+        e.set_kit_params(
+            0,
+            KitParams {
+                on: true,
+                ..Default::default()
+            },
+        );
+        let beats: Vec<_> = (0..4).map(|b| note(b * 960, 0, 127)).collect();
+        drop(e.set_kit_schedule(0, bars(&beats, 1)));
+        e.set_voice_duck(
+            0,
+            Duck {
+                key: Some(Key::Kit(0)),
+                depth: 1.0,
+                release_ms: 50.0,
+                key_only: false,
+            },
+        );
+        e.set_song_end(Some(16));
+        e.set_playing(true);
+        let mut out = vec![0.0; STEP_FRAMES * 2];
+        let mut dipped = Vec::new();
+        for _ in 0..24 {
+            e.process_block(&mut out, &bank);
+            dipped.push(e.voice_duck(0) < 0.999);
+        }
+        assert!(dipped[..16].iter().any(|d| *d), "{dipped:?}");
+        assert!(dipped[18..].iter().all(|d| !*d), "{dipped:?}");
+    }
+
+    #[test]
+    fn the_end_waits_for_the_tail_and_then_stops() {
+        // A note on the last step, held a quarter of a second past the end.
+        let held = bars(&[note(15 * 240, 6 * 240, 100)], 1);
+        let (mut e, bank) = song(held);
+        e.set_song_end(Some(16));
+        e.set_playing(true);
+        let at = stops_after(&mut e, &bank, 20 * BAR_FRAMES).expect("it stops");
+        let silent = 15 * STEP_FRAMES + 6 * STEP_FRAMES;
+        let quiet = SONG_SR as usize / 4;
+        assert!(
+            (silent + quiet..silent + quiet + STEP_FRAMES).contains(&at),
+            "{at} against {silent} and {quiet} of quiet"
+        );
+        assert_eq!(e.song_tick(), None);
+    }
+
+    #[test]
+    fn a_patch_that_never_falls_quiet_is_stopped_after_eight_seconds() {
+        // Its steps off, the voice drones; nothing else would end it.
+        let (mut e, bank) = song(bars(&[], 1));
+        set(&bank, "patch.length", LOOP);
+        e.set_voice_on(0, false);
+        e.set_song_end(Some(16));
+        e.set_playing(true);
+        let at = stops_after(&mut e, &bank, 40 * BAR_FRAMES).expect("it stops");
+        assert_eq!(at, BAR_FRAMES + 8 * SONG_SR as usize);
+    }
+
+    #[test]
+    fn a_patch_on_its_own_has_no_song_end() {
+        let (mut e, bank) = song(bars(&[], 1));
+        e.set_alone(Alone::Loop);
+        e.set_voice_on(0, false);
+        e.set_song_end(Some(16));
+        e.set_playing(true);
+        assert_eq!(stops_after(&mut e, &bank, 20 * BAR_FRAMES), None);
     }
 }

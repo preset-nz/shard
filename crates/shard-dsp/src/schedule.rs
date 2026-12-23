@@ -147,6 +147,38 @@ impl Schedule {
         Self { events, length }
     }
 
+    /// The first event at or after step `step`: where a cursor lands. One
+    /// before it, however close, belongs to the bar before.
+    pub fn first_from(&self, step: u64) -> usize {
+        let at = step * u64::from(TICKS_PER_STEP);
+        self.events.partition_point(|e| u64::from(e.tick) < at)
+    }
+
+    /// What is left of a note still held at step `step`, as a note starting
+    /// there: for a melody track that lands in the middle of one. Nothing
+    /// when a note starts on that step, or when the last note before it is
+    /// over or has no length of its own. A track plays one note at a time, so
+    /// an earlier, longer one was cut by the last. Not for drum hits.
+    pub fn held(&self, step: u64) -> Option<Event> {
+        let at = step * u64::from(TICKS_PER_STEP);
+        let next = self.first_from(step);
+        if self
+            .events
+            .get(next)
+            .is_some_and(|e| u64::from(e.tick) <= at + u64::from(REACH))
+        {
+            return None;
+        }
+        let e = *self.events[..next].last()?;
+        let end = u64::from(e.tick) + u64::from(e.length);
+        (e.length > 0 && end > at).then(|| Event {
+            tick: at as u32,
+            length: (end - at) as u32,
+            swung: false,
+            ..e
+        })
+    }
+
     /// `from_steps` into this schedule's own capacity, with no allocation.
     /// Events past the capacity are dropped.
     pub fn refill_from_steps(&mut self, p: &StepParams) {
@@ -297,7 +329,9 @@ impl Cursor {
     /// doesn't replay the loop's start. Does nothing before the first frame,
     /// where `tick` places the cursor itself.
     pub fn resync(&mut self, s: &Schedule, beat: &Beat, swing: f32) {
-        if !self.running || self.joining {
+        // On a frame the transport landed on, `tick` lands in the new
+        // schedule; the frame before was somewhere else.
+        if !self.running || self.joining || beat.landed {
             return;
         }
         let swing = swing.clamp(0.0, 0.5);
@@ -318,7 +352,19 @@ impl Cursor {
         let steps = u64::from((s.length / TICKS_PER_STEP).max(1));
         let step = beat.step % steps;
         let pass = beat.step / steps;
-        if core::mem::take(&mut self.joining) && (beat.step != 0 || beat.offset != 0.0) {
+        // Past the song's end nothing fires, and the place is found again if
+        // the song goes on.
+        if beat.over {
+            self.joining = true;
+            self.step = None;
+            return;
+        }
+        let joining = core::mem::take(&mut self.joining);
+        if beat.landed {
+            // The start or a jump: everything from this step on is to come,
+            // whatever pass it was in and whether it has moved on or back.
+            self.next = s.first_from(step);
+        } else if joining && (beat.step != 0 || beat.offset != 0.0) {
             self.seek(s, beat, swing);
         } else if self.pass != Some(pass) {
             self.next = 0;
@@ -1053,5 +1099,84 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn hit(tick: u32, length: u32, velocity: u8) -> Event {
+        Event {
+            tick,
+            length,
+            velocity,
+            ..Event::default()
+        }
+    }
+
+    const BAR_TICKS: u32 = 16 * TICKS_PER_STEP;
+
+    #[test]
+    fn what_is_left_of_a_held_note_starts_where_it_lands() {
+        // Four bars held from the start, a short note in bar five.
+        let s = Schedule::from_events(
+            [
+                hit(0, 4 * BAR_TICKS, 100),
+                hit(4 * BAR_TICKS + 960, 240, 90),
+            ],
+            8 * BAR_TICKS,
+        );
+        let left = s.held(32).expect("still held at bar three");
+        assert_eq!(
+            (left.tick, left.length, left.velocity),
+            (2 * BAR_TICKS, 2 * BAR_TICKS, 100)
+        );
+        assert_eq!(s.held(0), None, "it starts there");
+        assert_eq!(s.held(64), None, "it has ended");
+        assert_eq!(s.held(80), None, "the last note before has ended");
+    }
+
+    #[test]
+    fn a_cut_note_a_note_of_no_length_and_a_start_on_the_step_leave_nothing() {
+        // The second note cut the first, and has ended.
+        let cut = Schedule::from_events(
+            [hit(0, 4 * BAR_TICKS, 100), hit(960, 240, 90)],
+            4 * BAR_TICKS,
+        );
+        assert_eq!(cut.held(16), None);
+        let open = Schedule::from_events([hit(0, 0, 100)], 4 * BAR_TICKS);
+        assert_eq!(open.held(16), None);
+        // A note nudged late still starts on the step; one further on does not.
+        let long = hit(0, 4 * BAR_TICKS, 100);
+        let late = Schedule::from_events([long, hit(BAR_TICKS + REACH, 0, 90)], 4 * BAR_TICKS);
+        assert_eq!(late.held(16), None);
+        let later = Schedule::from_events([long, hit(BAR_TICKS + 960, 0, 90)], 4 * BAR_TICKS);
+        assert_eq!(later.held(16).map(|e| e.velocity), Some(100));
+    }
+
+    #[test]
+    fn a_swung_and_nudged_last_note_is_played_before_every_jump() {
+        // As late as a note inside a bar can be, under the heaviest swing, in
+        // a region of one bar, with a resync on every step along the way.
+        let tick = 15 * TICKS_PER_STEP + REACH;
+        let s = Schedule::from_events([note(0), note(tick)], 4 * BAR_TICKS);
+        let p = StepParams {
+            on: true,
+            swing: 0.5,
+            ..Default::default()
+        };
+        let mut r = Rig::with(s, &p);
+        r.t.set_region(Some((0, 16)));
+        r.c.set_running(true);
+        let mut fired = Vec::new();
+        for frame in 0..4 * 96_000 {
+            let beat = *r.t.beat();
+            if beat.offset < 1.0 {
+                r.c.resync(&r.s, &beat, r.t.swing());
+            }
+            r.c.tick(&r.s, &beat, r.t.swing(), |e| fired.push((frame, e.tick)));
+            r.t.advance(1.0);
+        }
+        let late = 15 * 6_000 + 1_200 + 3_000;
+        let want: Vec<(u32, u32)> = (0..4)
+            .flat_map(|bar| [(bar * 96_000, 0), (bar * 96_000 + late, tick)])
+            .collect();
+        assert_eq!(fired, want);
     }
 }
