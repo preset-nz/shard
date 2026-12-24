@@ -4,6 +4,7 @@ import {
   denormalise,
   format,
   isArrangement,
+  isTrack,
   type KnobInfo,
   type MappingsView,
   type MaterialsView,
@@ -127,6 +128,9 @@ export function ParamRow({ field, value, onChange, ctx }: FieldRendererProps) {
   // The arrangement's rows follow no modulator yet (Georg, 2026-09-26: later),
   // though a knob maps to them like any other row.
   const arrangement = isArrangement(def.id);
+  // A track's effects take links from the global LFOs in epic 65's story f;
+  // until the commands know a track, the row offers no link at all.
+  const linkable = !isTrack(def.id);
   const own = modulators.filter((m) => !m.global);
   const globals = modulators.filter((m) => m.global);
   const linkItem = (m: Modulator) => (
@@ -231,47 +235,51 @@ export function ParamRow({ field, value, onChange, ctx }: FieldRendererProps) {
           <ContextMenuLabel>{def.name}</ContextMenuLabel>
         </ContextMenuGroup>
         <ContextMenuSeparator />
-        <ContextMenuSub>
-          <ContextMenuSubTrigger disabled={arrangement}>Link to</ContextMenuSubTrigger>
-          <ContextMenuSubContent>
-            {own.map(linkItem)}
-            {globals.length > 0 && (
-              <>
-                {own.length > 0 && <ContextMenuSeparator />}
-                <ContextMenuGroup>
-                  <ContextMenuLabel className="text-[11px] font-normal text-muted-foreground">
-                    Global
-                  </ContextMenuLabel>
-                </ContextMenuGroup>
-                {globals.map(linkItem)}
-              </>
+        {linkable && (
+          <>
+            <ContextMenuSub>
+              <ContextMenuSubTrigger disabled={arrangement}>Link to</ContextMenuSubTrigger>
+              <ContextMenuSubContent>
+                {own.map(linkItem)}
+                {globals.length > 0 && (
+                  <>
+                    {own.length > 0 && <ContextMenuSeparator />}
+                    <ContextMenuGroup>
+                      <ContextMenuLabel className="text-[11px] font-normal text-muted-foreground">
+                        Global
+                      </ContextMenuLabel>
+                    </ContextMenuGroup>
+                    {globals.map(linkItem)}
+                  </>
+                )}
+                {modulators.length > 0 && <ContextMenuSeparator />}
+                {NEW_ITEMS.map(({ kind, label }) => (
+                  <ContextMenuItem
+                    key={kind}
+                    onClick={() =>
+                      link
+                        ? c.onLinkNew(def.id, kind, link.lo, link.hi)
+                        : c.onLinkNew(def.id, kind, ...around(t))
+                    }
+                  >
+                    {label}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+            <ContextMenuItem disabled={!link} onClick={() => c.onUnlink(def.id)}>
+              Unlink
+            </ContextMenuItem>
+            {arrangement && (
+              <ContextMenuGroup>
+                <ContextMenuLabel className="text-[11px] font-normal text-muted-foreground">
+                  The arrangement's controls follow no modulator yet.
+                </ContextMenuLabel>
+              </ContextMenuGroup>
             )}
-            {modulators.length > 0 && <ContextMenuSeparator />}
-            {NEW_ITEMS.map(({ kind, label }) => (
-              <ContextMenuItem
-                key={kind}
-                onClick={() =>
-                  link
-                    ? c.onLinkNew(def.id, kind, link.lo, link.hi)
-                    : c.onLinkNew(def.id, kind, ...around(t))
-                }
-              >
-                {label}
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-        <ContextMenuItem disabled={!link} onClick={() => c.onUnlink(def.id)}>
-          Unlink
-        </ContextMenuItem>
-        {arrangement && (
-          <ContextMenuGroup>
-            <ContextMenuLabel className="text-[11px] font-normal text-muted-foreground">
-              The arrangement's controls follow no modulator yet.
-            </ContextMenuLabel>
-          </ContextMenuGroup>
+            <ContextMenuSeparator />
+          </>
         )}
-        <ContextMenuSeparator />
         <ContextMenuSub>
           <ContextMenuSubTrigger>Control</ContextMenuSubTrigger>
           <ContextMenuSubContent className="max-h-80 overflow-y-auto">

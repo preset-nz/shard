@@ -23,7 +23,6 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ARRANGEMENT_PREFIX,
   addDrone,
   addEnvelope,
   addGenerator,
@@ -59,9 +58,11 @@ import {
   getArrangement,
   getHeard,
   getParams,
+  getTrack,
   getTracker,
   globalsOf,
   grainLog,
+  isTrack,
   type LfoLimits,
   type LoadReport,
   learnMidi,
@@ -135,10 +136,19 @@ import {
   type TrackerEdit,
   toggleTrackMute,
   toggleTrackSolo,
+  trackDefs,
   trackName,
   unlinkParam,
   wireMaterial,
 } from '@/audio';
+import {
+  belongsTo,
+  chainLevel,
+  deleteTakesFx,
+  fxMoves,
+  selectedFxLayer,
+  useTrackFxSelection,
+} from '@/chainLevel';
 import { AddMenu } from '@/components/AddMenu';
 import { AgentPanel } from '@/components/AgentPanel';
 import { GeneratorTree } from '@/components/GeneratorTree';
@@ -155,6 +165,7 @@ import { type MelodyView, PatternEditor } from '@/components/PatternEditor';
 import { SceneView } from '@/components/SceneView';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { type LaneUi, StepStrip } from '@/components/StepStrip';
+import { TrackEffects } from '@/components/TrackEffects';
 import { TrackFader } from '@/components/TrackFader';
 import { editorClipOf, editTargets, selectedClip } from '@/components/timeline/clipCommands';
 import { barFloor } from '@/components/timeline/gestures';
@@ -185,9 +196,11 @@ import {
   type NodeInfo,
   nodeById,
   type ParamValues,
+  prefixOf,
   registerParamScope,
   setNodeCategories,
   setNodeWords,
+  valuesById,
 } from '@/scope';
 import { useSelection } from '@/stores/selection';
 import { FIT, minSpanFor, stepZoom, type View } from '@/waveView';
@@ -303,9 +316,10 @@ export default function App() {
   // interval down and rebuild it on every freeze.
   const frozenRef = useRef(false);
   frozenRef.current = frozen;
-  /** The patch's rows, then the arrangement's. `patchRowsRef` says where one ends. */
+  /** The patch's rows, the selected track's, then the arrangement's (`tablesRef`). */
   const defsRef = useRef<ParamInfo[] | null>(null);
-  const patchRowsRef = useRef(0);
+  /** The same rows a table each, in the order their values are read. */
+  const tablesRef = useRef<ParamInfo[][]>([]);
   const [envelope, setEnvelope] = useState<number[] | null>(null);
   /** The open patch's LFOs and links, as Rust last answered with them. */
   const [mod, setMod] = useState<ModulationView>({
@@ -472,6 +486,8 @@ export default function App() {
   const deselectClipRef = useRef<() => boolean>(() => false);
   /** Backspace on the focused timeline; answers whether a clip was taken. */
   const deleteClipRef = useRef<() => boolean>(() => false);
+  /** Whether Backspace takes the selected effect. */
+  const fxDeletableRef = useRef(false);
   const timelineActions = useMemo<LaneActions>(
     () => ({
       onSelectClip: (id) => timelineActionsRef.current?.onSelectClip(id),
@@ -485,16 +501,12 @@ export default function App() {
 
   // Each mode edits its own level, so a selection does not cross between
   // them: a patch node, a material or an LFO means nothing in the tracker,
-  // and an arrangement node nothing in sound scaping. Only a selection from
-  // the other level is cleared, so a click that selects and then switches,
+  // and an arrangement or a track's node nothing in sound scaping. Only a
+  // selection from another level is cleared, so a click that selects and then switches,
   // such as the waveform's title, keeps what it selected.
   useEffect(() => {
-    const now = useSelection.getState().selection;
-    if (!now) return;
-    const layer = now.kind === 'node' ? nodeById(now.id)?.layer : 'patch';
-    if (layer !== (mode === 'tracker' ? 'arrangement' : 'patch')) {
-      useSelection.getState().clear();
-    }
+    const { selection: now, clear: deselect } = useSelection.getState();
+    if (!belongsTo(now, mode === 'tracker')) deselect();
   }, [mode]);
 
   // Startup: ask Rust for the table, register the facets scope from it, then
@@ -503,29 +515,29 @@ export default function App() {
     let cancelled = false;
     void (async () => {
       try {
-        // One list of rows for the panels, patch and arrangement together.
-        // Their ids never collide, since the arrangement's all start with
-        // `arrangement.`, and `setParam` sends each to its own table.
-        const [pd, ad, words, cats] = await Promise.all([
+        // One list of rows for the panels: the patch's, the selected track's
+        // effects and the arrangement's. Their ids never collide, since the
+        // last two start with `track.` and `arrangement.`, and `setParam`
+        // sends each to its own table.
+        const [pd, td, ad, words, cats] = await Promise.all([
           paramDefs(),
+          trackDefs(),
           arrangementDefs(),
           nodeWords(),
           nodeCategories(),
         ]);
         if (cancelled) return;
         setNodeCategories(cats);
-        const d = [...pd, ...ad];
+        const tables = [pd, td, ad];
+        const d = tables.flat();
         setNodeWords(words);
         registerParamScope(d);
         defsRef.current = d;
-        patchRowsRef.current = pd.length;
+        tablesRef.current = tables;
         setDefs(d);
-        const [v, a] = await Promise.all([getParams(), getArrangement()]);
-        const next: ParamValues = {};
-        d.forEach((p, i) => {
-          next[p.id] = i < pd.length ? v[i] : a[i - pd.length];
-        });
-        setValues(next);
+        setValues(
+          valuesById(tables, await Promise.all([getParams(), getTrack(), getArrangement()])),
+        );
         setPool(await readMaterials());
         setMod(await readModulation());
         setLimits(await lfoLimits());
@@ -556,12 +568,13 @@ export default function App() {
     const tick = async () => {
       if (!alive) return;
       try {
-        const [m, v, fresh, h, mm, a, g] = await Promise.all([
+        const [m, v, fresh, h, mm, t, a, g] = await Promise.all([
           readMeters(),
           getParams(),
           grainLog(),
           getHeard(),
           readMappings(),
+          getTrack(),
           getArrangement(),
           listGenerators(),
         ]);
@@ -587,19 +600,11 @@ export default function App() {
         if (!frozenRef.current && fresh.length > 0) {
           setGrains((prev) => [...prev, ...fresh].slice(-GRAIN_SCROLLBACK));
         }
-        const d = defsRef.current;
-        if (d) {
-          const next: ParamValues = {};
-          const nextHeard: ParamValues = {};
-          // No LFO moves an arrangement row, so it is heard as it is set.
-          const n = patchRowsRef.current;
-          d.forEach((p, i) => {
-            next[p.id] = i < n ? v[i] : a[i - n];
-            nextHeard[p.id] = i < n ? h[i] : a[i - n];
-          });
-          setValues(next);
-          setHeard(nextHeard);
-        }
+        const tables = tablesRef.current;
+        setValues(valuesById(tables, [v, t, a]));
+        // No LFO moves a track's or an arrangement's row yet, so it is heard
+        // as it is set.
+        setHeard(valuesById(tables, [h, t, a]));
       } catch {
         // A dropped poll is not worth surfacing; the next one will land.
       }
@@ -619,6 +624,8 @@ export default function App() {
   const previewSeq = useRef(0);
   const previewKey = [
     Object.entries(values)
+      // A patch is previewed without any track's effects.
+      .filter(([k]) => !isTrack(k))
       .map(([k, v]) => `${k}=${v}`)
       .join(','),
     JSON.stringify(mod),
@@ -971,51 +978,54 @@ export default function App() {
     }
   }, []);
 
-  // The palette (`design/effect-palette.md`): the process lane's effects are
-  // added, taken out and moved on whichever level's chain is showing. Rust
-  // holds the order; the next poll draws it.
-  const level: ChainLevel = mode === 'tracker' ? 'arrangement' : 'patch';
+  // The palette (`design/effect-palette.md`): effects are added, taken out and
+  // moved on the patch's, the selected track's or the arrangement's chain.
+  // Rust holds the order; the next poll draws it.
+  const selectedTrackRef = useRef(selectedTrack);
+  selectedTrackRef.current = selectedTrack;
   const addEffect = useCallback(
-    (kind: string) => {
-      fxAdd(level, kind)
+    (to: ChainLevel, kind: string) => {
+      const track = selectedTrackRef.current;
+      fxAdd(to, kind)
         .then((n) => {
-          const prefix = level === 'arrangement' ? ARRANGEMENT_PREFIX : '';
+          // Another track selected meanwhile: the id would name its effect.
+          if (to === 'track' && track !== selectedTrackRef.current) return;
           // Select it, so it can be set up at once.
-          select({ kind: 'node', id: `${prefix}fx.${n}.${kind}` });
+          select({ kind: 'node', id: `${prefixOf(to)}fx.${n}.${kind}` });
         })
         .catch((e) => setError(String(e)));
     },
-    [level, select],
+    [select],
   );
   const removeEffect = useCallback(
     (node: NodeInfo) => {
       if (!node.fx) return;
-      fxRemove(level, node.fx.n).catch((e) => setError(String(e)));
+      fxRemove(node.layer, node.fx.n).catch((e) => setError(String(e)));
       const now = useSelection.getState().selection;
       if (now?.kind === 'node' && now.id === node.id) clear();
     },
-    [level, clear],
+    [clear],
   );
   const moveEffect = useCallback(
     (node: NodeInfo, by: number) => {
       const fx = node.fx;
       if (!fx) return;
-      fxMove(level, fx.n, by)
+      const track = selectedTrackRef.current;
+      fxMove(node.layer, fx.n, by)
         .then((n) => {
           // Passing another of its kind swaps their copies (the k-th of a
           // kind plays copy k), so a selection on either follows its effect.
           if (n === null || n === fx.n) return;
-          const prefix = level === 'arrangement' ? ARRANGEMENT_PREFIX : '';
-          const was = `${prefix}fx.${fx.n}.${fx.kind}`;
-          const now = `${prefix}fx.${n}.${fx.kind}`;
+          if (node.layer === 'track' && track !== selectedTrackRef.current) return;
+          const now = `${prefixOf(node.layer)}fx.${n}.${fx.kind}`;
           const sel = useSelection.getState().selection;
           if (sel?.kind !== 'node') return;
-          if (sel.id === was) select({ kind: 'node', id: now });
-          else if (sel.id === now) select({ kind: 'node', id: was });
+          if (sel.id === node.id) select({ kind: 'node', id: now });
+          else if (sel.id === now) select({ kind: 'node', id: node.id });
         })
         .catch((e) => setError(String(e)));
     },
-    [level, select],
+    [select],
   );
 
   // Undo and redo. Rust steps the document back; the values arrive with the
@@ -1163,7 +1173,12 @@ export default function App() {
         return;
       }
       const t = e.target as HTMLElement | null;
-      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      // Escape has nothing to do in a slider, whose thumb is an input, so
+      // after a drag it still closes what is open.
+      const inThumb = t instanceof HTMLInputElement && t.type === 'range';
+      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !(inThumb && e.key === 'Escape')) {
+        return;
+      }
 
       // The selected clip, while the timeline has the focus.
       if ((e.key === 'Backspace' || e.key === 'Delete') && t?.closest?.('[data-timeline]')) {
@@ -1177,15 +1192,28 @@ export default function App() {
       // Alt+Up and Alt+Down). Anything else selected ignores it. Ahead of the
       // button check, because clicking a card's title focuses its button.
       // Not while a slider has focus: arrows and keys there belong to the slider.
+      // Nor when a step cell has taken the key to clear itself.
       const inSlider = t?.closest('[role="slider"], [role="spinbutton"], [contenteditable="true"]');
-      if (!inSlider && (e.key === 'Backspace' || e.key === 'Delete')) {
+      if (!inSlider && !e.defaultPrevented && (e.key === 'Backspace' || e.key === 'Delete')) {
         const sel = useSelection.getState().selection;
         const node = sel?.kind === 'node' ? nodeById(sel.id) : null;
-        if (node?.fx) {
+        if (node?.fx && fxDeletableRef.current) {
           e.preventDefault();
           removeEffect(node);
           return;
         }
+      }
+      // Escape closes a track's effect before it leaves the editor over it.
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !t?.closest?.('[role="menu"], [role="listbox"], [role="dialog"]') &&
+        selectedFxLayer(useSelection.getState().selection) === 'track'
+      ) {
+        e.preventDefault();
+        useSelection.getState().clear();
+        void cancelLearn();
+        return;
       }
       // Escape leaves the editor for the lanes, from one of its cells too. A
       // field, a drag and an open menu or list have had theirs first.
@@ -1269,6 +1297,11 @@ export default function App() {
   // current one; a patch becomes current and shows its lanes, and loops on
   // its own while no track plays it. Rust says so along `document-opened`
   // when the current patch changes.
+  const closeTrackFx = () => {
+    if (selectedFxLayer(useSelection.getState().selection) !== 'track') return false;
+    clear();
+    return true;
+  };
   const selectTrackRow = async (track: number) => {
     try {
       await selectTrack(track);
@@ -1399,6 +1432,8 @@ export default function App() {
   const removeTrackRow = async (track: number) => {
     try {
       await removeTrack(track);
+      // The next track takes its place, so the place alone would not say so.
+      if (track === selectedTrack) closeTrackFx();
       // The selection stays on the track it was on, as Rust keeps it.
       setSelectedTrack((s) => (s > track ? s - 1 : s));
       showTracker(await getTracker());
@@ -1522,8 +1557,13 @@ export default function App() {
   // Backspace does, and the patch only when nothing in it is selected, so a
   // card selected in the inspector never takes its whole patch with it.
   const currentPatch = patches.find((p) => p.current);
-  const selectedFx = selection?.kind === 'node' ? (nodeById(selection.id)?.fx ?? null) : null;
-  const fxSelected = selectedFx !== null;
+  const showing = {
+    trackView: mode === 'tracker',
+    clipOpen: editorClip !== null,
+    fx: selectedFxLayer(selection),
+  };
+  const fxDeletable = deleteTakesFx(showing);
+  fxDeletableRef.current = fxDeletable;
   const patchSelected = mode === 'soundscape' ? (currentPatch ?? null) : null;
   const deletablePatch = selection === null && patchSelected?.deletable ? patchSelected : null;
   // Cmd+D reaches the menu even while a name is being typed.
@@ -1541,8 +1581,7 @@ export default function App() {
     roll: rollFocus,
     clip,
     patch: patchSelected !== null,
-    other:
-      selectedFx !== null || deletablePatch !== null || deletableLane !== null || deletableTrack,
+    other: fxDeletable || deletablePatch !== null || deletableLane !== null || deletableTrack,
   });
   const canDuplicate = targets.duplicate !== null;
   const canDelete = targets.remove !== null;
@@ -1563,7 +1602,7 @@ export default function App() {
   const menuRef = useRef<(id: string) => void>(() => {});
   menuRef.current = (id) => {
     if (id.startsWith('fx-add:')) {
-      addEffect(id.slice('fx-add:'.length));
+      addEffect(level, id.slice('fx-add:'.length));
       return;
     }
     const sel = useSelection.getState().selection;
@@ -1672,7 +1711,7 @@ export default function App() {
           rollRef.current?.deleteNote();
           break;
         }
-        if (node?.fx) removeEffect(node);
+        if (node?.fx && fxDeletable) removeEffect(node);
         else if (deletablePatch) void deletePatchRow(deletablePatch.id);
         else if (deletableLane !== null) void removeLaneRow(deletableLane);
         else if (deletableTrack) void removeTrackRow(selectedTrack);
@@ -1780,6 +1819,34 @@ export default function App() {
   // Repeat Bar copies a bar into the ones after it, so a one-bar pattern has
   // nowhere to repeat to.
   const canRepeatBar = mode === 'tracker' && (tracker?.tracks[selectedTrack]?.length ?? 0) > 16;
+  // The effects, in the order each chain runs them, and what can still be
+  // added: a kind has two copies, and a chain holds sixteen. The lanes and the
+  // track's card can both be showing, so each has its own.
+  const kinds = defs ? fxKinds(defs) : [];
+  const addChoices = (chain: NodeInfo[]) =>
+    kinds.map((k) => ({
+      kind: k.kind,
+      label: k.label,
+      category: categoryOfKind(k.kind),
+      disabled:
+        chain.length >= FX_ORDER_LEN
+          ? 'chain full'
+          : chain.filter((n) => n.fx?.kind === k.kind).length >= 2
+            ? 'both in use'
+            : undefined,
+    }));
+  const laneLevel: ChainLevel = mode === 'tracker' ? 'arrangement' : 'patch';
+  const laneChain = fxChain(values, laneLevel);
+  const trackChain = fxChain(values, 'track');
+  useTrackFxSelection(selectedTrack, trackChain);
+  // The Effect menu: Add Effect goes to the level that is showing, and the
+  // rest act on the selected effect, in its own chain.
+  const level = chainLevel(showing);
+  const moves = fxMoves(showing.fx === 'track' ? trackChain : laneChain, selection);
+  const fullKinds = addChoices(level === 'track' ? trackChain : laneChain)
+    .filter((c) => c.disabled)
+    .map((c) => c.kind)
+    .join(' ');
   const bindings = useMemo(() => {
     const enabled: Record<string, boolean> = {
       'edit.rename': canRename || (!typing && lane !== null),
@@ -1813,8 +1880,10 @@ export default function App() {
       'view-collapse-editor': mode === 'tracker',
       'view-swap-panes': mode === 'tracker',
       // Opt+arrows are the caret's in a text field, so they pass through there.
-      'fx-earlier': !typing && fxSelected,
-      'fx-later': !typing && fxSelected,
+      'fx-remove': !typing && moves.remove,
+      'fx-earlier': !typing && moves.earlier,
+      'fx-later': !typing && moves.later,
+      ...Object.fromEntries(fullKinds.split(' ').map((kind) => [`fx-add:${kind}`, false])),
       // Rust holds the switch (Settings > Labs); this only mirrors it.
       'view-agent': aiOk && agentOn,
       'file-save-agent-session': aiOk && agentOn,
@@ -1855,7 +1924,10 @@ export default function App() {
     lane,
     shownLanes,
     typing,
-    fxSelected,
+    moves.remove,
+    moves.earlier,
+    moves.later,
+    fullKinds,
     mode,
     selectedMute,
     selectedSolo,
@@ -1887,20 +1959,6 @@ export default function App() {
     (n) => n.layer === 'patch' && n.lane === 'generate' && !n.setting,
   ).map((node) => ({ node, present: present.includes(node.id) }));
   const absent = new Set(generators.filter((g) => !g.present).map((g) => g.node.id));
-  // The process lane's effects, in the order the chain runs them, and what
-  // can still be added to it: a kind has two copies, and a chain holds sixteen.
-  const chain = fxChain(values, level);
-  const addChoices = (defs ? fxKinds(defs) : []).map((k) => ({
-    kind: k.kind,
-    label: k.label,
-    category: categoryOfKind(k.kind),
-    disabled:
-      chain.length >= FX_ORDER_LEN
-        ? 'chain full'
-        : chain.filter((n) => n.fx?.kind === k.kind).length >= 2
-          ? 'both in use'
-          : undefined,
-  }));
   const selectedModulator =
     selection?.kind === 'lfo' || selection?.kind === 'envelope' ? selection : null;
   const refreshMod = () => void editMod(readModulation);
@@ -1922,7 +1980,7 @@ export default function App() {
     onForgetMidi: (id) => void forgetMidi(id).catch((e) => setError(String(e))),
   };
 
-  /** One track's card: in the arrangement's lanes, and in the inspector under the editor. */
+  /** One track's card: in the arrangement's lanes, and the selected one's in the inspector, with its effects. */
   const trackFader = (i: number, inLanes = true) => {
     const t = tracker?.tracks[i];
     if (!tracker || !t) return null;
@@ -1945,14 +2003,35 @@ export default function App() {
           .filter((k) => k.place !== i)}
         onDuckedBy={(key) => void pickDuckedBy(i, key)}
         onDuck={(duck) => change({ duck })}
-        selected={inLanes && selectedTrack === i && selection === null}
+        // An open effect of its own is still this track.
+        selected={inLanes && selectedTrack === i && (selection === null || showing.fx === 'track')}
         mix={meter.mix[i]}
         onMute={() => void toggleMute(i)}
         onSolo={() => void toggleSolo(i)}
         preview={previews[i] ?? false}
         onPreview={(on) => void showClipContents(i, on)}
-        onSelect={() => void selectTrackRow(i)}
+        // With an effect of its own open, the card closes it and no more.
+        onSelect={() => {
+          if (i !== selectedTrack || !closeTrackFx()) void selectTrackRow(i);
+        }}
         onGain={(gain) => change({ gain })}
+        effects={
+          !inLanes &&
+          defs && (
+            <TrackEffects
+              chain={trackChain}
+              choices={addChoices(trackChain)}
+              openId={selection?.kind === 'node' ? selection.id : null}
+              defs={defs}
+              values={values}
+              ctx={panelCtx}
+              onAdd={(kind) => addEffect('track', kind)}
+              onOpen={(id) => select({ kind: 'node', id })}
+              onError={setError}
+              onNote={setNote}
+            />
+          )
+        }
       />
     );
   };
@@ -1979,7 +2058,11 @@ export default function App() {
               {lane.label}
             </h2>
             {lane.id === 'process' && (
-              <AddMenu title="Add an effect" choices={addChoices} onAdd={addEffect} />
+              <AddMenu
+                title="Add an effect"
+                choices={addChoices(laneChain)}
+                onAdd={(kind) => addEffect(laneLevel, kind)}
+              />
             )}
           </div>
           {/* The tracker's Patches lane: every track's fader first,
@@ -1998,7 +2081,7 @@ export default function App() {
               .filter((n: NodeInfo) => n.lane === lane.id && !n.fx)
               // A generator the patch lacks has no card; the tree adds it.
               .filter((n: NodeInfo) => mode === 'tracker' || !absent.has(n.id));
-            const effects = lane.id === 'process' ? chain : [];
+            const effects = lane.id === 'process' ? laneChain : [];
             return mode === 'tracker' ? [...effects, ...sections] : [...sections, ...effects];
           })().map((node) => (
             <NodeCard
@@ -2704,9 +2787,11 @@ export default function App() {
 
           <div className="flex w-80 shrink-0 flex-col border-l border-border">
             <aside className="min-h-0 flex-1 overflow-y-auto">
-              {/* The pattern and the faders are not on screen together, so the
-                selected track's comes along (guess 8). */}
-              {editorShown && <div className="p-3 pb-0">{trackFader(selectedTrack, false)}</div>}
+              {/* The selected track's card, with its effects, whatever the lower
+                half shows; an open effect's controls come under it. */}
+              {mode === 'tracker' && tracker && (
+                <div className="p-3 pb-0">{trackFader(selectedTrack, false)}</div>
+              )}
               {defs ? (
                 <Inspector
                   selection={selection}

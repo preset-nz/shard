@@ -34,6 +34,7 @@ import {
   normalise,
   type ParamInfo,
   setParam,
+  TRACK_PREFIX,
 } from '@/audio';
 import { MaterialField } from '@/components/MaterialPicker';
 import { ParamRow } from '@/components/ParamRow';
@@ -43,9 +44,18 @@ export type Lane = 'generate' | 'process' | 'master';
 
 /**
  * Which level a node belongs to: the patch, edited in sound scaping, or the
- * arrangement over it, edited in the tracker (Georg, 2026-09-26).
+ * arrangement over it, edited in the tracker (Georg, 2026-09-26). Between
+ * them is the selected track, which has effects and nothing else (epic 65).
  */
-export type Layer = 'patch' | 'arrangement';
+export type Layer = 'patch' | 'track' | 'arrangement';
+
+/** What a level's ids start with. */
+const LAYER_PREFIX: Record<Layer, string> = {
+  patch: '',
+  track: TRACK_PREFIX,
+  arrangement: ARRANGEMENT_PREFIX,
+};
+export const prefixOf = (layer: Layer): string => LAYER_PREFIX[layer];
 
 /**
  * In signal order. Generators make sound and are summed; processes shape it
@@ -261,27 +271,48 @@ export const ARRANGEMENT_NODES: NodeInfo[] = [
   arrangementNode('amp', 'master'),
 ];
 
+/** The selected track's effects, once the table is known (`registerParamScope`). */
+export const TRACK_NODES: NodeInfo[] = [];
+
+const NODES_OF: Record<Layer, NodeInfo[]> = {
+  patch: NODES,
+  track: TRACK_NODES,
+  arrangement: ARRANGEMENT_NODES,
+};
+const everyNode = () => [...NODES, ...TRACK_NODES, ...ARRANGEMENT_NODES];
+
 export interface ParamValues {
   [id: string]: number;
 }
 
+/** Each table's rows against its own values, as one map by id. */
+export function valuesById(tables: ParamInfo[][], values: number[][]): ParamValues {
+  const out: ParamValues = {};
+  tables.forEach((defs, t) => {
+    defs.forEach((d, i) => {
+      out[d.id] = values[t][i];
+    });
+  });
+  return out;
+}
+
 export function nodeById(id: string): NodeInfo | null {
-  return NODES.find((n) => n.id === id) ?? ARRANGEMENT_NODES.find((n) => n.id === id) ?? null;
+  return everyNode().find((n) => n.id === id) ?? null;
 }
 
 /** How many effects a chain can hold. `ORDER_LEN` in Rust. */
 export const FX_ORDER_LEN = 16;
 
-/** `fx.3.chorus.on`, patch or arrangement: instance 3 of the chorus. */
-const FX_SWITCH = /^(arrangement\.)?fx\.(\d+)\.([a-z]+)\.on$/;
+/** `fx.3.chorus.on`, at any level: instance 3 of the chorus. */
+const FX_SWITCH = /^(track\.|arrangement\.)?fx\.(\d+)\.([a-z]+)\.on$/;
 
 /**
  * A row's id as the table first names it, for looking up what it means: the
- * `arrangement.` prefix and an effect's `fx.<n>.` both come off, so
+ * `arrangement.` or `track.` prefix and an effect's `fx.<n>.` both come off, so
  * `arrangement.fx.3.chorus.type` is `chorus.type`.
  */
 export function templateId(id: string): string {
-  return id.replace(ARRANGEMENT_PREFIX, '').replace(/^fx\.\d+\./, '');
+  return id.replace(/^(track|arrangement)\./, '').replace(/^fx\.\d+\./, '');
 }
 
 /**
@@ -293,7 +324,7 @@ export function fxNodes(defs: ParamInfo[], layer: Layer): NodeInfo[] {
   for (const d of defs) {
     const m = FX_SWITCH.exec(d.id);
     if (!m) continue;
-    if ((layer === 'arrangement') !== Boolean(m[1])) continue;
+    if ((m[1] ?? '') !== prefixOf(layer)) continue;
     const table = d.id.slice(0, -'.on'.length);
     out.push(
       withWords(m[3], {
@@ -315,8 +346,8 @@ export function fxNodes(defs: ParamInfo[], layer: Layer): NodeInfo[] {
  * named twice is drawn once, and a number with no effect is ignored.
  */
 export function fxChain(values: ParamValues, layer: Layer): NodeInfo[] {
-  const prefix = layer === 'arrangement' ? ARRANGEMENT_PREFIX : '';
-  const all = layer === 'arrangement' ? ARRANGEMENT_NODES : NODES;
+  const prefix = prefixOf(layer);
+  const all = NODES_OF[layer];
   const seen = new Set<number>();
   const out: NodeInfo[] = [];
   for (let p = 0; p < FX_ORDER_LEN; p++) {
@@ -452,10 +483,12 @@ export function registerParamScope(defs: ParamInfo[]) {
   registerFieldRenderer('material', MaterialField);
 
   // The pool's instances join the node lists once the table is known.
-  if (!NODES.some((n) => n.fx)) NODES.push(...fxNodes(defs, 'patch'));
-  if (!ARRANGEMENT_NODES.some((n) => n.fx)) ARRANGEMENT_NODES.push(...fxNodes(defs, 'arrangement'));
+  for (const layer of ['patch', 'track', 'arrangement'] as const) {
+    const nodes = NODES_OF[layer];
+    if (!nodes.some((n) => n.fx)) nodes.push(...fxNodes(defs, layer));
+  }
 
-  for (const node of [...NODES, ...ARRANGEMENT_NODES]) {
+  for (const node of everyNode()) {
     for (const view of ['full', 'summary'] as const) {
       registerScope<ParamValues, Record<string, unknown>>(scopeKeyFor(node.id, view), {
         schema: buildSchema(defs, node, view),

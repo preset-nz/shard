@@ -162,7 +162,17 @@ export const isArrangement = (id: string) => id.startsWith(ARRANGEMENT_PREFIX);
 export const arrangementDefs = () => invoke<ParamInfo[]>('arrangement_defs');
 export const getArrangement = () => invoke<number[]>('get_arrangement');
 
-/** Set a value in whichever table owns it, by its id. */
+/**
+ * Every id of the selected track's own effects starts with this (epic 65):
+ * `track.fx.0.reverb.mix` is that track's reverb, whichever track it is. The
+ * values are defaults, and its chain empty, while no track is selected.
+ */
+export const TRACK_PREFIX = 'track.';
+export const isTrack = (id: string) => id.startsWith(TRACK_PREFIX);
+export const trackDefs = () => invoke<ParamInfo[]>('track_defs');
+export const getTrack = () => invoke<number[]>('get_track');
+
+/** Set a value in whichever table owns it, by its id. A track's rows go with the patch's. */
 export const setParam = (id: string, value: number) =>
   isArrangement(id)
     ? invoke<void>('set_arrangement_param', { id, value })
@@ -179,8 +189,8 @@ export const addGenerator = (kind: string) => invoke<boolean>('add_generator', {
 /** Takes a generator out of the current patch. Undo brings it back as it was. */
 export const removeGenerator = (kind: string) => invoke<boolean>('remove_generator', { kind });
 
-/** Which level's chain a palette command acts on. */
-export type ChainLevel = 'patch' | 'arrangement';
+/** Which level's chain a palette command acts on; `track` is the selected track's. */
+export type ChainLevel = 'patch' | 'track' | 'arrangement';
 
 /**
  * The palette (`design/effect-palette.md`): add an effect to the end of a
