@@ -9,11 +9,18 @@
 //! by minus its own speed, so every source below is a distance in
 //! milliseconds and the cents come out of how fast it travels.
 //!
-//! - Wow is the slow one: a 0.4 Hz sine, six milliseconds either way, plus a
-//!   slow random walk of two. At full it leans the pitch about 26 cents each
-//!   way from the sine alone, and up to `WOW_CENTS` with the walk. The right
-//!   side reads the same wow a twelfth of a turn on, and the same walk, so
-//!   the image sways as one rather than splitting.
+//! - Wow is the slow one: a sine, six milliseconds either way, plus a slow
+//!   random walk of two. At full and 0.4 Hz it leans the pitch about 26 cents
+//!   each way from the sine alone, and up to `WOW_CENTS` with the walk. The
+//!   right side reads the same wow a twelfth of a turn on, and the same walk,
+//!   so the image sways as one rather than splitting.
+//! - Speed is the sine's rate, `SPEED_MIN_HZ` to `SPEED_MAX_HZ`. Pitch is the
+//!   read point's speed, so above 0.4 Hz the sine's reach shrinks as its rate
+//!   goes up and the bend stays where it is at 0.4 Hz: `WOW_CENTS` holds at
+//!   every rate. Below 0.4 Hz the reach stays six milliseconds and the bend
+//!   gets shallower. The walk is not touched. The control is followed as one
+//!   over the rate, and where that moves the reach it is held to
+//!   `TURN_PER_S`, so turning it stays inside `WOW_CENTS` too.
 //! - Flutter is the fast one: around 7.5 Hz, wandering between 6 and 9, its
 //!   size wandering too. An eighth of a millisecond at most, so up to
 //!   `FLUTTER_CENTS` as measured on a tone. Each side has its own.
@@ -28,9 +35,19 @@
 //!   to the input.
 //!
 //! All three sum around a fixed 14 ms delay, which is also the wet signal's
-//! latency, and the line holds 40 ms. With every source at full the pitch can
-//! leave true by up to `MAX_CENTS` in the worst coincidence, and is usually
-//! well inside that.
+//! latency. With every source at full the pitch can leave true by up to
+//! `MAX_CENTS` in the worst coincidence, and is usually well inside that.
+//!
+//! - Snag is the tape catching. Now and then the delay grows, so the pitch
+//!   sags by up to `SNAG_SEMITONES`, holds there, slips free and runs fast
+//!   until the lag is made up, never faster than it sagged. It is one tape, so
+//!   both sides snag together. A snag is planned whole when it starts and its
+//!   lag is a closed form of the time since, which ends at exactly nothing.
+//!   Snags come at random times, `SNAG_RATE_LOW_HZ` a second at the bottom of
+//!   the control to `SNAG_RATE_FULL_HZ` at full, and never two at once. It
+//!   adds up to `SNAG_MAX_LAG_MS`, and the line holds `LINE_MS`, more than
+//!   every source at full together. Snag has its own random draws, so adding
+//!   it moved none of the others'.
 //!
 //! Dropouts are short dips in the level, 5 to 60 ms, with edges smoothed over
 //! a few milliseconds so they read as lost oxide and not as clicks. They turn
@@ -61,14 +78,26 @@ use crate::rng::Rng;
 use crate::smooth::OnePole;
 use core::f32::consts::TAU;
 
+#[cfg(test)]
+#[path = "wear_before.rs"]
+mod before;
+
 /// Where the read point sits, in milliseconds, before any modulation. This is
 /// also the wet signal's latency. More than the widest excursion, with a
 /// little to spare.
 pub const CENTRE_MS: f32 = 14.0;
 /// The line's length, in milliseconds. The read point never gets near the end.
-pub const LINE_MS: f32 = 40.0;
-/// Wow's sine rate, in hertz.
+pub const LINE_MS: f32 = 120.0;
+/// Wow's sine rate at Speed's default, in hertz.
 pub const WOW_HZ: f32 = 0.4;
+/// How Speed is followed, as one over the rate: eased over `TURN_MS`, and,
+/// wherever that moves wow's reach (above `WOW_HZ`), by no more than
+/// `TURN_PER_S` seconds a turn each second, which is 6 ms of reach a second.
+const TURN_MS: f32 = 200.0;
+const TURN_PER_S: f32 = 2.5;
+/// Speed's range, in hertz.
+pub const SPEED_MIN_HZ: f32 = 0.1;
+pub const SPEED_MAX_HZ: f32 = 4.0;
 /// Wow's sine reach at full, in milliseconds either way.
 pub const WOW_MS: f32 = 6.0;
 /// Wow's random walk reach at full, in milliseconds either way.
@@ -83,12 +112,28 @@ pub const FLUTTER_MS: f32 = 0.12;
 pub const UNSTABLE_MS: f32 = 4.5;
 /// Most the pitch leaves true by, in cents, with unstable at full on its own.
 pub const UNSTABLE_CENTS: f32 = 50.0;
-/// Most the pitch leaves true by, in cents, with wow at full on its own.
+/// Most the pitch leaves true by, in cents, with wow at full on its own, at
+/// any Speed, held or turning.
 pub const WOW_CENTS: f32 = 40.0;
 /// Most the pitch leaves true by, in cents, with flutter at full on its own.
 pub const FLUTTER_CENTS: f32 = 20.0;
-/// Most the pitch leaves true by, in cents, with every source at full.
+/// Most the pitch leaves true by, in cents, with wow, flutter and unstable at
+/// full. Snag is on top.
 pub const MAX_CENTS: f32 = 115.0;
+/// Deepest a snag sags, in semitones. It catches up no faster than it sagged,
+/// which is under 2.6 semitones sharp.
+pub const SNAG_SEMITONES: f32 = 3.0;
+/// Most delay a snag adds, in milliseconds.
+pub const SNAG_MAX_LAG_MS: f32 = 80.0;
+/// Snags a second just above zero, and at full.
+pub const SNAG_RATE_LOW_HZ: f32 = 0.05;
+pub const SNAG_RATE_FULL_HZ: f32 = 0.5;
+/// Below this the control counts as off, so a value gliding to zero stops.
+const SNAG_OFF: f32 = 0.005;
+/// A snag's slip from sagging to catching up, and its settling back to true,
+/// in seconds.
+const SNAG_SLIP_S: f32 = 0.03;
+const SNAG_SETTLE_S: f32 = 0.08;
 /// The low-pass gate's cutoff when fully open, in hertz.
 pub const DULL_TOP_HZ: f32 = 12_000.0;
 /// And at its dullest, in hertz.
@@ -116,10 +161,14 @@ const LORENZ_SCALE: f32 = 20.0;
 pub struct WearParams {
     /// Slow pitch sway, 0 to 1.
     pub wow: f32,
+    /// Wow's rate in hertz, `SPEED_MIN_HZ` to `SPEED_MAX_HZ`.
+    pub speed: f32,
     /// Fast pitch shiver, 0 to 1.
     pub flutter: f32,
     /// Chaotic pitch lurching, 0 to 1. Up to roughly 50 cents.
     pub unstable: f32,
+    /// How often the tape catches and how far it sags, 0 to 1.
+    pub snag: f32,
     /// How many dropouts, and how deep, 0 to 1.
     pub dropouts: f32,
     /// How far the low-pass gate closes, 0 to 1.
@@ -132,8 +181,10 @@ impl Default for WearParams {
     fn default() -> Self {
         Self {
             wow: 0.4,
+            speed: WOW_HZ,
             flutter: 0.3,
             unstable: 0.0,
+            snag: 0.0,
             dropouts: 0.2,
             dull: 0.4,
             mix: 0.7,
@@ -320,6 +371,111 @@ fn lorenz_step(s: &mut [f32; 3]) {
     }
 }
 
+/// One snag, planned when it starts: five stretches, each a raised-cosine
+/// move of the lag's rate of change from one value to another over a time in
+/// seconds. A rate of 0.1 is a tape running a tenth slow; below zero it runs
+/// fast. The areas cancel, so the lag ends where it began.
+#[derive(Debug, Clone, Copy)]
+struct Catch {
+    stretches: [(f32, f32, f32); 5],
+    /// Samples since it started.
+    age: u32,
+}
+
+impl Catch {
+    fn draw(rng: &mut Rng, amount: f32) -> Self {
+        let semitones = SNAG_SEMITONES * (1.0 + 2.0 * amount) / 3.0 * (0.6 + 0.4 * rng.next_f32());
+        let sag = 1.0 - (-semitones / 12.0).exp2();
+        let sag_s = 0.06 + 0.06 * rng.next_f32();
+        let hold_s = 0.1 + 0.3 * rng.next_f32();
+        let fast = sag * (0.6 + 0.4 * rng.next_f32());
+        // What the other four leave to make up, and how long that takes.
+        let owed = sag * (0.5 * sag_s + hold_s) + 0.5 * (sag - fast) * SNAG_SLIP_S
+            - 0.5 * fast * SNAG_SETTLE_S;
+        let catch_s = (owed / fast).max(0.0);
+        Self {
+            stretches: [
+                (0.0, sag, sag_s),
+                (sag, sag, hold_s),
+                (sag, -fast, SNAG_SLIP_S),
+                (-fast, -fast, catch_s),
+                (-fast, 0.0, SNAG_SETTLE_S),
+            ],
+            age: 0,
+        }
+    }
+
+    /// The lag in seconds `t` seconds in, or `None` once it is over.
+    #[inline]
+    fn lag(&self, mut t: f32) -> Option<f32> {
+        let mut lag = 0.0;
+        for (from, to, len) in self.stretches {
+            if t < len {
+                let turn = core::f32::consts::PI * t / len;
+                let eased = 0.5 * t - len / TAU * turn.sin();
+                return Some((lag + from * t + (to - from) * eased).max(0.0));
+            }
+            lag += 0.5 * (from + to) * len;
+            t -= len;
+        }
+        None
+    }
+}
+
+/// When the tape next catches, and the snag under way.
+struct Snag {
+    rng: Rng,
+    /// Gaps gone by, at the rate the control asks for. `f64`: a sample adds
+    /// about a millionth.
+    clock: f64,
+    /// How many of them make the next snag due, around one.
+    due: f64,
+    now: Option<Catch>,
+}
+
+impl Snag {
+    fn new(seed: u32) -> Self {
+        let mut rng = Rng::new(seed);
+        // The first comes within one gap.
+        let due = rng.next_f32() as f64;
+        Self {
+            rng,
+            clock: 0.0,
+            due,
+            now: None,
+        }
+    }
+
+    /// The lag this sample, in milliseconds. A snag under way finishes, even
+    /// with the control turned down.
+    #[inline]
+    fn process(&mut self, amount: f32, sample_rate: f32) -> f32 {
+        let on = amount > SNAG_OFF;
+        if on {
+            let ratio = SNAG_RATE_FULL_HZ / SNAG_RATE_LOW_HZ;
+            let rate = SNAG_RATE_LOW_HZ * ratio.powf(amount);
+            self.clock += (rate / sample_rate) as f64;
+        }
+        if on && self.now.is_none() && self.clock >= self.due {
+            self.clock = 0.0;
+            self.due = 0.5 + self.rng.next_f32() as f64;
+            self.now = Some(Catch::draw(&mut self.rng, amount));
+        }
+        let Some(catch) = self.now.as_mut() else {
+            return 0.0;
+        };
+        let lag = catch.lag(catch.age as f32 / sample_rate);
+        catch.age += 1;
+        match lag {
+            Some(s) => (s * 1000.0).min(SNAG_MAX_LAG_MS),
+            None => {
+                self.now = None;
+                0.0
+            }
+        }
+    }
+}
+
 pub struct Wear {
     /// Interleaved stereo frames, sized once. `write` is the newest.
     line: Vec<f32>,
@@ -330,13 +486,19 @@ pub struct Wear {
     wow_phase: f32,
     walk: Wander,
     walk_rng: Rng,
+    snag: Snag,
     sides: [Side; 2],
     wow: OnePole,
+    /// Speed as it is followed, in seconds a turn of the sine.
+    turn: f32,
     flutter: OnePole,
     unstable: OnePole,
     mix: OnePole,
     attack: f32,
     release: f32,
+    /// The least and most delay read so far.
+    #[cfg(test)]
+    read_ms: (f32, f32),
 }
 
 impl Wear {
@@ -372,17 +534,35 @@ impl Wear {
             wow_phase: 0.0,
             walk: Wander::new(50.0, 400.0, sample_rate),
             walk_rng: Rng::new(seed ^ 0xA5A5_1234),
+            snag: Snag::new(seed.wrapping_mul(0xC2B2_AE35) ^ 0x3333_3333),
             sides: [
                 Side::new(seed.wrapping_mul(0x9E37_79B1) ^ 0x1111_1111, sample_rate),
                 Side::new(seed.wrapping_mul(0x85EB_CA6B) ^ 0x2222_2222, sample_rate),
             ],
             wow: smoother(200.0, d.wow),
+            turn: 1.0 / d.speed,
             flutter: smoother(200.0, d.flutter),
             unstable: smoother(200.0, d.unstable),
             mix: smoother(20.0, 0.0),
             attack: coef(ENV_ATTACK_MS),
             release: coef(ENV_RELEASE_MS),
+            #[cfg(test)]
+            read_ms: (f32::MAX, f32::MIN),
         }
+    }
+
+    /// Moves `turn` one sample towards `target`.
+    #[inline]
+    fn follow(&mut self, target: f32) -> f32 {
+        let ease = 1.0 / (TURN_MS * 0.001 * self.sample_rate);
+        let mut step = (target - self.turn) * ease;
+        // Below this many seconds a turn the reach shrinks with it.
+        if self.turn.min(self.turn + step) < 1.0 / WOW_HZ {
+            let most = TURN_PER_S / self.sample_rate;
+            step = step.clamp(-most, most);
+        }
+        self.turn += step;
+        self.turn
     }
 
     /// Four-point interpolated read, `delay` samples back.
@@ -402,9 +582,10 @@ impl Wear {
     }
 
     /// Forgets all audio held in the delay line, the gate and the envelope,
-    /// and ends any dropout under way. The drift and the seed carry on.
+    /// and ends any dropout or snag under way. The drift and the seed carry on.
     pub fn reset(&mut self) {
         self.line.fill(0.0);
+        self.snag.now = None;
         for side in self.sides.iter_mut() {
             side.reset();
         }
@@ -415,6 +596,7 @@ impl Wear {
         let wow = self.wow.process(p.wow.clamp(0.0, 1.0));
         let flutter = self.flutter.process(p.flutter.clamp(0.0, 1.0));
         let unstable = self.unstable.process(p.unstable.clamp(0.0, 1.0));
+        let turn = self.follow(1.0 / p.speed.clamp(SPEED_MIN_HZ, SPEED_MAX_HZ));
         let dull = p.dull.clamp(0.0, 1.0);
         let dropouts = p.dropouts.clamp(0.0, 1.0);
         let mix = self.mix.process(p.mix.clamp(0.0, 1.0));
@@ -430,19 +612,31 @@ impl Wear {
         self.line[self.write * 2] = l;
         self.line[self.write * 2 + 1] = r;
 
-        self.wow_phase += WOW_HZ / self.sample_rate;
+        // One over the other is exactly `WOW_HZ`, and the reach exactly the
+        // full one, at Speed's default.
+        let speed = 1.0 / turn;
+        let reach = WOW_MS * (WOW_HZ * turn).min(1.0);
+        self.wow_phase += speed / self.sample_rate;
         self.wow_phase -= self.wow_phase.floor();
         let walk = self.walk.process(&mut self.walk_rng, 2.5);
+        let snag_ms = self.snag.process(p.snag.clamp(0.0, 1.0), self.sample_rate);
 
         let ms_to_samples = 0.001 * self.sample_rate;
         let inputs = [l, r];
         let mut out = [0.0; 2];
         for ch in 0..2 {
             let phase = self.wow_phase - WOW_PHASE_R * ch as f32;
-            let wow_ms = wow * (WOW_MS * (TAU * phase).sin() + WALK_MS * walk);
+            let wow_ms = wow * (reach * (TAU * phase).sin() + WALK_MS * walk);
             let (fl, chaos) = self.sides[ch].modulate(self.sample_rate, self.chaos_period);
-            let ms =
-                CENTRE_MS + wow_ms + flutter * FLUTTER_MS * fl + unstable * UNSTABLE_MS * chaos;
+            let ms = CENTRE_MS
+                + wow_ms
+                + flutter * FLUTTER_MS * fl
+                + unstable * UNSTABLE_MS * chaos
+                + snag_ms;
+            #[cfg(test)]
+            {
+                self.read_ms = (self.read_ms.0.min(ms), self.read_ms.1.max(ms));
+            }
             let delayed = self.tap(ch, ms * ms_to_samples);
 
             let side = &mut self.sides[ch];
@@ -498,6 +692,7 @@ mod tests {
             dropouts: 0.0,
             dull: 0.0,
             mix: 1.0,
+            ..WearParams::default()
         }
     }
 
@@ -523,16 +718,18 @@ mod tests {
         let n = (seconds * sr) as usize;
         let skip = (2.0 * sr) as usize;
         let mut prev = 0.0f32;
-        let mut last_cross: Option<f32> = None;
+        let mut last_cross: Option<f64> = None;
         let mut out = Vec::new();
         for i in 0..n {
-            let x = (TAU * 1000.0 * i as f32 / sr).sin() * 0.5;
+            // In `f64`, so a long run keeps a clean tone.
+            let turns = (i as f64 * 1000.0 / sr as f64).fract() as f32;
+            let x = (TAU * turns).sin() * 0.5;
             let (y, _) = w.process(x, x, p);
             if i > 0 && prev < 0.0 && y >= 0.0 {
-                let at = i as f32 - 1.0 + (-prev) / (y - prev);
+                let at = i as f64 - 1.0 + ((-prev) / (y - prev)) as f64;
                 if let Some(l) = last_cross {
                     if i > skip {
-                        out.push(1200.0 * (sr / (at - l) / 1000.0).log2());
+                        out.push(1200.0 * (sr / (at - l) as f32 / 1000.0).log2());
                     }
                 }
                 last_cross = Some(at);
@@ -613,6 +810,7 @@ mod tests {
             dropouts: 1.0,
             dull: 1.0,
             mix: 1.0,
+            ..WearParams::default()
         };
         let mut rng = 99u32;
         for i in 0..(60 * SR as usize) {
@@ -760,6 +958,7 @@ mod tests {
             dropouts: 1.0,
             dull: 1.0,
             mix: 1.0,
+            ..WearParams::default()
         };
         let mut w = Wear::new(SR);
         let mut seed = 0x1234_5678u32;
@@ -782,6 +981,7 @@ mod tests {
             dropouts: 0.5,
             dull: 0.5,
             mix: 1.0,
+            ..WearParams::default()
         };
         let mut a = Wear::new(SR);
         let mut b = Wear::new(SR);
@@ -802,6 +1002,7 @@ mod tests {
             dropouts: 1.0,
             dull: 1.0,
             mix: 1.0,
+            ..WearParams::default()
         };
         for _ in 0..48_000 {
             assert_eq!(w.process(0.0, 0.0, &p), (0.0, 0.0));
@@ -818,6 +1019,7 @@ mod tests {
             dropouts: 1.0,
             dull: 1.0,
             mix: 1.0,
+            ..WearParams::default()
         };
         let mut rng = 11u32;
         for _ in 0..(5 * SR as usize) {
@@ -856,6 +1058,7 @@ mod tests {
                 dropouts: u,
                 dull: u,
                 mix: 0.3 + 0.7 * u,
+                ..WearParams::default()
             };
             let x = music(n + i, SR);
             let (y, _) = w.process(x, x, &p);
@@ -870,6 +1073,315 @@ mod tests {
             output_step < input_step * 3.0,
             "output stepped {output_step}, input {input_step}"
         );
+    }
+
+    /// Main's Wear (`wear_before.rs`), with every row it had.
+    #[test]
+    fn at_the_new_rows_defaults_the_sound_is_what_it_was() {
+        // wow, flutter, unstable, dropouts, dull, mix
+        let sets: [[f32; 6]; 6] = [
+            [0.4, 0.3, 0.0, 0.2, 0.4, 0.7],
+            [0.4, 0.3, 0.0, 0.2, 0.4, 1.0],
+            [1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+            [0.8, 0.3, 0.7, 0.6, 0.4, 1.0],
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.5],
+        ];
+        for sr in [44_100.0, 48_000.0, 96_000.0] {
+            for [wow, flutter, unstable, dropouts, dull, mix] in sets {
+                let now = WearParams {
+                    wow,
+                    flutter,
+                    unstable,
+                    dropouts,
+                    dull,
+                    mix,
+                    ..WearParams::default()
+                };
+                let was = before::WearParams {
+                    wow,
+                    flutter,
+                    unstable,
+                    dropouts,
+                    dull,
+                    mix,
+                };
+                for salt in [0, 0x9E37_79B9] {
+                    let mut a = Wear::seeded(sr, salt);
+                    let mut b = before::Wear::seeded(sr, salt);
+                    for i in 0..(10.0 * sr) as usize {
+                        let x = music(i, sr);
+                        assert_eq!(
+                            a.process(x, -0.7 * x, &now),
+                            b.process(x, -0.7 * x, &was),
+                            "sample {i} at {sr}, wow {wow}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_faster_wow_bends_no_further() {
+        let mut bends = Vec::new();
+        for speed in [0.1, 0.2, 0.4, 1.0, 2.0, 4.0] {
+            let p = WearParams {
+                wow: 1.0,
+                speed,
+                ..off()
+            };
+            let w = worst(&cents(&p, SR, 60.0, 7));
+            println!("speed {speed} Hz: worst {w:.1} cents");
+            assert!(w <= WOW_CENTS, "{speed} Hz reached {w} cents");
+            bends.push(w);
+        }
+        assert!(bends[0] < bends[2], "slower than 0.4 Hz should lean less");
+        assert!(bends[5] > WOW_CENTS * 0.5, "a fast wow still has to bend");
+    }
+
+    #[test]
+    fn turning_speed_bends_no_further_either() {
+        let mut w = Wear::new(SR);
+        let mut p = WearParams { wow: 1.0, ..off() };
+        let (mut prev, mut last) = (0.0f32, None::<f64>);
+        let mut most = 0.0f32;
+        for i in 0..(120 * SR as usize) {
+            // Jumps across the range, at times that land all round the sway.
+            if i % 101_000 == 0 {
+                p.speed = [0.1, 4.0, 0.4, 2.0, 4.0, 0.4, 1.0][(i / 101_000) % 7];
+            }
+            let turns = (i as f64 * 1000.0 / SR as f64).fract() as f32;
+            let x = 0.5 * (TAU * turns).sin();
+            let (y, _) = w.process(x, x, &p);
+            if i > 0 && prev < 0.0 && y >= 0.0 {
+                let at = i as f64 - 1.0 + (-prev / (y - prev)) as f64;
+                if let Some(l) = last {
+                    if i > 2 * SR as usize {
+                        most = most.max((1200.0 * (SR / (at - l) as f32 / 1000.0).log2()).abs());
+                    }
+                }
+                last = Some(at);
+            }
+            prev = y;
+        }
+        println!("turning speed: worst {most:.1} cents");
+        assert!(most <= WOW_CENTS, "{most}");
+    }
+
+    #[test]
+    fn speed_sets_how_fast_wow_sways() {
+        // Upward crossings of the read point through its middle, over 20 s,
+        // with the walk's share taken out by counting on a smoothed path.
+        for speed in [0.1f32, 0.4, 2.0, 4.0] {
+            let mut w = Wear::new(SR);
+            let p = WearParams {
+                wow: 1.0,
+                speed,
+                ..off()
+            };
+            let mut turns = 0;
+            let mut last = 0.0;
+            for i in 0..(28 * SR as usize) {
+                w.process(0.0, 0.0, &p);
+                if i > 8 * SR as usize && w.wow_phase < last {
+                    turns += 1;
+                }
+                last = w.wow_phase;
+            }
+            let want = speed * 20.0;
+            assert!((turns as f32 - want).abs() <= 1.0, "{speed}: {turns}");
+        }
+    }
+
+    /// The snags' starts in seconds, and their greatest lag in ms.
+    fn snags(amount: f32, sr: f32, seconds: f32, seed: u32) -> (Vec<f32>, f32) {
+        let mut s = Snag::new(seed);
+        let (mut starts, mut most, mut last) = (Vec::new(), 0.0f32, 0.0f32);
+        for i in 0..(seconds * sr) as usize {
+            let lag = s.process(amount, sr);
+            assert!((0.0..=SNAG_MAX_LAG_MS).contains(&lag), "lag {lag}");
+            if s.now.is_some_and(|c| c.age == 1) {
+                starts.push(i as f32 / sr);
+            }
+            most = most.max(lag);
+            // No step, going in, slipping or coming out: the tape moves at
+            // under a fifth of its own speed.
+            assert!(
+                (lag - last).abs() < 0.2 * 1000.0 / sr,
+                "lag jumped {last} to {lag}"
+            );
+            last = lag;
+        }
+        (starts, most)
+    }
+
+    #[test]
+    fn snags_come_a_few_a_minute_up_to_one_every_two_seconds() {
+        for (amount, lo, hi) in [
+            (0.01, 2.0, 4.5),
+            (0.1, 3.0, 5.0),
+            (0.5, 7.5, 11.5),
+            (1.0, 28.0, 32.0),
+        ] {
+            let (starts, most) = snags(amount, 8_000.0, 1200.0, 11);
+            let a_minute = starts.len() as f32 / 20.0;
+            println!("snag {amount}: {a_minute:.1} a minute, lag up to {most:.1} ms");
+            assert!((lo..=hi).contains(&a_minute), "{amount}: {a_minute}");
+            // Random, not a metronome.
+            let gaps: Vec<f32> = starts.windows(2).map(|w| w[1] - w[0]).collect();
+            let shortest = gaps.iter().fold(f32::MAX, |m, g| m.min(*g));
+            let longest = gaps.iter().fold(0.0f32, |m, g| m.max(*g));
+            assert!(longest > shortest * 1.8, "{shortest} to {longest}");
+        }
+        assert!(snags(0.0, 8_000.0, 600.0, 11).0.is_empty());
+    }
+
+    #[test]
+    fn snags_are_seeded() {
+        let at = |seed| snags(1.0, 8_000.0, 60.0, seed).0;
+        assert_eq!(at(3), at(3));
+        assert_ne!(at(3), at(4));
+    }
+
+    #[test]
+    fn every_snag_makes_up_its_lag_and_stays_in_its_semitones() {
+        let mut rng = Rng::new(21);
+        let (mut slowest, mut fastest, mut longest) = (0.0f32, 0.0f32, 0.0f32);
+        for i in 0..5000 {
+            let c = Catch::draw(&mut rng, (i % 101) as f32 / 100.0);
+            let area: f32 = c.stretches.iter().map(|(a, b, t)| 0.5 * (a + b) * t).sum();
+            assert!(area.abs() < 1e-6, "left {area} s of lag");
+            let seconds: f32 = c.stretches.iter().map(|s| s.2).sum();
+            assert_eq!(c.lag(seconds + 0.001), None);
+            assert!(c.lag(seconds - 1e-4).is_none_or(|l| l < 1e-4));
+            for (a, b, _) in c.stretches {
+                slowest = slowest.max(a.max(b));
+                fastest = fastest.min(a.min(b));
+            }
+            longest = longest.max(seconds);
+        }
+        let down = 12.0 * (1.0 - slowest).log2();
+        let up = 12.0 * (1.0 - fastest).log2();
+        println!("snag: {down:.2} to {up:.2} semitones, up to {longest:.2} s");
+        assert!((-SNAG_SEMITONES - 1e-3..-2.5).contains(&down), "{down}");
+        assert!((1.0..2.6).contains(&up), "{up}");
+        assert!(longest < 1.0 / SNAG_RATE_FULL_HZ);
+    }
+
+    #[test]
+    fn a_snag_sags_holds_and_catches_up_on_both_sides_together() {
+        let mut w = Wear::new(SR);
+        let p = WearParams { snag: 1.0, ..off() };
+        let (mut prev, mut last) = (0.0f32, None::<f32>);
+        let mut track = Vec::new();
+        for i in 0..(20 * SR as usize) {
+            let x = (TAU * 1000.0 * i as f32 / SR).sin() * 0.5;
+            let (a, b) = w.process(x, x, &p);
+            // Once flutter has glided down from its default.
+            if i > 4 * SR as usize {
+                assert!((a - b).abs() < 1e-4, "the sides parted at {i}");
+            }
+            if i > 0 && prev < 0.0 && a >= 0.0 {
+                let at = i as f32 - 1.0 + (-prev) / (a - prev);
+                if let Some(l) = last {
+                    track.push(1200.0 * (SR / (at - l) / 1000.0).log2());
+                }
+                last = Some(at);
+            }
+            prev = a;
+        }
+        let low = track.iter().fold(0.0f32, |m, v| m.min(*v));
+        let high = track.iter().fold(0.0f32, |m, v| m.max(*v));
+        println!("snag on 1 kHz: {low:.0} to {high:.0} cents");
+        assert!(
+            (-100.0 * SNAG_SEMITONES - 3.0..-150.0).contains(&low),
+            "{low}"
+        );
+        assert!((100.0..260.0).contains(&high), "{high}");
+        // True between snags, and most of the time.
+        let true_cycles = track.iter().filter(|v| v.abs() < 1.0).count();
+        assert!(true_cycles * 3 > track.len(), "never came back to true");
+    }
+
+    #[test]
+    fn a_snag_finishes_after_the_control_is_turned_down() {
+        let mut s = Snag::new(5);
+        while s.process(1.0, SR) < 20.0 {}
+        let mut left = 0;
+        let mut last = 20.0;
+        while s.now.is_some() {
+            last = s.process(0.0, SR);
+            left += 1;
+            assert!(left < 2 * SR as usize, "never finished");
+        }
+        assert_eq!(last, 0.0);
+        for _ in 0..(10 * SR as usize) {
+            assert_eq!(s.process(0.0, SR), 0.0);
+        }
+    }
+
+    #[test]
+    fn the_read_point_stays_inside_the_line() {
+        let most = CENTRE_MS + WOW_MS + WALK_MS + FLUTTER_MS + UNSTABLE_MS + SNAG_MAX_LAG_MS;
+        for sr in [44_100.0, 48_000.0, 96_000.0] {
+            for speed in [SPEED_MIN_HZ, WOW_HZ, SPEED_MAX_HZ, 100.0, -1.0] {
+                let mut w = Wear::new(sr);
+                let p = WearParams {
+                    wow: 1.0,
+                    speed,
+                    flutter: 1.0,
+                    unstable: 1.0,
+                    snag: 1.0,
+                    ..off()
+                };
+                for _ in 0..(30.0 * sr) as usize {
+                    w.process(0.0, 0.0, &p);
+                }
+                let (lo, hi) = w.read_ms;
+                // `tap` holds a delay between 2 samples and 3 short of the line.
+                assert!(lo * 0.001 * sr > 2.0, "{sr} {speed}: {lo} ms");
+                assert!(hi <= most && hi * 0.001 * sr < (w.frames - 3) as f32);
+                assert!(hi > CENTRE_MS + 50.0, "no snag got there: {hi}");
+            }
+        }
+    }
+
+    #[test]
+    fn speed_and_snag_turning_do_not_click() {
+        let mut w = Wear::new(SR);
+        let tone = |i: usize| 0.4 * (TAU * 220.0 * i as f32 / SR).sin();
+        let mut p = WearParams { wow: 1.0, ..off() };
+        let (mut last, mut step) = (0.0f32, 0.0f32);
+        for i in 0..(30 * SR as usize) {
+            // Jumps across the whole of both ranges, twice a second or so.
+            if i % 23_000 == 0 {
+                let n = i / 23_000;
+                p.speed = [0.1, 4.0, 0.4, 2.0, 4.0, 0.1][n % 6];
+                p.snag = [1.0, 0.0, 0.6][n % 3];
+            }
+            let (y, _) = w.process(tone(i), tone(i), &p);
+            if i > SR as usize {
+                step = step.max((y - last).abs());
+            }
+            last = y;
+        }
+        let input = 0.4 * TAU * 220.0 / SR;
+        assert!(
+            step < input * 1.35,
+            "stepped {step}, the tone steps {input}"
+        );
+    }
+
+    #[test]
+    fn reset_ends_a_snag() {
+        let mut w = Wear::new(SR);
+        let p = WearParams { snag: 1.0, ..off() };
+        while w.snag.now.is_none() {
+            w.process(0.0, 0.0, &p);
+        }
+        w.reset();
+        assert!(w.snag.now.is_none());
     }
 
     #[test]
