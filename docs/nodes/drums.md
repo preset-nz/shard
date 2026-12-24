@@ -28,3 +28,7 @@ References: `drums.duck`.
 <!-- generated:end -->
 
 ## Using it
+
+A drum track can have effects of its own. They work on the whole kit, so a reverb puts the drums in a room and leaves the other tracks dry.
+
+Select the drum track, press **+** under **Effects** at the foot of its card, and raise the new effect's Mix. The rows work as they do on any [track](track.md).

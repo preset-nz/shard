@@ -30,8 +30,15 @@
 //! those tracks; a sketch that lists no drums track keeps a new session's,
 //! switched off, as the Drums lane was before drums were tracks. `patch` and `arrangement` are rows by
 //! id; an id left out keeps its default. `effects` is the patch's chain in
-//! order, each with its kind and its rows by name. Anything the session
-//! refuses fails the write, by name.
+//! order, each with its kind and its rows by name. A track in `tracker`,
+//! melody or drums, takes `effects` of its own in the same shape: they run
+//! after its patch or kit, and reach that track alone, so two tracks on one
+//! patch can sound different. Anything the session refuses fails the write,
+//! by name.
+//!
+//! ```json
+//! { "length": 16, "effects": [ { "kind": "delay", "mix": 0.4, "time": 375 } ] }
+//! ```
 //!
 //! A track's own `steps`, `notes` and hits are its pattern "A", played by one
 //! clip, the loop region as long as the longest. A whole song adds, on a
@@ -75,10 +82,11 @@ use std::path::Path;
 
 use serde::Deserialize;
 use shard_dsp::fx;
+use shard_dsp::params::PARAMS;
 
 use crate::clips::ClipEdit;
 use crate::notes;
-use crate::object_model::BAR_TICKS;
+use crate::object_model::{BAR_TICKS, TRACK_PREFIX};
 use crate::session::Session;
 #[cfg(test)]
 use crate::tracker::IN_ORDER;
@@ -130,6 +138,9 @@ pub struct SketchTrack {
     /// Where its patterns play; none, one clip of its own.
     #[serde(default)]
     pub clips: Vec<SketchClip>,
+    /// Its own chain, after its patch or kit.
+    #[serde(default)]
+    pub effects: Vec<Effect>,
 }
 
 /// A further pattern, shaped as a track is.
@@ -176,6 +187,7 @@ impl From<Track> for SketchTrack {
             notes: Vec::new(),
             patterns: Vec::new(),
             clips: Vec::new(),
+            effects: Vec::new(),
         }
     }
 }
@@ -257,7 +269,7 @@ pub fn apply(sketch: &Sketch, session: &Session) -> Result<(), String> {
             .map_err(|e| format!("lane {} of track {}: {e}", lane.lane + 1, lane.track + 1))?;
     }
     rows(session, sketch.patch.iter().chain(&sketch.arrangement))?;
-    effects(session, &sketch.effects)?;
+    effects(session, "patch", &sketch.effects)?;
     let mut fresh = sketch.patch.is_empty() && sketch.effects.is_empty();
     for p in &sketch.patches {
         let id = if fresh {
@@ -270,12 +282,34 @@ pub fn apply(sketch: &Sketch, session: &Session) -> Result<(), String> {
             session.rename_patch(id, &p.name)?;
         }
         rows(session, p.rows.iter()).map_err(|e| format!("{}: {e}", p.name))?;
-        effects(session, &p.effects).map_err(|e| format!("{}: {e}", p.name))?;
+        effects(session, "patch", &p.effects).map_err(|e| format!("{}: {e}", p.name))?;
         for &k in &p.tracks {
             session
                 .set_track_patch(k, id)
                 .map_err(|e| format!("{}: track {}: {e}", p.name, k + 1))?;
         }
+    }
+    if let Some(tracker) = &sketch.tracker {
+        track_effects(tracker, session)?;
+    }
+    Ok(())
+}
+
+/// Each track's own effects, added to it while it is the selected one, as
+/// the window adds them. The selection is put back.
+fn track_effects(sketch: &SketchTracker, session: &Session) -> Result<(), String> {
+    let was = session.selected_track();
+    for (k, t) in sketch.tracks.iter().enumerate() {
+        if t.effects.is_empty() {
+            continue;
+        }
+        session
+            .select_track(k)
+            .and_then(|_| effects(session, "track", &t.effects))
+            .map_err(|e| format!("track {}: {e}", k + 1))?;
+    }
+    if let Some(k) = was {
+        session.select_track(k)?;
     }
     Ok(())
 }
@@ -477,12 +511,20 @@ fn rows<'a>(
     Ok(())
 }
 
-/// Effects added to the current patch's chain, in order.
-fn effects(session: &Session, effects: &[Effect]) -> Result<(), String> {
+/// Effects added to a chain, in order: the current patch's (`patch`) or the
+/// selected track's (`track`).
+fn effects(session: &Session, layer: &str, effects: &[Effect]) -> Result<(), String> {
+    let prefix = if layer == "track" { TRACK_PREFIX } else { "" };
     for effect in effects {
-        let n = session.fx_add("patch", &effect.kind)?;
+        let n = session.fx_add(layer, &effect.kind)?;
         for (row, &v) in &effect.rows {
-            let id = fx::row_id(n, &format!("{}.{row}", effect.kind));
+            let row_id = fx::row_id(n, &format!("{}.{row}", effect.kind));
+            // The session lets an effect row it lacks pass, as a knob mapped
+            // to a removed effect does; a sketch's is a misspelling.
+            if !PARAMS.iter().any(|d| d.id == row_id) {
+                return Err(format!("{} has no row \"{row}\"", effect.kind));
+            }
+            let id = format!("{prefix}{row_id}");
             session
                 .set_param(&id, v)
                 .map_err(|e| format!("{id}: {e}"))?;
@@ -859,5 +901,78 @@ fn a_sketch_writes_a_song_of_patterns_and_clips() {
         .unwrap();
         let e = apply(&bad, &crate::session_tests::rig().session).unwrap_err();
         assert!(e.contains(why), "{e}");
+    }
+}
+
+#[test]
+fn a_sketch_writes_each_tracks_own_effects() {
+    // Two tracks on one patch with different effects, and a reverb on the
+    // drums; the written file opens with the same.
+    let sketch: Sketch = serde_json::from_str(
+        r#"{
+            "tracker": { "tracks": [
+                { "length": 16, "effects": [ { "kind": "delay", "mix": 0.4, "time": 375 } ] },
+                { "length": 16, "effects": [ { "kind": "drive", "mix": 0.5 }, { "kind": "flanger", "mix": 0.3 } ] },
+                { "length": 16, "drums": { "on": true }, "effects": [ { "kind": "reverb", "mix": 0.25, "type": 2 } ] }
+            ] },
+            "patches": [ { "name": "Drone", "rows": { "fm.on": 1 }, "tracks": [0, 1] } ]
+        }"#,
+    )
+    .unwrap();
+    // Each track's effect rows that are not at their defaults.
+    let read = |r: &crate::session_tests::Rig| {
+        r.session
+            .plan()
+            .track_values
+            .iter()
+            .map(|values| {
+                PARAMS
+                    .iter()
+                    .zip(values)
+                    .filter(|(d, v)| {
+                        fx::parse_row(d.id).is_some_and(|(_, row)| !row.ends_with(".on"))
+                            && **v != d.default
+                    })
+                    .map(|(d, v)| (d.id, *v))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let r = crate::session_tests::rig();
+    apply(&sketch, &r.session).unwrap();
+    assert_eq!(r.session.patches().len(), 1, "one patch, on two tracks");
+    let got = read(&r);
+    let ids = |k: usize| got[k].iter().map(|(id, _)| *id).collect::<Vec<_>>();
+    assert_eq!(ids(0), ["fx.7.delay.mix", "fx.7.delay.time"]);
+    assert_eq!(ids(1).len(), 2, "a drive and a flanger: {:?}", ids(1));
+    assert_eq!(ids(2).len(), 2, "the reverb and its type: {:?}", ids(2));
+    let dir = std::env::temp_dir().join(format!("shard-track-fx-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("tracks.shard");
+    r.session.save(&out).unwrap();
+    let again = crate::session_tests::rig();
+    let report = again.session.open(&out).unwrap();
+    assert!(report.unknown.is_empty(), "unknown: {:?}", report.unknown);
+    assert!(report.refused.is_empty(), "refused: {:?}", report.refused);
+    assert_eq!(read(&again), got);
+    assert_eq!(
+        again.session.plan().track_values,
+        r.session.plan().track_values
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_sketch_with_a_track_effect_that_does_not_exist_fails_by_name() {
+    for (effect, why) in [
+        (r#"{ "kind": "wobble" }"#, "wobble"),
+        (r#"{ "kind": "reverb", "nonsense": 1 }"#, "nonsense"),
+    ] {
+        let bad: Sketch = serde_json::from_str(&format!(
+            r#"{{ "tracker": {{ "tracks": [ {{ "length": 16 }}, {{ "length": 16, "effects": [ {effect} ] }} ] }} }}"#
+        ))
+        .unwrap();
+        let e = apply(&bad, &crate::session_tests::rig().session).unwrap_err();
+        assert!(e.starts_with("track 2: ") && e.contains(why), "{e}");
     }
 }

@@ -57,7 +57,8 @@ e2e:
     SHARD_RENDERS=~/rhizomatic-preset/renders cargo test -p shard e2e -- --nocapture
 
 # Any .shard measured as the agent references were tuned: loads clean, level,
-# drums against the track. Renders eight bars to ~/rhizomatic-preset/renders/.
+# drums against the track. Renders eight bars to ~/rhizomatic-preset/renders/;
+# a file with effects on a track, every track and the whole loop.
 [group('eval')]
 shard-check file:
     mkdir -p ~/rhizomatic-preset/renders
