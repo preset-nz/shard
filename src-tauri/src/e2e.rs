@@ -13,6 +13,7 @@
 //! and closes on each note. `just e2e` also writes the render to
 //! `~/rhizomatic-preset/renders/` to listen to.
 
+use crate::temp_dir::TempDir;
 use std::path::Path;
 
 use shard_dsp::kit::{KitParams, KitPattern, Lane, LaneKind, MAX_LANES as DRUMS};
@@ -386,8 +387,7 @@ fn checked(path: &str, l: &Loaded, bars: usize, drums: bool) -> Vec<f32> {
 fn a_files_track_effects_are_heard_in_the_check_render() {
     // A reverb on the second of two tracks, on and switched off: the check
     // renders every track, so the two files differ.
-    let dir = std::env::temp_dir().join(format!("shard-check-fx-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let heard = |on: u8| {
         let sketch: crate::sketch::Sketch = serde_json::from_str(&format!(
             r#"{{ "tracker": {{ "tracks": [
@@ -407,7 +407,6 @@ fn a_files_track_effects_are_heard_in_the_check_render() {
         checked(path, &l, 4, true)
     };
     let (wet, dry) = (heard(1), heard(0));
-    std::fs::remove_dir_all(&dir).ok();
     // The note is over after half a second; a second later only the reverb
     // is left of it.
     let later = (1.5 * SR) as usize..(1.9 * SR) as usize;
@@ -513,8 +512,7 @@ fn a_write_to_a_section_the_opened_file_lacks_makes_it() {
     }
     s.set_param("arrangement.filter.slope", 1.0)
         .expect("the arrangement's slope");
-    let dir = std::env::temp_dir().join(format!("shard-opened-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("opened.shard");
     s.save(&path).expect("it saves");
     let (again, report) = open(path.to_str().unwrap());

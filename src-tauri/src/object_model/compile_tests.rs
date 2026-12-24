@@ -1,6 +1,7 @@
 //! The projection's contracts: a session compiles to what the engine reads
 //! today, by the code paths that make it today.
 
+use crate::temp_dir::TempDir;
 use rhizome_core::{NodeId, Tree, Value};
 use rhizome_pom::{Document, MemoryStore};
 use shard_dsp::arrangement;
@@ -915,8 +916,7 @@ fn held(r: &crate::session_tests::Rig, track: usize) -> Vec<crate::tracker::Note
 #[test]
 fn notes_no_step_can_show_survive_every_edit_undo_and_save() {
     use crate::tracker::Edit;
-    let dir = std::env::temp_dir().join(format!("shard-notes-truth-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let file = dir.join("loose.shard");
     let r = crate::session_tests::rig();
     long_and_off_grid(&r);
@@ -1000,7 +1000,6 @@ fn notes_no_step_can_show_survive_every_edit_undo_and_save() {
     c.session.open(&again).unwrap();
     assert_eq!(held(&c, 0), bass);
     assert_eq!(held(&c, 1), drums);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// `sketches/notes/long-and-off-grid.shard`, the file to open in the window

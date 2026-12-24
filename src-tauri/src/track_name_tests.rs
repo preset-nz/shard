@@ -3,6 +3,7 @@
 //! empty reads as the track's place ("Track 2"). The agent addresses a track
 //! by either (`commands::resolve`).
 
+use crate::temp_dir::TempDir;
 use serde_json::json;
 
 use crate::object_model::commands::{self, Target};
@@ -101,8 +102,7 @@ fn a_rename_never_takes_another_tracks_name_or_place() {
 
 #[test]
 fn a_label_survives_save_and_open_and_the_tracker_projection_carries_it() {
-    let dir = std::env::temp_dir().join(format!("shard-track-names-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("named.shard");
 
     let a = rig();
@@ -118,7 +118,6 @@ fn a_label_survives_save_and_open_and_the_tracker_projection_carries_it() {
         (t.tracks[0].label.as_str(), t.tracks[1].label.as_str()),
         ("Sub bass", "Beat")
     );
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

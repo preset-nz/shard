@@ -3,6 +3,7 @@
 //! a patch never changes what a track plays, and a selected patch no track
 //! plays is auditioned on the last voice.
 
+use crate::temp_dir::TempDir;
 use std::sync::atomic::Ordering;
 
 use shard_dsp::rt::no_alloc;
@@ -325,8 +326,7 @@ fn several_tracks_save_and_open_as_they_were() {
         .unwrap();
     let saved = a.session.tracker();
 
-    let dir = std::env::temp_dir().join(format!("shard-tracks-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("tracks.shard");
     a.session.save(&path).unwrap();
 
@@ -355,7 +355,6 @@ fn several_tracks_save_and_open_as_they_were() {
     assert_eq!(b.voice(1).gain(), 0.6);
     assert_eq!(b.voice(1).bank.get_by_id("grain.size"), Some(120.0));
     let _ = second;
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// Three tracks sounding, each on its own patch: the first on the drone at

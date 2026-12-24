@@ -4,6 +4,7 @@
 //! timeline's three play every track from a place on the transport. A session
 //! choice, never an edit.
 
+use crate::temp_dir::TempDir;
 use std::sync::atomic::Ordering;
 
 use shard_dsp::{Alone, Engine, Mix, KITS, VOICES};
@@ -111,8 +112,7 @@ fn alone_plays_even_with_every_voice_on_a_track() {
 fn the_mode_is_no_edit_no_unsaved_mark_and_not_in_the_file() {
     let r = rig();
     song(&r);
-    let dir = std::env::temp_dir().join(format!("shard-playmode-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("mode.shard");
     r.session.save(&path).unwrap();
     let history = r.session.history_labels();
@@ -136,7 +136,6 @@ fn the_mode_is_no_edit_no_unsaved_mark_and_not_in_the_file() {
     r.session.open(&path).unwrap();
     assert_eq!(r.session.play_mode(), LOOP);
     assert!(active(&r, AUDITION) && !active(&r, 0));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

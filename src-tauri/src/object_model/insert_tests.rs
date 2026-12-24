@@ -1,6 +1,7 @@
 //! A track's effects in the tree (epic 65, story b): the `insert-*` kinds,
 //! what the tree refuses, what a track's values compile to, and the file.
 
+use crate::temp_dir::TempDir;
 use std::path::Path;
 
 use rhizome_core::{NodeId, Tree, Value};
@@ -290,13 +291,11 @@ fn a_file_saved_with_track_effects_reopens_the_same() {
     let r = rig();
     let report = r.session.open(&fixture()).expect("the fixture opens");
     assert_eq!(report.unknown, Vec::<String>::new());
-    let dir = std::env::temp_dir().join(format!("shard-inserts-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("again.shard");
     r.session.save(&path).unwrap();
     let was = std::fs::read_to_string(fixture()).unwrap();
     let is = std::fs::read_to_string(&path).unwrap();
-    std::fs::remove_dir_all(&dir).ok();
     assert_eq!(is, was);
 
     // And what it compiles to is what was written.

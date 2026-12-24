@@ -67,6 +67,8 @@ pub mod session;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]
+mod temp_dir;
+#[cfg(test)]
 mod track_name_tests;
 // Writes a `.shard` from a flat sketch, for `just shard-write`.
 #[cfg(test)]

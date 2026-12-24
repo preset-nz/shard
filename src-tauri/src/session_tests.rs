@@ -4,6 +4,7 @@
 //! The undo tests here were `lib.rs`'s, against Shard's own history; they now
 //! hold rhizome's to the same behaviour.
 
+use crate::temp_dir::TempDir;
 use std::sync::Arc;
 
 use shard_dsp::arrangement;
@@ -24,21 +25,13 @@ pub(crate) fn rig() -> Rig {
 /// empty and it is not unsaved. For the tests of melody tracks alone, whose
 /// places are then their voices.
 pub(crate) fn melody_rig() -> Rig {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static N: AtomicUsize = AtomicUsize::new(0);
     let r = rig();
     r.session.remove_track(1).expect("the drums track goes");
-    let dir = std::env::temp_dir().join(format!(
-        "shard-melody-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("melody.shard");
     r.session.save(&path).unwrap();
     let m = rig();
     m.session.open(&path).unwrap();
-    std::fs::remove_dir_all(&dir).ok();
     assert_eq!(m.session.track_count(), 1);
     m
 }
@@ -452,8 +445,7 @@ fn unwiring_a_generator_hands_it_silence() {
 
 #[test]
 fn a_session_saves_and_opens_with_its_sound() {
-    let dir = std::env::temp_dir().join(format!("shard-session-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("saved.shard");
 
     let a = rig();
@@ -480,14 +472,12 @@ fn a_session_saves_and_opens_with_its_sound() {
         b.session.undo().unwrap().is_none(),
         "an opened file has no history"
     );
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn a_file_in_the_old_format_is_refused() {
     let r = rig();
-    let dir = std::env::temp_dir().join(format!("shard-old-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("old.shard");
     std::fs::write(
         &path,
@@ -497,7 +487,6 @@ fn a_file_in_the_old_format_is_refused() {
     let before = get(&r, "grain.size");
     assert!(r.session.open(&path).is_err());
     assert_eq!(get(&r, "grain.size"), before, "nothing changed");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -611,8 +600,7 @@ fn every_change_is_told_with_the_session_free_to_read() {
         let _ = (s.is_unsaved(), s.history());
         count.fetch_add(1, Ordering::SeqCst);
     });
-    let dir = std::env::temp_dir().join(format!("shard-told-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("told.shard");
 
     session.set_param("filter.cutoff", 800.0).unwrap();
@@ -629,14 +617,12 @@ fn every_change_is_told_with_the_session_free_to_read() {
     session.save_preset("grain", "Small").unwrap();
     session.apply_preset("grain", "Small").unwrap();
     assert!(told.load(Ordering::SeqCst) >= 7, "presets");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn a_new_document_starts_over_untitled_with_no_history() {
     let r = rig();
-    let dir = std::env::temp_dir().join(format!("shard-new-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("before.shard");
     r.session.set_param("filter.cutoff", 800.0).unwrap();
     r.session.fx_add("patch", "chorus").unwrap();
@@ -660,21 +646,18 @@ fn a_new_document_starts_over_untitled_with_no_history() {
         "the engine hears the new one"
     );
     assert!(fx::order_of(&r.bank).is_empty(), "and its empty chain");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn undoing_back_to_what_was_saved_clears_the_unsaved_mark() {
     let r = rig();
-    let dir = std::env::temp_dir().join(format!("shard-mark-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     r.session.save(&dir.join("mark.shard")).unwrap();
     assert!(!r.session.is_unsaved());
     r.session.set_param("filter.cutoff", 800.0).unwrap();
     assert!(r.session.is_unsaved());
     r.session.undo().unwrap();
     assert!(!r.session.is_unsaved());
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 // Mod envelopes: a curve and a mode, fitted to the note (epic 32, story 6).
@@ -890,8 +873,7 @@ fn mode_edits_round_trip_and_nudges_coalesce() {
 
 #[test]
 fn a_free_curve_with_a_sustain_mark_saves_and_opens_bit_exactly() {
-    let dir = std::env::temp_dir().join(format!("shard-envelope-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("curve.shard");
 
     let a = rig();
@@ -918,7 +900,6 @@ fn a_free_curve_with_a_sustain_mark_saves_and_opens_bit_exactly() {
     let back = first_envelope(&b);
     assert_eq!(back.curve, free_curve(), "bit for bit");
     assert_eq!((back.mode.as_str(), back.name.as_str()), ("free", "Wobbly"));
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

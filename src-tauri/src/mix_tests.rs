@@ -2,6 +2,7 @@
 //! and no unsaved change, it reaches the engine and lands on the next bar,
 //! the switches follow their track, and a saved file carries them.
 
+use crate::temp_dir::TempDir;
 use rhizome_core::Value;
 use shard_dsp::{Engine, Mix};
 
@@ -28,17 +29,12 @@ fn three_tracks(r: &Rig) {
     assert_eq!(r.session.track_count(), 3);
 }
 
-fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("shard-mix-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join("mix.shard")
-}
-
 #[test]
 fn a_mute_or_a_solo_is_no_undo_step_and_no_unsaved_change() {
     let r = rig();
     r.session.set_param("grain.size", 80.0).unwrap();
-    r.session.save(&temp("clean")).unwrap();
+    let clean = TempDir::holding("mix.shard");
+    r.session.save(&clean).unwrap();
     let history = r.session.history_labels();
     assert!(!r.session.is_unsaved());
 
@@ -73,7 +69,7 @@ fn a_mute_or_a_solo_is_no_undo_step_and_no_unsaved_change() {
 
 #[test]
 fn save_then_open_restores_mutes_and_solos() {
-    let path = temp("round-trip");
+    let path = TempDir::holding("mix.shard");
     let a = rig();
     three_tracks(&a);
     a.session.set_mute(0, true).unwrap();
@@ -121,7 +117,6 @@ fn save_then_open_restores_mutes_and_solos() {
         pressed(&c),
         vec![(false, false), (false, false), (false, true)]
     );
-    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 #[test]
