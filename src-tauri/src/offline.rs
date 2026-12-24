@@ -19,6 +19,9 @@ pub struct Offline {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) bank: Arc<ParamBank>,
     pub(crate) arrangement: Arc<ParamBank>,
+    /// The selected track's effect rows.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) track: Arc<ParamBank>,
     pub(crate) voices: Arc<Voices>,
     /// What the voice playing the current patch heard, as `render` writes it.
     pub(crate) heard: ParamBank,
@@ -29,11 +32,13 @@ impl Offline {
     pub fn new(sample_rate: f32) -> Self {
         let bank = Arc::new(ParamBank::new());
         let arrangement = Arc::new(ParamBank::for_table(arrangement::params()));
+        let track = Arc::new(ParamBank::new());
         let voices = Arc::new(Voices::new());
         voices.prime();
         let feeds = Feeds {
             bank: Arc::clone(&bank),
             arrangement: Arc::clone(&arrangement),
+            track: Arc::clone(&track),
             voices: Arc::clone(&voices),
         };
         let drone = Arc::new(source::startup_drone(sample_rate));
@@ -42,6 +47,7 @@ impl Offline {
             session,
             bank,
             arrangement,
+            track,
             voices,
             heard: ParamBank::new(),
         }
@@ -134,6 +140,11 @@ impl Offline {
         // Play, as they have in the app: a step on the downbeat sounds.
         at(0.0);
         self.block(&mut e, &mut out, &mut held);
+        // A track's effects start a channel a block while stopped: enough
+        // blocks for all of them, and none when no track has any.
+        while e.strips_starting() {
+            self.block(&mut e, &mut out, &mut held);
+        }
         e.set_playing(true);
         let mut all = Vec::with_capacity(frames * 2 + BLOCK * 2);
         while all.len() < frames * 2 {

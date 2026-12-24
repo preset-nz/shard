@@ -42,6 +42,13 @@ pub(crate) struct Strip {
     /// On its way out: a removed melody track's, which goes with its voice,
     /// or a ring that has had `max` samples.
     dying: bool,
+    /// What it holds next arrives rather than being edited in: the transport
+    /// has started, or a track has landed. Nothing of it has been heard, so
+    /// its effects start all the way in.
+    arriving: bool,
+    /// Waiting its turn to start effects with none running: silent, since
+    /// passing through would put the channel out dry.
+    held: bool,
     /// A frame has gone through since it last forgot, so there may be sound
     /// inside, and the channel's fader and gate have been following.
     ran: bool,
@@ -74,6 +81,8 @@ impl Strip {
     /// Empty and off. Everything an effect needs is allocated here. `salt`
     /// goes into every random source (`rng::salt`).
     pub fn new(sample_rate: f32, s: &ChainSlots, salt: u32, kit: bool, tail: Tail) -> Self {
+        let mut fade = Ramp::new(1.0);
+        fade.set_time(DUCK_MS, sample_rate);
         Self {
             chain: Chain::new(sample_rate, &PARAMS, s, salt),
             now: ChainParams::read(s, |i| PARAMS[i].default, |i| PARAMS[i].default),
@@ -81,8 +90,10 @@ impl Strip {
             active: false,
             ringing: false,
             dying: false,
+            arriving: false,
+            held: false,
             ran: false,
-            fade: Ramp::new(1.0),
+            fade,
             rung: 0,
             quiet: 0,
             floor: tail.floor,
@@ -125,11 +136,12 @@ impl Strip {
     }
 
     /// Another track has landed on this channel, with these values. What the
-    /// last one left fades out over `DUCK_MS` and is forgotten. `playing` is
+    /// last one left fades out over `DUCK_MS` and is forgotten, and so does a
+    /// channel playing dry when the new track brings effects. `playing` is
     /// whether anything can be heard to fade.
     pub fn place(&mut self, s: &ChainSlots, bank: &ParamBank, playing: bool) {
         let p = read(s, bank);
-        if playing && self.sounding() {
+        if playing && (self.sounding() || !p.order.is_empty()) {
             self.next = Some(p);
             self.fade.set_time(DUCK_MS, self.sample_rate);
         } else {
@@ -137,6 +149,7 @@ impl Strip {
             self.next = None;
             self.clear();
         }
+        self.arriving = true;
         self.dying = false;
         self.rung = 0;
         self.quiet = 0;
@@ -152,6 +165,7 @@ impl Strip {
         self.rung = 0;
         self.quiet = 0;
         if on {
+            self.arriving = true;
             self.ringing = false;
             self.dying = false;
             return;
@@ -200,6 +214,16 @@ impl Strip {
         if self.ran {
             self.clear();
         }
+        self.held = false;
+        self.arriving = true;
+        // Effects started while stopped are all the way in from the first
+        // frame, and one removed since is gone.
+        self.chain.settle(&self.now);
+    }
+
+    /// Effects started with the transport stopped, where nothing is heard.
+    pub fn settle(&mut self) {
+        self.chain.settle(&self.now);
     }
 
     /// Whether the next `begin_block` has effects to start, which clears
@@ -211,17 +235,32 @@ impl Strip {
 
     /// Once a block, before the first frame. Starting an effect clears its
     /// delay lines, which costs too much for every channel to do in one
-    /// block: `may_start` lets one of them, and the others wait their turn
-    /// with the signal passing through.
+    /// block: `may_start` lets one of them, and the others wait their turn,
+    /// silent if they have nothing running.
     pub fn begin_block(&mut self, may_start: &mut bool) {
+        // Another track's values are still waiting, so it hasn't arrived.
+        let arriving = self.next.is_none() && std::mem::take(&mut self.arriving);
+        let held = std::mem::take(&mut self.held);
         // With no track and nothing ringing, only a fade is left to finish.
         if !self.live() || !(self.active || self.ringing) {
             return;
         }
         if self.chain.starts(&self.now.order) && !std::mem::take(may_start) {
+            if self.chain.is_idle() {
+                self.held = true;
+                if arriving {
+                    // Nothing of it has been heard: silent at once.
+                    self.fade.set(0.0);
+                    self.arriving = true;
+                }
+            }
             return;
         }
         self.chain.prepare(&self.now);
+        // All the way in, and the strip's own fade brings it up.
+        if arriving || held {
+            self.chain.settle(&self.now);
+        }
     }
 
     /// One frame through the strip. Only for a strip that was `live` at the
@@ -231,7 +270,9 @@ impl Strip {
         self.ran = true;
         let (l, r) = self.chain.front(l, r, &self.now);
         let leaving = self.next.is_some() || self.dying;
-        let g = self.fade.process(if leaving { 0.0 } else { 1.0 });
+        let g = self
+            .fade
+            .process(if leaving || self.held { 0.0 } else { 1.0 });
         let (l, r) = (l * g, r * g);
         if leaving && g == 0.0 {
             // Silent: swap, or finish. Either way the fade comes back up over
@@ -240,6 +281,9 @@ impl Strip {
             if let Some(next) = self.next.take() {
                 self.now = next;
                 self.clear();
+                // Its effects start at the next block: nothing dry till then.
+                self.held = !self.now.order.is_empty();
+                self.arriving = true;
             } else {
                 self.end();
             }
@@ -264,7 +308,7 @@ impl Strip {
 
     /// The longest the chain can be silent with more still to come, in
     /// samples.
-    fn gap(&self) -> u32 {
+    pub fn gap(&self) -> u32 {
         let ms = self
             .now
             .order

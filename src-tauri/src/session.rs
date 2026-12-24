@@ -99,7 +99,7 @@ use shard_dsp::schedule::TICKS_PER_STEP;
 use shard_dsp::steps::{StepBank, BAR};
 use shard_dsp::{
     Alone, Duck, DuckBank, Generator, Globals, KitBank, Mix, ModSet, ParamBank, ReadingBank,
-    Schedule, StepParams, KITS, VOICES,
+    Schedule, StepParams, CHANNELS, KITS, VOICES,
 };
 
 use crate::clips::{
@@ -135,6 +135,28 @@ const MIN_REGION: f32 = 0.0002;
 /// `Voices::shown` when no voice plays the current patch.
 pub const NO_VOICE: usize = usize::MAX;
 
+/// One channel's effects (epic 65): the strip of the track on a voice or kit.
+pub struct StripFeed {
+    /// Indexed as `PARAMS`; only the `fx.*` rows are read. Kept when the
+    /// track goes, so a drums track rings out through its effects.
+    pub bank: ParamBank,
+    /// Whether there is a track on the channel.
+    pub on: AtomicBool,
+    /// Counts the tracks that have arrived on the channel: when it moves, the
+    /// strip fades what the last one left and forgets it.
+    pub placed: AtomicU32,
+}
+
+impl StripFeed {
+    fn new() -> Self {
+        Self {
+            bank: ParamBank::new(),
+            on: AtomicBool::new(false),
+            placed: AtomicU32::new(0),
+        }
+    }
+}
+
 /// One voice's inputs. The audio thread reads the atomics once a block, and
 /// only ever tries the locks.
 pub struct VoiceFeed {
@@ -163,6 +185,8 @@ pub struct VoiceFeed {
     pub heard_mix: AtomicU8,
     /// Its track's sidechain: the voice or kit that ducks it, and Key only.
     pub duck: DuckBank,
+    /// Its track's own effects.
+    pub strip: StripFeed,
     /// A modulation set waiting for the audio thread, and one it gave back.
     pub mod_swap: Mutex<Option<ModSet>>,
     pub mod_retired: Mutex<Option<ModSet>>,
@@ -187,6 +211,7 @@ impl VoiceFeed {
             placed: AtomicU32::new(0),
             heard_mix: AtomicU8::new(0),
             duck: DuckBank::default(),
+            strip: StripFeed::new(),
             mod_swap: Mutex::new(None),
             mod_retired: Mutex::new(None),
             schedule_swap: Mutex::new(None),
@@ -225,6 +250,8 @@ pub struct KitFeed {
     pub heard_mix: AtomicU8,
     /// Its track's sidechain, as `VoiceFeed::duck`.
     pub duck: DuckBank,
+    /// Its track's own effects.
+    pub strip: StripFeed,
     /// The slot whose hits key what it ducks: its first kick lane's, or
     /// `NO_KEY`.
     pub key: AtomicU8,
@@ -247,6 +274,7 @@ impl KitFeed {
             placed: AtomicU32::new(0),
             heard_mix: AtomicU8::new(0),
             duck: DuckBank::default(),
+            strip: StripFeed::new(),
             key: AtomicU8::new(KICK as u8),
             lane_swap: Mutex::new(Default::default()),
             lane_retired: Mutex::new(Default::default()),
@@ -425,6 +453,9 @@ pub struct Feeds {
     /// the preview. The audio thread never reads it: each voice has its own.
     pub bank: Arc<ParamBank>,
     pub arrangement: Arc<ParamBank>,
+    /// The selected track's effect rows, for the window, as `bank` is the
+    /// current patch's. Indexed as `PARAMS`; all defaults with none selected.
+    pub track: Arc<ParamBank>,
     pub voices: Arc<Voices>,
 }
 
@@ -588,6 +619,16 @@ struct Sent {
     /// The track each voice and kit was last handed the switches of.
     voice_tracks: [Option<NodeId>; VOICES],
     kit_tracks: [Option<NodeId>; KITS],
+    /// What each channel's strip was last handed.
+    strips: [StripSent; CHANNELS],
+}
+
+/// The track whose effects a channel's strip was last handed, and their
+/// values. Both stay when the track goes: its strip rings out with them.
+#[derive(Default)]
+struct StripSent {
+    track: Option<NodeId>,
+    values: Vec<f32>,
 }
 
 /// What a load could not take as written. Surfaced rather than logged, because
@@ -709,6 +750,7 @@ fn err(e: impl std::fmt::Display) -> String {
 
 /// A parameter's name, for an undo label: "Set Cutoff".
 fn name_of(id: &str) -> &'static str {
+    let id = id.strip_prefix(om::TRACK_PREFIX).unwrap_or(id);
     PARAMS
         .iter()
         .chain(arrangement::params())
@@ -751,6 +793,7 @@ impl Session {
                 mix: HashMap::new(),
                 voice_tracks: [None; VOICES],
                 kit_tracks: [None; KITS],
+                strips: std::array::from_fn(|_| StripSent::default()),
             }),
             decoded: Mutex::new([(None, drone)].into()),
             feeding: Mutex::new(std::array::from_fn(|_| [None, None])),
@@ -889,6 +932,7 @@ impl Session {
         sent.tracks = om::tracks(doc.tree()).iter().map(|t| t.id()).collect();
         sent.slots = plan.tracker.slots();
         self.hand_mix(&mut sent, all);
+        self.hand_strips(&mut sent, &plan, all);
         self.hand_ducks(&plan.tracker, sent.play_mode.is_alone());
         let shown = sent
             .voices
@@ -1081,6 +1125,61 @@ impl Session {
         }
     }
 
+    /// Every channel's effects: the track's on the voice or kit its slot
+    /// names, written where they differ from what was last written; none on
+    /// the ones no track plays (the audition among them). Then the selected
+    /// track's rows for the window.
+    fn hand_strips(&self, sent: &mut Sent, plan: &Plan, all: bool) {
+        let mut on: [Option<usize>; CHANNELS] = [None; CHANNELS];
+        // On its own, the patch is heard without any track's effects.
+        if !sent.play_mode.is_alone() {
+            for (place, slot) in sent.slots.iter().enumerate() {
+                match *slot {
+                    Slot::Melody(k) if k < VOICES => on[k] = Some(place),
+                    Slot::Drums(k) if k < KITS => on[VOICES + k] = Some(place),
+                    _ => {}
+                }
+            }
+        }
+        let voices = &self.feeds.voices;
+        let strips = voices
+            .voice
+            .iter()
+            .map(|f| &f.strip)
+            .chain(voices.kits.iter().map(|f| &f.strip));
+        for ((feed, was), place) in strips.zip(&mut sent.strips).zip(on) {
+            // A new or opened document's nodes are not the last one's.
+            if all {
+                *was = StripSent::default();
+            }
+            let track = place.and_then(|p| Some((*sent.tracks.get(p)?, plan.track_values.get(p)?)));
+            let Some((node, values)) = track else {
+                feed.on.store(false, Ordering::Release);
+                continue;
+            };
+            // Before the values, so the engine never takes another track's as
+            // this one's edit.
+            if all || was.track != Some(node) {
+                feed.placed.fetch_add(1, Ordering::AcqRel);
+                was.track = Some(node);
+                was.values.clear();
+            }
+            if was.values != *values {
+                om::write_values(values, &feed.bank);
+                was.values.clone_from(values);
+            }
+            feed.on.store(true, Ordering::Release);
+        }
+        match sent.selected_track.and_then(|t| plan.track_values.get(t)) {
+            Some(values) => om::write_values(values, &self.feeds.track),
+            None => {
+                for (i, def) in PARAMS.iter().enumerate() {
+                    self.feeds.track.set(i, def.default);
+                }
+            }
+        }
+    }
+
     /// Every voice's and kit's sidechain: each track's on the voice or kit
     /// its slot names, its key mapped the same way; none on the ones no
     /// track plays (the audition among them). Atomics only, so all of it
@@ -1235,8 +1334,9 @@ impl Session {
             self.feeds.arrangement.set_by_id(id, value);
             return Ok(());
         }
+        let track = self.selected_track();
         let found = self.read(|d| {
-            let (home, key) = home(d.tree(), self.current(), None, id)?;
+            let (home, key) = home(d.tree(), self.current(), track, id)?;
             let kind = match &home {
                 Home::Node(n) => d.tree().get(*n)?.type_name().to_string(),
                 Home::Section { kind, .. } => kind.clone(),
@@ -1247,7 +1347,8 @@ impl Session {
         let Some((home, key, want)) = found else {
             // An effect no node plays: a knob still mapped to it moves
             // nothing, as it did when only the bank heard it.
-            if fx::parse_row(id).is_some() {
+            let row = id.strip_prefix(om::TRACK_PREFIX).unwrap_or(id);
+            if fx::parse_row(row).is_some() {
                 return Ok(());
             }
             return Err(format!("unknown parameter: {id}"));
@@ -1256,7 +1357,13 @@ impl Session {
             return Ok(());
         }
         let label = format!("Set {}", name_of(id));
-        self.edit(&label, Some(&format!("param:{id}")), |tx| {
+        // Every track's ids read the same, so a drag's one step is named by
+        // the node it lands on.
+        let step = match &home {
+            Home::Node(n) if id.starts_with(om::TRACK_PREFIX) => format!("param:{n:?}:{id}"),
+            _ => format!("param:{id}"),
+        };
+        self.edit(&label, Some(&step), |tx| {
             let node = home.node(tx)?;
             tx.put(node, &key, want)
         })?;
@@ -1348,8 +1455,15 @@ impl Session {
 
     // The chain.
 
+    /// The node a level's chain is on: `patch`, `arrangement`, or `track`,
+    /// the selected one.
     fn owner(&self, layer: &str) -> Result<NodeId, String> {
+        let track = self.selected_track();
+        if layer == "track" && track.is_none() {
+            return Err("no track is selected".into());
+        }
         self.read(|d| match layer {
+            "track" => om::tracks(d.tree()).get(track?).map(|t| t.id()),
             "patch" => patch_node(d.tree(), self.current()).map(|n| n.id()),
             "arrangement" => arrangement_node(d.tree()).map(|n| n.id()),
             _ => None,
@@ -2518,7 +2632,8 @@ impl Session {
     }
 
     pub fn unlink_param(&self, id: &str) -> Result<(), String> {
-        let Some((target, key)) = self.read(|d| locate(d.tree(), self.current(), None, id)) else {
+        let track = self.selected_track();
+        let Some((target, key)) = self.read(|d| locate(d.tree(), self.current(), track, id)) else {
             return Ok(());
         };
         self.edit("Unlink a parameter", None, |tx| unlink(tx, target, &key))?;
