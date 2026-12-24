@@ -14,9 +14,10 @@
 //!   and can't hear about a selection, which is session state, not the
 //!   document's;
 //! - the patch's values, indexed as `PARAMS`, and the arrangement's, indexed
-//!   as `arrangement::params()`. An effect node plays a pool instance by its
-//!   place in the chain: the k-th of a kind is copy k, so the same tree
-//!   always compiles to the same ids, which controller maps store;
+//!   as `arrangement::params()`, and each track's own effects
+//!   (`track_values`), indexed as `PARAMS`. An effect node plays a pool
+//!   instance by its place in the chain: the k-th of a kind is copy k, so the
+//!   same tree always compiles to the same ids, which controller maps store;
 //! - the modulators and links as `Modulation` records, built into a `ModSet`
 //!   by the code that builds one today, and the global LFOs as `LfoRecord`s,
 //!   built into the engine's one `Globals` set;
@@ -57,6 +58,10 @@ pub struct Plan {
     pub current: Option<NodeId>,
     /// The patch each track plays, by place, as `tracker.tracks` lists them.
     pub track_patches: Vec<Option<NodeId>>,
+    /// Each track's own effects (epic 65), by place: a patch-shaped bank's
+    /// values, indexed as `PARAMS`, of which only the `fx.*` rows say
+    /// anything. A track without effects has an empty order.
+    pub track_values: Vec<Vec<f32>>,
     /// Each drums track's lane nodes, the *k*-th for kit *k*, in the order
     /// its `Kit::lanes` lists them: what the session gives each a slot by.
     pub kit_lanes: Vec<Vec<NodeId>>,
@@ -100,6 +105,7 @@ impl Default for Plan {
         Self {
             current: None,
             track_patches: Vec::new(),
+            track_values: Vec::new(),
             kit_lanes: Vec::new(),
             patch: PARAMS.iter().map(|p| p.default).collect(),
             generators: Vec::new(),
@@ -266,7 +272,7 @@ impl<'t> Chain<'t> {
         let Some(owner) = owner else { return chain };
         let mut copies = [0u8; Fx::ALL.len()];
         for node in owner.order(CHAIN) {
-            let Some(kind) = Fx::from_name(node.type_name()) else {
+            let Some(kind) = effect_kind(node.type_name()) else {
                 continue;
             };
             let k = Fx::ALL.iter().position(|x| *x == kind).expect("in ALL");
@@ -398,6 +404,15 @@ pub fn compile(tree: &Tree, plan: &mut Plan) {
     for (t, patch) in plan.tracker.tracks.iter_mut().zip(&plan.track_patches) {
         t.patch = patch.map(|p| ids.of(p));
     }
+    plan.track_values = tracks(tree)
+        .into_iter()
+        .map(|t| {
+            let mut values = Vec::with_capacity(PARAMS.len());
+            // No section: the filter and output of a track's bank are never run.
+            fill(&PARAMS, "", &Chain::of(Some(t)), |_| None, &mut values);
+            values
+        })
+        .collect();
     let drums: Vec<Node<'_>> = tracks(tree)
         .into_iter()
         .filter(|t| t.type_name() == DRUMS)
@@ -807,12 +822,28 @@ impl Home {
     }
 }
 
+/// What the id of a track's effect row starts with, `track.fx.0.reverb.mix`:
+/// the selected track's, as `fx.` is the current patch's.
+pub const TRACK_PREFIX: &str = "track.";
+
 /// Where a write to parameter `id` lands: the node and its key. Patch ids
-/// (on the patch `patch_node` finds from `current`) and `arrangement.` ids
-/// alike. A patch section the patch lacks is `Home::Section`, made by the
-/// write. `None` for an order row, a played row, an effect instance no node
-/// plays, or an id the tree has no home for.
-pub fn home(tree: &Tree, current: Option<NodeId>, id: &str) -> Option<(Home, String)> {
+/// (on the patch `patch_node` finds from `current`), `arrangement.` ids and
+/// `track.fx.` ids (on the track at place `selected_track`) alike. A patch
+/// section the patch lacks is `Home::Section`, made by the write. `None` for
+/// an order row, a played row, an effect instance no node plays, or an id the
+/// tree has no home for.
+pub fn home(
+    tree: &Tree,
+    current: Option<NodeId>,
+    selected_track: Option<usize>,
+    id: &str,
+) -> Option<(Home, String)> {
+    if let Some(row) = id.strip_prefix(TRACK_PREFIX) {
+        let (n, template) = fx::parse_row(row.starts_with("fx.").then_some(row)?)?;
+        let track = *tracks(tree).get(selected_track?)?;
+        let node = Chain::of(Some(track)).by_instance[n]?;
+        return Some((Home::Node(node.id()), template.to_string()));
+    }
     let (owner, bare) = match id.strip_prefix(arrangement::PREFIX) {
         Some(bare) => (arrangement_node(tree)?, bare),
         None => (patch_node(tree, current)?, id),
@@ -847,8 +878,13 @@ pub fn home(tree: &Tree, current: Option<NodeId>, id: &str) -> Option<(Home, Str
 /// Where a parameter id lives now: the node and its key, as `home` finds it,
 /// and `None` for a section the patch lacks. For reads; a write goes through
 /// `home`, which makes the section.
-pub fn locate(tree: &Tree, current: Option<NodeId>, id: &str) -> Option<(NodeId, String)> {
-    match home(tree, current, id)? {
+pub fn locate(
+    tree: &Tree,
+    current: Option<NodeId>,
+    selected_track: Option<usize>,
+    id: &str,
+) -> Option<(NodeId, String)> {
+    match home(tree, current, selected_track, id)? {
         (Home::Node(n), key) => Some((n, key)),
         (Home::Section { .. }, _) => None,
     }
