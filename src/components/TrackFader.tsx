@@ -56,6 +56,9 @@ const one = (v: number | readonly number[]) => (Array.isArray(v) ? v[0] : (v as 
  * whose steps dip its volume ("Set Ducked by"), and once ducked, Depth and
  * Release ("Set Depth", "Set Release"). Its K switch is Key only ("Set Key
  * only"): the track is silent but its steps still duck whatever it keys.
+ *
+ * `effects` is the foot of the card in the inspector, the track's own chain
+ * (`TrackEffects`). Clicks in it, and in the menus it opens, are its own.
  */
 export function TrackFader({
   name,
@@ -75,6 +78,7 @@ export function TrackFader({
   onSolo,
   preview,
   onPreview,
+  effects,
 }: {
   /** "Track 2", "Drums 1". */
   name: string;
@@ -103,6 +107,7 @@ export function TrackFader({
   /** Whether its clips on the timeline draw their notes. */
   preview: boolean;
   onPreview: (on: boolean) => void;
+  effects?: React.ReactNode;
 }) {
   const row = (label: string, slider: React.ReactNode, shown: string) => (
     <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
@@ -118,9 +123,10 @@ export function TrackFader({
       data-node-card
       onClick={(e) => {
         const t = e.target as Element;
-        // Not a slider, a switch or the picker, nor its list, whose clicks
-        // bubble here through React from its portal.
-        const own = '[role="slider"],[role="switch"],[role="combobox"],[role="listbox"]';
+        // Not a menu's or a list's, whose clicks bubble here through React
+        // from their portals, nor a slider's, a switch's or the picker's.
+        if (!e.currentTarget.contains(t)) return;
+        const own = '[role="slider"],[role="switch"],[role="combobox"],[data-track-effects]';
         if (!t.closest(`${own},[data-slot="toggle-group"]`)) {
           onSelect();
         }
@@ -132,8 +138,8 @@ export function TrackFader({
       <div className="flex items-center gap-1">
         <button
           type="button"
+          // The card's own click handler takes it from here, a key's too.
           onMouseDown={(e) => e.preventDefault()}
-          onClick={onSelect}
           title={kit ? "Show this track's drums" : "Show this track's steps"}
           className="flex min-w-0 flex-1 items-baseline gap-1.5 text-left"
         >
@@ -312,6 +318,7 @@ export function TrackFader({
           />,
           `${Math.round(duck.release)} ms`,
         )}
+      {effects && <div data-track-effects>{effects}</div>}
     </div>
   );
 }

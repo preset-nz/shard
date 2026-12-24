@@ -24,6 +24,7 @@ use shard_dsp::ParamBank;
 
 use crate::controllers::{describe_mode, Activity, Calibration, Registry, Role};
 use crate::mapping::{Pickup, Target, Turn};
+use crate::object_model::TRACK_PREFIX;
 use crate::profile::{self, Does, Profile};
 
 const RESCAN_EVERY: Duration = Duration::from_secs(1);
@@ -88,6 +89,9 @@ pub struct Controllers {
     pub bank: Arc<ParamBank>,
     /// The arrangement's values, for a knob mapped to an `arrangement.` id.
     pub arrangement: Arc<ParamBank>,
+    /// The selected track's effects, for a knob mapped to a `track.` id: it
+    /// moves whichever track is selected (epic 65).
+    pub track: Arc<ParamBank>,
     /// The transport, shared with the audio thread. `request` is what was
     /// asked for; `playing` is what the engine actually did, and a light is
     /// drawn from the second one.
@@ -110,6 +114,7 @@ impl Controllers {
         path: PathBuf,
         bank: Arc<ParamBank>,
         arrangement: Arc<ParamBank>,
+        track: Arc<ParamBank>,
         play_request: Arc<AtomicBool>,
         playing: Arc<AtomicBool>,
     ) -> Controllers {
@@ -172,24 +177,27 @@ impl Controllers {
             write: OnceLock::new(),
             bank,
             arrangement,
+            track,
             play_request,
             playing,
         }
     }
 
     /// The bank that holds `id`, and where in it: the arrangement's for an
-    /// `arrangement.` id, the patch's otherwise.
+    /// `arrangement.` id, the selected track's for a `track.` one, which has
+    /// effect rows and nothing else, the patch's otherwise.
     pub fn locate(&self, id: &str) -> Option<(&ParamBank, usize)> {
+        let (bank, id) = match id.strip_prefix(TRACK_PREFIX) {
+            Some(row) if row.starts_with("fx.") => (&self.track, row),
+            Some(_) => return None,
+            None if id.starts_with(arrangement::PREFIX) => (&self.arrangement, id),
+            None => (&self.bank, id),
+        };
         // Which effects run, and in what order, is not a knob's to turn: a
         // controller on `fx.order.2` would reorder the chain every block.
         if shard_dsp::fx::is_order_row(id) {
             return None;
         }
-        let bank = if id.starts_with(arrangement::PREFIX) {
-            &self.arrangement
-        } else {
-            &self.bank
-        };
         bank.index(id).map(|i| (bank.as_ref(), i))
     }
 
@@ -585,6 +593,7 @@ mod tests {
             path.to_path_buf(),
             Arc::new(ParamBank::new()),
             Arc::new(ParamBank::for_table(arrangement::params())),
+            Arc::new(ParamBank::new()),
             Arc::new(AtomicBool::new(false)),
             Arc::new(AtomicBool::new(false)),
         )
@@ -763,5 +772,88 @@ mod tests {
             "no knob reorders the chain"
         );
         assert!(c.locate("arrangement.fx.order.3").is_none());
+    }
+
+    #[test]
+    fn a_knob_finds_a_tracks_effect_rows_and_nothing_else_of_its() {
+        let dir = scratch("locate-track");
+        let c = load(&dir.join("controllers.json"));
+        let (bank, i) = c.locate("track.fx.1.crush.mix").expect("track row");
+        assert!(std::ptr::eq(bank, c.track.as_ref()));
+        assert_eq!(bank.defs()[i].id, "fx.1.crush.mix");
+        assert!(
+            c.locate("track.fx.order.0").is_none(),
+            "no knob reorders it"
+        );
+        assert!(
+            c.locate("track.filter.cutoff").is_none(),
+            "a track has no filter"
+        );
+    }
+
+    #[test]
+    fn a_mapped_knob_moves_the_selected_tracks_effect() {
+        let r = crate::session_tests::rig();
+        let s = &r.session;
+        // A reverb on each of two tracks, the second's further in.
+        let ids: Vec<String> = [(0, 0.2), (1, 0.6)]
+            .into_iter()
+            .map(|(t, mix)| {
+                s.select_track(t).unwrap();
+                let n = s.fx_add("track", "reverb").unwrap();
+                let id = format!("track.{}", shard_dsp::fx::row_id(n, "reverb.mix"));
+                s.set_param(&id, mix).unwrap();
+                id
+            })
+            .collect();
+        assert_eq!(ids[0], ids[1], "one id, whichever track is selected");
+        let id = &ids[0];
+
+        let mut c = load(&scratch("track-knob").join("controllers.json"));
+        c.track = Arc::clone(&r.track);
+        let (tx, written) = mpsc::channel();
+        let _ = c.write.set(Box::new(move |id, v| {
+            let _ = tx.send((id.to_string(), v));
+        }));
+        // One message from the box, and what it wrote put into the session.
+        let turn = |v: u8| {
+            handle(
+                &c,
+                &Message {
+                    port: "A knob box".into(),
+                    bytes: vec![0xB0, 20, v],
+                },
+            );
+            for (id, v) in written.try_iter() {
+                s.set_param(&id, v).unwrap();
+            }
+        };
+        let mix = |t: usize| {
+            s.select_track(t).unwrap();
+            let (bank, i) = c.locate(id).unwrap();
+            bank.get(i)
+        };
+
+        s.select_track(0).unwrap();
+        c.learn.lock().unwrap().waiting = Some(Target::Param(id.clone()));
+        turn(5);
+        // Past 0.2, where it picks the value up, and on to half way.
+        for v in [10, 40, 64] {
+            turn(v);
+        }
+        assert!((mix(0) - 64.0 / 127.0).abs() < 1e-3, "{}", mix(0));
+        assert!((mix(1) - 0.6).abs() < 1e-6, "the other track's stays");
+
+        // The other track is selected now, and the knob waits for its value.
+        turn(66);
+        assert!((mix(1) - 0.6).abs() < 1e-6, "no jump to the knob");
+        for v in [90, 127] {
+            turn(v);
+        }
+        assert!((mix(1) - 1.0).abs() < 1e-3, "{}", mix(1));
+        assert!(
+            (mix(0) - 64.0 / 127.0).abs() < 1e-3,
+            "the first keeps its own"
+        );
     }
 }

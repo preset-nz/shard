@@ -33,6 +33,11 @@ export function AddMenu<K extends string>({
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
+        // The button has the focus after an add, and an arrow opens its menu.
+        // Opt+Up and Opt+Down are Move Earlier and Move Later, so not those.
+        onKeyDown={(e) => {
+          if (e.altKey) e.preventBaseUIHandler();
+        }}
         render={
           <button
             type="button"

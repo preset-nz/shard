@@ -145,6 +145,9 @@ Their rows are `track.fx.…`, the selected track's (`object_model::home`), and
 `Plan::track_values` holds each track's. They have no page, menu entry or
 presets of their own. The session hands each channel its track's chain
 (`Session::hand_strips`, `lib.rs::hand_strip`), in alone mode none.
+In the window they are on the selected track's card in the inspector
+(`TrackEffects.tsx`); `chainLevel.ts` says which chain the Effect menu and
+Backspace act on.
 
 **Every switchable node follows one pattern, by role.**
 - Its switch is `<node>.on`, drawn in the section header.

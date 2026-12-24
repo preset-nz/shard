@@ -3043,12 +3043,14 @@ pub fn run() {
             let audio = app.state::<Audio>();
             let bank = Arc::clone(&audio.bank);
             let arrangement = Arc::clone(&audio.arrangement);
+            let track = Arc::clone(&audio.track);
             let play_request = Arc::clone(&audio.play_request);
             let playing = Arc::clone(&audio.playing);
             let shared = Arc::new(midi::Controllers::load(
                 path,
                 bank,
                 arrangement,
+                track,
                 play_request,
                 playing,
             ));
