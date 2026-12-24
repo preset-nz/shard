@@ -14,14 +14,21 @@
 //! pitch the way a tape machine's speed does, instead of clicking. Sweep it
 //! slowly for a gentle bend; jump it for a swoop.
 //!
-//! `cross` is the ping-pong. At zero each side repeats itself. At one the
-//! two lines swap places on every trip round the loop: the left input lands
-//! in the right line, its repeat comes back into the left, and so on, so the
-//! repeats alternate sides. In between, a share `cross` of each side is sent
-//! to the other. The two gains always add to one rather than holding equal
-//! power. That keeps the loop gain at `feedback` or below for any source, so
-//! a mono signal cannot build up however the two controls are set; the cost
-//! is that uncorrelated left and right dip about 3 dB at half cross.
+//! `cross` is the ping-pong. At zero each side repeats itself. At one the two
+//! inputs are summed into the left line alone, and the two lines swap places
+//! on every trip round the loop, so the repeats go left, right, left from any
+//! source, a mono one included. In between, the input crossfades from its own
+//! side to that sum, and a share `cross` of each side's repeat is sent to the
+//! other.
+//!
+//! The sum is scaled by 1/√2, which keeps a mono source's repeats at the
+//! power they have with `cross` at zero: one side, 3 dB up, instead of two.
+//! Sources that differ between the sides come back about 3 dB down at full
+//! cross, and whatever is exactly opposite in them cancels in the repeats.
+//!
+//! The loop's two gains always add to one rather than holding equal power.
+//! That keeps the loop gain at `feedback` or below however the two controls
+//! are set.
 //!
 //! `tone_hz` turns a one-pole low-pass in the feedback path only. The first
 //! repeat is already filtered once, since it passes through the same loop as
@@ -32,7 +39,9 @@
 //! Repeats are passed through a soft knee on the way back round. It does
 //! nothing at all below full scale; above, it bends towards twice full scale
 //! and no further, so loud material at high feedback piles up to a ceiling
-//! instead of running away.
+//! instead of running away. With `cross` up it starts higher, by as much as a
+//! mono source's repeats are (3 dB at full), so ping-pong bends nothing that
+//! would have passed without it.
 //!
 //! `mix` crossfades, like every effect's: `out = dry * (1 - mix) + wet * mix`.
 //! At full mix only the repeats are heard, with nothing of the original (it
@@ -75,8 +84,8 @@ pub struct DelayParams {
     /// Where the feedback low-pass turns, `TONE_MIN_HZ` to `TONE_MAX_HZ`.
     /// At the top it is out of the circuit.
     pub tone_hz: f32,
-    /// Ping-pong, 0 to 1. Zero keeps each side to itself; one swaps the sides
-    /// on every repeat.
+    /// Ping-pong, 0 to 1. Zero keeps each side to itself; one feeds both
+    /// inputs into the left line and swaps the sides on every repeat.
     pub cross: f32,
     /// Crossfade from dry to the repeats, 0 to 1: at 1 only the repeats are heard.
     pub mix: f32,
@@ -230,6 +239,9 @@ impl Delay {
         let fc = tone.min(self.sample_rate * 0.45);
         let g = 1.0 - (-core::f32::consts::TAU * fc / self.sample_rate).exp();
         let open = ((tone - TONE_OPEN_FROM_HZ) / (TONE_MAX_HZ - TONE_OPEN_FROM_HZ)).clamp(0.0, 1.0);
+        // What a full-scale mono source puts into the left line, one at
+        // `cross` zero: the knee starts there.
+        let headroom = 1.0 + cross * (core::f32::consts::SQRT_2 - 1.0);
         let mut back = [0.0f32; 2];
         for ch in 0..2 {
             let low = &mut self.lows[ch];
@@ -237,13 +249,19 @@ impl Delay {
             if low.abs() < FLUSH {
                 *low = 0.0;
             }
-            back[ch] = knee(*low + open * (wet[ch] - *low));
+            back[ch] = headroom * knee((*low + open * (wet[ch] - *low)) / headroom);
         }
 
-        let into = [l + feedback * back[0], r + feedback * back[1]];
+        let own = [l + feedback * back[0], r + feedback * back[1]];
+        // The other matrix, for full cross: both inputs into the left line,
+        // the repeats swapped.
+        let crossed = [
+            core::f32::consts::FRAC_1_SQRT_2 * (l + r) + feedback * back[1],
+            feedback * back[0],
+        ];
         let sent = [
-            (1.0 - cross) * into[0] + cross * into[1],
-            cross * into[0] + (1.0 - cross) * into[1],
+            (1.0 - cross) * own[0] + cross * crossed[0],
+            (1.0 - cross) * own[1] + cross * crossed[1],
         ];
         self.write = (self.write + 1) % self.frames;
         for (line, v) in self.lines.iter_mut().zip(sent) {
@@ -472,10 +490,106 @@ mod tests {
             ..wet(ms, 0.5)
         };
         let out = impulse_response(&p, 4 * n, SR);
-        // Left in; first repeat right, second left, third right.
-        assert!((out[n].1 - 1.0).abs() < 1e-3 && out[n].0.abs() < 1e-6);
-        assert!((out[2 * n].0 - 0.5).abs() < 1e-3 && out[2 * n].1.abs() < 1e-6);
-        assert!((out[3 * n].1 - 0.25).abs() < 1e-3 && out[3 * n].0.abs() < 1e-6);
+        // Left in; first repeat left, second right, third left.
+        let level = core::f32::consts::FRAC_1_SQRT_2;
+        assert!((out[n].0 - level).abs() < 1e-3 && out[n].1.abs() < 1e-6);
+        assert!((out[2 * n].1 - 0.5 * level).abs() < 1e-3 && out[2 * n].0.abs() < 1e-6);
+        assert!((out[3 * n].0 - 0.25 * level).abs() < 1e-3 && out[3 * n].1.abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_mono_source_bounces_from_side_to_side() {
+        let ms = 100.0;
+        let n = (ms * 0.001 * SR).round() as usize;
+        let p = DelayParams {
+            cross: 1.0,
+            ..wet(ms, 0.5)
+        };
+        let mut d = Delay::new(SR);
+        let out: Vec<(f32, f32)> = (0..4 * n + 4)
+            .map(|i| {
+                let x = if i == 0 { 1.0 } else { 0.0 };
+                d.process(x, x, &p)
+            })
+            .collect();
+        // Left, right, left, each with the other side silent. The first has
+        // both channels' power on one side, above full scale, and the knee
+        // leaves it alone.
+        let first = core::f32::consts::SQRT_2;
+        for (k, level) in [(1, first), (2, first * 0.5), (3, first * 0.25)] {
+            let (l, r) = out[k * n];
+            let (on, off) = if k % 2 == 1 { (l, r) } else { (r, l) };
+            assert!((on - level).abs() < 1e-3, "echo {k}: {l} {r}");
+            assert!(off.abs() < 1e-6, "echo {k}: {l} {r}");
+        }
+    }
+
+    #[test]
+    fn a_right_only_source_still_echoes_at_full_cross() {
+        let ms = 100.0;
+        let n = (ms * 0.001 * SR).round() as usize;
+        let p = DelayParams {
+            cross: 1.0,
+            ..wet(ms, 0.5)
+        };
+        let mut d = Delay::new(SR);
+        let out: Vec<(f32, f32)> = (0..2 * n + 4)
+            .map(|i| d.process(0.0, if i == 0 { 1.0 } else { 0.0 }, &p))
+            .collect();
+        let level = core::f32::consts::FRAC_1_SQRT_2;
+        assert!((out[n].0 - level).abs() < 1e-3 && out[n].1.abs() < 1e-6);
+        assert!((out[2 * n].1 - 0.5 * level).abs() < 1e-3 && out[2 * n].0.abs() < 1e-6);
+    }
+
+    #[test]
+    fn ping_pong_off_is_a_plain_line_each_side() {
+        let ms = 100.0;
+        let n = (ms * 0.001 * SR).round() as usize;
+        let p = wet(ms, 0.5);
+        let mut d = Delay::new(SR);
+        let mut s = 13u32;
+        let input: Vec<(f32, f32)> = (0..3 * n)
+            .map(|_| (0.3 * noise(&mut s), 0.3 * noise(&mut s)))
+            .collect();
+        let mut out: Vec<(f32, f32)> = Vec::new();
+        for &(l, r) in &input {
+            out.push(d.process(l, r, &p));
+        }
+        for i in n..3 * n {
+            let want = |x: f32, y: f32| x + 0.5 * y;
+            let l = want(input[i - n].0, out[i - n].0);
+            let r = want(input[i - n].1, out[i - n].1);
+            assert!((out[i].0 - l).abs() < 1e-5, "frame {i}");
+            assert!((out[i].1 - r).abs() < 1e-5, "frame {i}");
+        }
+    }
+
+    #[test]
+    fn switching_ping_pong_does_not_click() {
+        // The biggest step between samples, with `cross` set by `cross_at`.
+        let worst = |cross_at: &dyn Fn(usize) -> f32| {
+            let mut d = Delay::new(SR);
+            let mut last = (0.0f32, 0.0f32);
+            let mut max = 0.0f32;
+            for i in 0..SR as usize * 4 {
+                let x = music(i, SR);
+                let p = DelayParams {
+                    cross: cross_at(i),
+                    ..wet(100.0, 0.7)
+                };
+                let (a, b) = d.process(x, x, &p);
+                max = max.max((a - last.0).abs()).max((b - last.1).abs());
+                last = (a, b);
+            }
+            max
+        };
+        let steady = worst(&|_| 0.0).max(worst(&|_| 1.0));
+        // Toggled every quarter second or so, on no particular phase.
+        let toggled = worst(&|i| ((i / 12_345) % 2) as f32);
+        assert!(
+            toggled < 1.05 * steady,
+            "toggled step {toggled} against steady {steady}"
+        );
     }
 
     #[test]
@@ -484,10 +598,14 @@ mod tests {
         let n = (ms * 0.001 * SR).round() as usize;
         let p = DelayParams {
             cross: 0.5,
-            ..wet(ms, 0.0)
+            ..wet(ms, 0.5)
         };
-        let out = impulse_response(&p, n + 4, SR);
-        assert!((out[n].0 - 0.5).abs() < 1e-3 && (out[n].1 - 0.5).abs() < 1e-3);
+        let out = impulse_response(&p, 2 * n + 4, SR);
+        // Left in: the first repeat is still left, and the second is shared.
+        let first = 0.5 + 0.5 * core::f32::consts::FRAC_1_SQRT_2;
+        assert!((out[n].0 - first).abs() < 1e-3 && out[n].1.abs() < 1e-6);
+        let half = 0.25 * first;
+        assert!((out[2 * n].0 - half).abs() < 1e-3 && (out[2 * n].1 - half).abs() < 1e-3);
     }
 
     #[test]
@@ -528,23 +646,28 @@ mod tests {
 
     #[test]
     fn the_tail_decays() {
-        let mut d = Delay::new(SR);
-        let p = wet(120.0, FEEDBACK_MAX);
-        let mut s = 5u32;
-        let mut late = 0.0f32;
-        for i in 0..(SR as usize * 12) {
-            let x = if i < SR as usize / 2 {
-                noise(&mut s)
-            } else {
-                0.0
+        for cross in [0.0, 1.0] {
+            let mut d = Delay::new(SR);
+            let p = DelayParams {
+                cross,
+                ..wet(120.0, FEEDBACK_MAX)
             };
-            let (a, _) = d.process(x, 0.0, &p);
-            if i > SR as usize * 11 {
-                late = late.max(a.abs());
+            let mut s = 5u32;
+            let mut late = 0.0f32;
+            for i in 0..(SR as usize * 12) {
+                let x = if i < SR as usize / 2 {
+                    noise(&mut s)
+                } else {
+                    0.0
+                };
+                let (a, b) = d.process(x, x, &p);
+                if i > SR as usize * 11 {
+                    late = late.max(a.abs()).max(b.abs());
+                }
             }
+            // 0.95 per 120 ms over ten seconds is far down.
+            assert!(late < 0.05, "cross {cross}: tail still at {late}");
         }
-        // 0.95 per 120 ms over ten seconds is far down.
-        assert!(late < 0.05, "tail still at {late}");
     }
 
     #[test]
@@ -669,7 +792,6 @@ mod tests {
             let x = music(i, SR);
             let (a, b) = d.process(x, x, &p);
             assert!(a.is_finite() && b.is_finite());
-            assert_eq!(a, b, "a mono source stays mono at half cross");
             assert!(a.abs() < 8.0);
         }
     }
