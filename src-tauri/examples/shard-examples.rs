@@ -191,6 +191,11 @@ const RECIPES: &[Recipe] = &[
     moving("bands", "Bent by time", "Mix 60%, Feedback 70%, Time swept from 375 ms to 120 ms",
         &[("bands.mix", 0.6), ("bands.feedback", 0.7)],
         &[Move::Ramp("bands.time", 375.0, 120.0, 0.2, 0.9)]),
+    moving("radio", "Tuning in", "Mix 100%, Dial swept from -60% to 0%",
+        &[("radio.mix", 1.0), ("radio.dial", -0.6)],
+        &[Move::Ramp("radio.dial", -0.6, 0.0, 0.05, 0.75)]),
+    r("radio", "Not quite there", "Mix 100%, Dial 17%",
+        &[("radio.mix", 1.0), ("radio.dial", 0.17)]),
     // Sections.
     r("filter", "Behind a wall", "Cutoff 500 Hz, Slope 24 dB",
         &[("filter.on", 1.0), ("filter.cutoff", 500.0), ("filter.slope", 1.0)]),

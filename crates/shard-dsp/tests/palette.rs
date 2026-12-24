@@ -68,7 +68,7 @@ fn worst_step(blocks: usize, from: usize, script: impl Fn(usize, &ParamBank)) ->
 /// The kinds whose output does not wander at random, so a click is a click.
 /// Repeat with Hold down passes the dry, so only its listening path is
 /// checked here; `repeat.rs` holds its loop to the same contract.
-const STEADY: [Kind; 11] = [
+const STEADY: [Kind; 12] = [
     Kind::Drive,
     Kind::Ring,
     Kind::Chorus,
@@ -80,6 +80,8 @@ const STEADY: [Kind; 11] = [
     Kind::Peaks,
     Kind::Shaper,
     Kind::Bands,
+    // On the station by default, so what it plays is the signal.
+    Kind::Radio,
 ];
 
 #[test]

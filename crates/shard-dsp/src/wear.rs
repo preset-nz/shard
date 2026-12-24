@@ -144,7 +144,7 @@ impl Default for WearParams {
 /// A slow random path: a new target now and then, through two poles, so it
 /// never turns a corner. Bounded to plus or minus one.
 #[derive(Debug, Clone, Copy)]
-struct Wander {
+pub(crate) struct Wander {
     target: f32,
     a: OnePole,
     b: OnePole,
@@ -154,7 +154,7 @@ struct Wander {
 
 impl Wander {
     /// A new target every `period_ms`, smoothed by `smooth_ms` twice.
-    fn new(period_ms: f32, smooth_ms: f32, sample_rate: f32) -> Self {
+    pub(crate) fn new(period_ms: f32, smooth_ms: f32, sample_rate: f32) -> Self {
         let pole = || {
             let mut p = OnePole::new();
             p.set_time(smooth_ms, sample_rate);
@@ -171,7 +171,7 @@ impl Wander {
 
     /// `gain` makes up for the smoothing taking the swing out of it.
     #[inline]
-    fn process(&mut self, rng: &mut Rng, gain: f32) -> f32 {
+    pub(crate) fn process(&mut self, rng: &mut Rng, gain: f32) -> f32 {
         if self.count == 0 {
             self.target = rng.next_bipolar();
             self.count = self.period;

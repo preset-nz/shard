@@ -166,30 +166,34 @@ fn every_arrangement_parameter_has_a_home_at_its_default() {
 /// instance has, switched on.
 #[test]
 fn an_added_effect_is_its_pool_instance_at_rest() {
-    let mut doc = new_session();
-    let patch = id(&doc, "/patches/patch");
-    for kind in Fx::ALL {
-        let (node, _) = doc.edit("Add", |tx| tx.add_effect(patch, kind)).unwrap();
-        let n = fx::POOL.iter().position(|(k, _)| *k == kind).unwrap();
-        let tree = doc.tree();
-        let effect = tree.get(node).unwrap();
-        for row in kind.rows() {
-            let instance = PARAMS
-                .iter()
-                .find(|p| p.id == fx::row_id(n, row.id))
-                .unwrap();
-            assert_eq!(
-                effect.value(row.id).map(|v| as_f32(&v)),
-                Some(instance.default),
-                "{}",
-                row.id
-            );
+    // A chain holds fewer effects than there are kinds, so they go on in
+    // chain-sized lots.
+    for lot in Fx::ALL.chunks(fx::ORDER_LEN) {
+        let mut doc = new_session();
+        let patch = id(&doc, "/patches/patch");
+        for &kind in lot {
+            let (node, _) = doc.edit("Add", |tx| tx.add_effect(patch, kind)).unwrap();
+            let n = fx::POOL.iter().position(|(k, _)| *k == kind).unwrap();
+            let tree = doc.tree();
+            let effect = tree.get(node).unwrap();
+            for row in kind.rows() {
+                let instance = PARAMS
+                    .iter()
+                    .find(|p| p.id == fx::row_id(n, row.id))
+                    .unwrap();
+                assert_eq!(
+                    effect.value(row.id).map(|v| as_f32(&v)),
+                    Some(instance.default),
+                    "{}",
+                    row.id
+                );
+            }
         }
+        assert_eq!(
+            doc.tree().at("/patches/patch").unwrap().order(CHAIN).len(),
+            lot.len()
+        );
     }
-    assert_eq!(
-        doc.tree().at("/patches/patch").unwrap().order(CHAIN).len(),
-        Fx::ALL.len()
-    );
 }
 
 /// The int mapping of a stepped row is exact only if its steps are whole

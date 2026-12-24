@@ -86,27 +86,33 @@ impl Default for BandsParams {
 
 /// One biquad's coefficients, normalised so `a0` is one.
 #[derive(Debug, Clone, Copy, Default)]
-struct Coef {
-    b0: f64,
-    b1: f64,
-    b2: f64,
-    a1: f64,
-    a2: f64,
+pub(crate) struct Coef {
+    pub(crate) b0: f64,
+    pub(crate) b1: f64,
+    pub(crate) b2: f64,
+    pub(crate) a1: f64,
+    pub(crate) a2: f64,
 }
 
 /// A Butterworth low-pass and high-pass at one frequency. Two of each in
 /// cascade make the Linkwitz-Riley fourth order pair.
 #[derive(Debug, Clone, Copy, Default)]
-struct Cut {
-    lp: Coef,
-    hp: Coef,
+pub(crate) struct Cut {
+    pub(crate) lp: Coef,
+    pub(crate) hp: Coef,
 }
 
 impl Cut {
-    fn new(freq: f32, sample_rate: f32) -> Self {
+    pub(crate) fn new(freq: f32, sample_rate: f32) -> Self {
+        Self::with_q(freq, sample_rate, core::f64::consts::FRAC_1_SQRT_2)
+    }
+
+    /// The same pair with another damping, for steeper crossovers built from
+    /// more than one section (`radio.rs`).
+    pub(crate) fn with_q(freq: f32, sample_rate: f32, q: f64) -> Self {
         let w0 = core::f64::consts::TAU * freq as f64 / sample_rate as f64;
         let (s, c) = w0.sin_cos();
-        let alpha = s / (2.0 * core::f64::consts::FRAC_1_SQRT_2);
+        let alpha = s / (2.0 * q);
         let a0 = 1.0 + alpha;
         let a1 = -2.0 * c / a0;
         let a2 = (1.0 - alpha) / a0;
@@ -132,14 +138,14 @@ impl Cut {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-struct Biquad {
+pub(crate) struct Biquad {
     z1: f64,
     z2: f64,
 }
 
 impl Biquad {
     #[inline]
-    fn process(&mut self, x: f64, c: &Coef) -> f64 {
+    pub(crate) fn process(&mut self, x: f64, c: &Coef) -> f64 {
         let y = c.b0 * x + self.z1;
         self.z1 = c.b1 * x - c.a1 * y + self.z2;
         self.z2 = c.b2 * x - c.a2 * y;
