@@ -1001,8 +1001,10 @@ impl Engine {
             v.set_playing(playing, self.playing);
         }
         // The strips forget with them, so the next play starts on empty
-        // effects.
+        // effects, and the limiter's look-ahead, which would play its last
+        // millisecond first.
         if !(playing && self.playing) {
+            self.limiter.clear();
             for s in self.strips.iter_mut() {
                 s.forget();
             }

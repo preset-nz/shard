@@ -98,10 +98,7 @@ fn play_again_does_not_resume_the_note_stop_cut() {
             e.set_playing(false);
             run(&mut e, &bank, 4_800);
             e.set_playing(true);
-            let mut out = run(&mut e, &bank, FIRST_NOTE + 6_000);
-            // The limiter's look-ahead still holds the last millisecond from
-            // before Stop, which is not this Play's sound.
-            out[..e.latency() * 2].fill(0.0);
+            let out = run(&mut e, &bank, FIRST_NOTE + 6_000);
             waits_for_the_note(&out, &format!("{g}, length {length}"));
         }
     }
