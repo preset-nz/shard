@@ -18,3 +18,11 @@ The level above the patches: tempo, swing and the tracks of notes that play them
 <!-- generated:end -->
 
 ## Using it
+
+Effects can sit in three places:
+
+- **In a patch**, heard on every track that plays it.
+- **On a [track](track.md) or [drum track](drums.md)**, heard on that track alone.
+- **On the arrangement**, over all the tracks together.
+
+The sound goes through them in that order.

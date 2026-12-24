@@ -1,0 +1,177 @@
+{
+  "tracker": {
+    "tempo": 80,
+    "swing": 0,
+    "tracks": [
+      {
+        "label": "Echo",
+        "length": 32,
+        "gain": 0.65,
+        "notes": [
+          { "start": 0, "length": 720, "pitch": 12, "velocity": 110 },
+          { "start": 1440, "length": 384, "pitch": 15, "velocity": 85 },
+          { "start": 2880, "length": 720, "pitch": 19, "velocity": 100 },
+          { "start": 3840, "length": 960, "pitch": 17, "velocity": 95 },
+          { "start": 5760, "length": 1200, "pitch": 12, "velocity": 90 }
+        ],
+        "patterns": [
+          {
+            "label": "Up",
+            "length": 32,
+            "notes": [
+              { "start": 0, "length": 720, "pitch": 12, "velocity": 110 },
+              { "start": 1440, "length": 384, "pitch": 19, "velocity": 85 },
+              { "start": 2880, "length": 720, "pitch": 22, "velocity": 100 },
+              { "start": 3840, "length": 960, "pitch": 24, "velocity": 95 },
+              { "start": 5760, "length": 1200, "pitch": 19, "velocity": 90 }
+            ]
+          },
+          {
+            "label": "End",
+            "length": 32,
+            "notes": [{ "start": 0, "length": 720, "pitch": 12, "velocity": 115 }]
+          }
+        ],
+        "clips": [
+          { "pattern": "A", "bar": 1, "bars": 2 },
+          { "pattern": "A", "bar": 5, "bars": 2 },
+          { "pattern": "Up", "bar": 7, "bars": 2 },
+          { "pattern": "A", "bar": 10, "bars": 2 },
+          { "pattern": "Up", "bar": 12, "bars": 2 },
+          { "pattern": "End", "bar": 15, "bars": 2 }
+        ],
+        "effects": [
+          {
+            "kind": "delay",
+            "mix": 0.5,
+            "time": 562.5,
+            "feedback": 0.55,
+            "tone": 3500
+          }
+        ]
+      },
+      {
+        "label": "Sweep",
+        "length": 32,
+        "gain": 0.5,
+        "notes": [
+          { "start": 0, "length": 720, "pitch": 12, "velocity": 110 },
+          { "start": 1440, "length": 384, "pitch": 15, "velocity": 85 },
+          { "start": 2880, "length": 720, "pitch": 19, "velocity": 100 },
+          { "start": 3840, "length": 960, "pitch": 17, "velocity": 95 },
+          { "start": 5760, "length": 1200, "pitch": 12, "velocity": 90 }
+        ],
+        "patterns": [
+          {
+            "label": "Low",
+            "length": 64,
+            "notes": [
+              { "start": 0, "length": 7200, "pitch": -12, "velocity": 100 },
+              { "start": 7680, "length": 3600, "pitch": -16, "velocity": 95 },
+              { "start": 11520, "length": 3600, "pitch": -14, "velocity": 100 }
+            ]
+          },
+          {
+            "label": "Last",
+            "length": 32,
+            "notes": [{ "start": 0, "length": 4320, "pitch": -12, "velocity": 100 }]
+          }
+        ],
+        "clips": [
+          { "pattern": "A", "bar": 3, "bars": 2 },
+          { "pattern": "Low", "bar": 5, "bars": 4 },
+          { "pattern": "Low", "bar": 10, "bars": 4 },
+          { "pattern": "Last", "bar": 14, "bars": 2 }
+        ],
+        "effects": [
+          { "kind": "drive", "mix": 0.6, "amount": 20, "tone": 2600 },
+          { "kind": "flanger", "mix": 0.8, "rate": 0.17, "depth": 0.85, "feedback": 0.7 }
+        ]
+      },
+      {
+        "length": 16,
+        "drums": { "on": true },
+        "notes": [
+          { "start": 0, "lane": 0, "velocity": 110 },
+          { "start": 1920, "lane": 1, "velocity": 85 },
+          { "start": 2400, "lane": 0, "velocity": 75 },
+          { "start": 0, "lane": 2, "velocity": 38 },
+          { "start": 480, "lane": 2, "velocity": 55 },
+          { "start": 960, "lane": 2, "velocity": 38 },
+          { "start": 1440, "lane": 2, "velocity": 55 },
+          { "start": 1920, "lane": 2, "velocity": 38 },
+          { "start": 2400, "lane": 2, "velocity": 55 },
+          { "start": 2880, "lane": 2, "velocity": 38 },
+          { "start": 3360, "lane": 2, "velocity": 55 }
+        ],
+        "label": "Kit",
+        "gain": 1.1,
+        "patterns": [
+          {
+            "length": 16,
+            "drums": { "on": true },
+            "notes": [
+              { "start": 0, "lane": 0, "velocity": 115 },
+              { "start": 960, "lane": 1, "velocity": 100 },
+              { "start": 2880, "lane": 1, "velocity": 90 },
+              { "start": 3360, "lane": 3, "velocity": 55 }
+            ],
+            "label": "Break"
+          },
+          {
+            "length": 16,
+            "drums": { "on": true },
+            "notes": [
+              { "start": 0, "lane": 0, "velocity": 120 },
+              { "start": 0, "lane": 1, "velocity": 105 }
+            ],
+            "label": "Stop"
+          }
+        ],
+        "clips": [
+          { "pattern": "A", "bar": 5, "bars": 4 },
+          { "pattern": "Break", "bar": 9, "bars": 1 },
+          { "pattern": "A", "bar": 10, "bars": 4 },
+          { "pattern": "Stop", "bar": 15, "bars": 1 }
+        ],
+        "effects": [
+          {
+            "kind": "reverb",
+            "mix": 0.35,
+            "type": 1,
+            "decay": 3.2,
+            "size": 0.7,
+            "tone": 5500,
+            "predelay": 25
+          }
+        ]
+      }
+    ]
+  },
+  "patches": [
+    {
+      "name": "Drone",
+      "tracks": [0, 1],
+      "rows": {
+        "material.on": 0,
+        "patch.length": 2,
+        "patch.hold": 10,
+        "fm.on": 1,
+        "fm.gain": 0.55,
+        "fm.freq": 146.83,
+        "fm.ratio": 1,
+        "fm.index": 1.8,
+        "fm.feedback": 0.2,
+        "fm.drift": 0.25,
+        "filter.on": 1,
+        "filter.mix": 1,
+        "filter.cutoff": 1900,
+        "filter.resonance": 0.2,
+        "env.attack": 60,
+        "env.decay": 1200,
+        "env.sustain": 0.65,
+        "env.release": 500
+      }
+    }
+  ]
+}

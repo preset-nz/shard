@@ -341,6 +341,80 @@ fn the_drums_are_heard_over_the_bass() {
     );
 }
 
+/// Whether any track has effects of its own.
+fn has_track_effects(l: &Loaded) -> bool {
+    l.rig.session.read(|d| {
+        crate::object_model::tracks(d.tree())
+            .iter()
+            .any(|t| !t.order(crate::object_model::CHAIN).is_empty())
+    })
+}
+
+/// The file's whole loop as the app plays it, through `Offline`: every track,
+/// each through its own effects. A session feeds one engine, so the file is
+/// opened for this one render.
+fn as_played(path: &str, drums: bool) -> Vec<f32> {
+    let (l, _) = open(path);
+    let session = &l.rig.session;
+    if !drums {
+        let mut tracker = session.tracker();
+        for kit in tracker.tracks.iter_mut().filter_map(|t| t.drums.as_mut()) {
+            kit.on = false;
+        }
+        session.set_tracker(tracker).expect("the drums switch off");
+    }
+    let steps = session.plan().region.map_or(64, |(from, to)| to - from);
+    let seconds = steps as f32 * 15.0 / l.steps.tempo_bpm;
+    l.rig.render(SR, seconds)
+}
+
+/// What `check_a_shard_file` measures and writes. A file with effects on a
+/// track is played whole, as the app plays it, and `bars` says nothing. Any
+/// other keeps the older render, `bars` of the first melody track and the
+/// first drums track, so renders pinned from it stay as they were.
+fn checked(path: &str, l: &Loaded, bars: usize, drums: bool) -> Vec<f32> {
+    if has_track_effects(l) {
+        as_played(path, drums)
+    } else if drums {
+        render(l, l.steps, l.drums, bars)
+    } else {
+        render(l, l.steps, silent(l.drums), bars)
+    }
+}
+
+#[test]
+fn a_files_track_effects_are_heard_in_the_check_render() {
+    // A reverb on the second of two tracks, on and switched off: the check
+    // renders every track, so the two files differ.
+    let dir = std::env::temp_dir().join(format!("shard-check-fx-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let heard = |on: u8| {
+        let sketch: crate::sketch::Sketch = serde_json::from_str(&format!(
+            r#"{{ "tracker": {{ "tracks": [
+                {{ "length": 16, "gain": 0 }},
+                {{ "length": 16, "notes": [ {{ "start": 0, "length": 480 }} ],
+                  "effects": [ {{ "kind": "reverb", "mix": 0.8, "on": {on} }} ] }}
+            ] }},
+            "patches": [ {{ "rows": {{ "patch.length": 2 }}, "tracks": [0, 1] }} ] }}"#
+        ))
+        .unwrap();
+        let r = rig();
+        crate::sketch::apply(&sketch, &r.session).unwrap();
+        let out = dir.join(format!("{on}.shard"));
+        r.session.save(&out).unwrap();
+        let path = out.to_str().unwrap();
+        let (l, _) = open(path);
+        checked(path, &l, 4, true)
+    };
+    let (wet, dry) = (heard(1), heard(0));
+    std::fs::remove_dir_all(&dir).ok();
+    // The note is over after half a second; a second later only the reverb
+    // is left of it.
+    let later = (1.5 * SR) as usize..(1.9 * SR) as usize;
+    let (wet, dry) = (energy(&wet, later.clone()), energy(&dry, later));
+    assert!(wet > 1e-6 && wet > dry * 10.0, "tail {wet} against {dry}");
+}
+
 #[test]
 fn check_a_shard_file() {
     // `just shard-check <file>`: any document, measured the way the
@@ -358,11 +432,13 @@ fn check_a_shard_file() {
         report.refused.len(),
         report.sample_missing
     );
-    let (steps, drums) = (l.steps, l.drums);
     let rms = |x: &[f32]| (x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32).sqrt();
     let db = |x: f32| 20.0 * x.max(1e-9).log10();
-    let mix = render(&l, steps, drums, 4);
-    let alone = render(&l, steps, silent(drums), 4);
+    if has_track_effects(&l) {
+        println!("has track effects: every track is rendered, the whole loop");
+    }
+    let mix = checked(&path, &l, 4, true);
+    let alone = checked(&path, &l, 4, false);
     let added: Vec<f32> = mix.iter().zip(&alone).map(|(x, y)| x - y).collect();
     let peak = mix.iter().fold(0.0f32, |m, s| m.max(s.abs()));
     println!(
@@ -386,7 +462,7 @@ fn check_a_shard_file() {
         sample_format: hound::SampleFormat::Float,
     };
     let mut w = hound::WavWriter::create(&dest, spec).expect("the renders folder is writable");
-    for s in render(&l, steps, drums, 8) {
+    for s in checked(&path, &l, 8, true) {
         w.write_sample(s).unwrap();
     }
     w.finalize().unwrap();

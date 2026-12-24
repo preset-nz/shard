@@ -25,3 +25,16 @@ References: `track.patch`, `track.duck`.
 <!-- generated:end -->
 
 ## Using it
+
+A track plays one patch. It can also have effects of its own, which only that track goes through. Two tracks can play the same patch and sound different: a delay on one, a flanger on the other. An effect in the patch itself is heard on every track that plays it.
+
+Select the track. At the foot of its card, under **Effects**, press **+** and pick one. It arrives with Mix at 0, so raise Mix to hear it.
+
+- Each effect is a row with its switch, its name and its Mix.
+- Click a row to open its controls. Escape, or a click on the track's name, closes them.
+- With a row selected, the **Effect** menu has **Move Earlier** (Opt+Up), **Move Later** (Opt+Down) and **Remove Effect**. Effects run from the first to the last.
+- A track takes up to sixteen, and two of each kind.
+
+The track's effects come after the patch and before ducking, mute, solo and the fader. So muting a track silences its reverb too, and a ducked track takes its echoes down with it.
+
+Stop cuts a track's tails off. When the loop goes round, they ring on into the start. A take recorded from a track includes its effects. In the Patch view the patch plays on its own, without any track's effects.
