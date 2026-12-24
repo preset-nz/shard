@@ -34,6 +34,7 @@ title: Shard nodes
 - [Filter](filter.md): A resonant filter that takes away the highs, the lows or everything outside a band.
 - [Ladder](ladder.md): A driven four-pole low-pass after the patch filter, modelled on the Moog ladder: growls when pushed, whistles at full resonance.
 - [Peaks](peaks.md): Two narrow boosted bands that ring like resonators on noise and whistle when swept.
+- [Radio](radio.md): A station on a dial: static and a whistle until it is tuned in, coming through a band at a time.
 
 ## Material
 

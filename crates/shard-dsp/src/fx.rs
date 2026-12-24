@@ -19,8 +19,8 @@ use std::sync::LazyLock;
 
 use crate::fx_rows::{
     BANDS_ROWS, CHORUS_ROWS, CRUSH_ROWS, DELAY_ROWS, DRIVE_ROWS, ECHO_ROWS, FLANGER_ROWS,
-    FREQSHIFT_ROWS, OVERTONE_ROWS, PEAKS_ROWS, REPEAT_ROWS, REVERB_ROWS, RING_ROWS, RISE_ROWS,
-    SHAPER_ROWS, WEAR_ROWS,
+    FREQSHIFT_ROWS, OVERTONE_ROWS, PEAKS_ROWS, RADIO_ROWS, REPEAT_ROWS, REVERB_ROWS, RING_ROWS,
+    RISE_ROWS, SHAPER_ROWS, WEAR_ROWS,
 };
 use crate::params::{ParamBank, ParamDef, Taper, Unit};
 
@@ -43,10 +43,11 @@ pub enum Kind {
     Peaks,
     Shaper,
     Bands,
+    Radio,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 16] = [
+    pub const ALL: [Kind; 17] = [
         Kind::Drive,
         Kind::Crush,
         Kind::Ring,
@@ -63,6 +64,7 @@ impl Kind {
         Kind::Peaks,
         Kind::Shaper,
         Kind::Bands,
+        Kind::Radio,
     ];
 
     /// The name in ids, and in the template rows: `chorus`.
@@ -84,6 +86,7 @@ impl Kind {
             Kind::Peaks => "peaks",
             Kind::Shaper => "shaper",
             Kind::Bands => "bands",
+            Kind::Radio => "radio",
         }
     }
 
@@ -110,6 +113,7 @@ impl Kind {
             Kind::Peaks => PEAKS_ROWS,
             Kind::Shaper => SHAPER_ROWS,
             Kind::Bands => BANDS_ROWS,
+            Kind::Radio => RADIO_ROWS,
         }
     }
 
@@ -122,7 +126,7 @@ impl Kind {
 /// How many of each kind a chain can hold at once.
 pub const COPIES: usize = 2;
 /// Every instance in the pool.
-pub const INSTANCES: usize = 32;
+pub const INSTANCES: usize = 34;
 /// How many effects a chain can run.
 pub const ORDER_LEN: usize = 16;
 
@@ -163,6 +167,8 @@ pub const POOL: [(Kind, u8); INSTANCES] = [
     (Kind::Shaper, 1),
     (Kind::Bands, 0),
     (Kind::Bands, 1),
+    (Kind::Radio, 0),
+    (Kind::Radio, 1),
 ];
 
 pub fn kind_of(n: usize) -> Kind {
@@ -460,6 +466,9 @@ mod tests {
         // Band Delay (row 48) came after the Transient shaper, both copies at the end.
         assert_eq!(POOL[30], (Kind::Bands, 0));
         assert_eq!(POOL[31], (Kind::Bands, 1));
+        // Radio (row 111) came after Band Delay, both copies at the end.
+        assert_eq!(POOL[32], (Kind::Radio, 0));
+        assert_eq!(POOL[33], (Kind::Radio, 1));
     }
 
     #[test]

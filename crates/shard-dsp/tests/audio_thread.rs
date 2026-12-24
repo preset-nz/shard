@@ -1681,3 +1681,44 @@ fn jumps_seeks_and_the_songs_end_never_touch_the_allocator() {
     );
     assert!(!e.playing(), "the song should have ended");
 }
+
+#[test]
+fn a_radio_with_every_control_moving_never_touches_the_allocator() {
+    // Both copies, in the patch and the arrangement, the dial crossing the
+    // station and the speaker's filters moving with every block.
+    use shard_dsp::fx::{self, Kind, Order, POOL};
+
+    let mut e = Engine::new(SR, 256);
+    e.set_source(tone(96_000));
+    let bank = ParamBank::new();
+    let arr = ParamBank::for_table(arrangement::params());
+    let mut order = Order::EMPTY;
+    for (n, _) in POOL.iter().enumerate().filter(|(_, p)| p.0 == Kind::Radio) {
+        order.push(n);
+    }
+    assert_eq!(order.len(), 2);
+    fx::set_order(&bank, &order);
+    fx::set_order(&arr, &order);
+    e.set_playing(true);
+
+    let mut out = vec![0.0f32; 512];
+    let ((), caught) = no_alloc(|| {
+        for block in 0..600 {
+            for &n in order.as_slice() {
+                for (i, def) in bank.defs().iter().enumerate() {
+                    if fx::parse_row(def.id).is_some_and(|(at, _)| at == n as usize) {
+                        let t = ((block * (i % 7 + 3)) % 97) as f32 / 96.0;
+                        bank.set_normalised(def.id, t);
+                    }
+                }
+            }
+            e.set_arrangement(&arr, false);
+            e.process_block(&mut out, &bank);
+            assert!(out.iter().all(|v| v.is_finite()));
+        }
+    });
+    assert_eq!(
+        caught, 0,
+        "the radio touched the allocator {caught} time(s)"
+    );
+}

@@ -37,6 +37,7 @@ use crate::fx::{self, Kind, Order, INSTANCES, ORDER_LEN, POOL};
 use crate::overtone::{Overtone, OvertoneParams};
 use crate::params::ParamDef;
 use crate::peaks::{Peaks, PeaksParams};
+use crate::radio::{Radio, RadioParams};
 use crate::repeat::{Repeat, RepeatParams};
 use crate::reverb::{Reverb, ReverbParams, ReverbType};
 use crate::ringmod::{RingMod, RingModParams};
@@ -127,6 +128,7 @@ pub(crate) enum FxParams {
     Peaks(PeaksParams),
     Shaper(ShaperParams),
     Bands(BandsParams),
+    Radio(RadioParams),
 }
 
 /// The rows of each kind that `read_fx` takes, after `on` and `mix`, in the
@@ -151,6 +153,7 @@ pub(crate) fn read_order(kind: Kind) -> &'static [&'static str] {
         Kind::Peaks => &["low", "high", "boost", "width"],
         Kind::Shaper => &["attack", "sustain", "speed"],
         Kind::Bands => &["time", "harmonic", "feedback", "split"],
+        Kind::Radio => &["dial", "width", "static", "whistle", "drift", "speaker"],
     }
 }
 
@@ -274,6 +277,15 @@ fn read_fx(
             split_hz: v(5),
             mix,
         }),
+        Kind::Radio => FxParams::Radio(RadioParams {
+            dial: v(2),
+            width: v(3),
+            static_level: v(4),
+            whistle: v(5),
+            drift: v(6),
+            speaker: v(7),
+            mix,
+        }),
     }
 }
 
@@ -353,6 +365,8 @@ enum Proc {
     Shaper(Shaper),
     // Boxed: six lines' worth of filter state would make every variant that big.
     Bands(Box<Bands>),
+    // Boxed for the same reason: eight bands of filters and static.
+    Radio(Box<Radio>),
 }
 
 impl Proc {
@@ -375,6 +389,7 @@ impl Proc {
             Kind::Peaks => Proc::Peaks(Peaks::new(sr)),
             Kind::Shaper => Proc::Shaper(Shaper::new(sr)),
             Kind::Bands => Proc::Bands(Box::new(Bands::new(sr))),
+            Kind::Radio => Proc::Radio(Box::new(Radio::seeded(sr, salt))),
         }
     }
 
@@ -396,6 +411,7 @@ impl Proc {
             Proc::Peaks(x) => x.reset(),
             Proc::Shaper(x) => x.reset(),
             Proc::Bands(x) => x.reset(),
+            Proc::Radio(x) => x.reset(),
         }
     }
 }
@@ -772,6 +788,14 @@ impl Chain {
                     l,
                     r,
                     &BandsParams {
+                        mix: q.mix * level,
+                        ..*q
+                    },
+                ),
+                (Proc::Radio(x), FxParams::Radio(q)) => x.process(
+                    l,
+                    r,
+                    &RadioParams {
                         mix: q.mix * level,
                         ..*q
                     },

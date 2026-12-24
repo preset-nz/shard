@@ -532,7 +532,7 @@ pub const CATEGORIES: &[(&str, &str, &[&str])] = &[
         "Modulation",
         &["chorus", "flanger", "ring", "freqshift"],
     ),
-    ("filter", "Filter", &["filter", "ladder", "peaks"]),
+    ("filter", "Filter", &["filter", "ladder", "peaks", "radio"]),
     ("distortion", "Distortion", &["drive", "crush", "wear"]),
     ("dynamics", "Dynamics", &["env", "shaper"]),
     ("pitch", "Pitch", &["overtone"]),
