@@ -72,6 +72,7 @@ use crate::schedule::{Cursor, Schedule, TICKS_PER_STEP};
 use crate::smooth::OnePole;
 use crate::sources::{Generator, Reading};
 use crate::steps::{StepParams, Transport, BAR, STEPS};
+use crate::strip::{self, Strip, Tail};
 use crate::voice::{tape_gain, Tape, Voice};
 
 /// How many voices the engine holds: the most melody tracks that can play at
@@ -84,7 +85,7 @@ pub const KITS: usize = 4;
 
 /// Every switchable channel: the voices, then the kits. The mix arrays are
 /// indexed this way, so mute and solo are one rule across both pools.
-const CHANNELS: usize = VOICES + KITS;
+pub const CHANNELS: usize = VOICES + KITS;
 
 /// Where the arrangement's rows sit in its own table.
 struct ArrangementSlots {
@@ -311,6 +312,10 @@ pub struct Engine {
     gates: [Gate; CHANNELS],
     /// The drums tracks' kits. See `kit.rs`.
     drums: [Drums; KITS],
+    /// Each channel's own effects (`strip.rs`), and where their rows are in
+    /// the bank they are read from.
+    strips: Box<[Strip]>,
+    strip_slots: ChainSlots,
     /// Each channel's ducking (`duck.rs`): the channel whose steps dip it,
     /// how deep, its dip, whether it is Key only and the gate that silences
     /// it then.
@@ -345,10 +350,12 @@ pub enum Tap {
     /// The final frame: after the arrangement's chain, the limiter and the
     /// clip. What the device hears.
     Master,
-    /// Voice `i`'s frame before its fader, gate, dip and Key only gate.
+    /// Voice `i`'s frame after its track's effects, before its fader, gate,
+    /// dip and Key only gate.
     Voice(usize),
-    /// Kit `k`'s frame on the tape, before its fader, gate, dip and Key only
-    /// gate, mono into both sides.
+    /// Kit `k`'s frame on the tape after its track's effects, before its
+    /// fader, gate, dip and Key only gate. Mono into both sides until an
+    /// effect makes it stereo.
     Kit(usize),
 }
 
@@ -369,6 +376,20 @@ impl Engine {
         let steps = StepParams::default();
         let mut transport = Transport::new(sample_rate);
         transport.set(&steps);
+        // Salted past the channels: voice 0 and the arrangement both have
+        // salt 0, and no two choruses should move together.
+        let strip_slots = strip::slots();
+        let tail = Tail {
+            floor: TAIL_FLOOR,
+            quiet: TAIL_QUIET_SECONDS,
+            max: TAIL_MAX_SECONDS,
+        };
+        let strips = (0..CHANNELS)
+            .map(|c| {
+                let seed = salt(CHANNELS + c);
+                Strip::new(sample_rate, &strip_slots, seed, c >= VOICES, tail)
+            })
+            .collect();
 
         Self {
             voices: (0..VOICES)
@@ -392,6 +413,8 @@ impl Engine {
             gate_frames: gate_frames(sample_rate) as f64,
             gates: [Gate::new(sample_rate); CHANNELS],
             drums,
+            strips,
+            strip_slots,
             duck_key: [None; CHANNELS],
             duck_depth: [0.0; CHANNELS],
             duckers: [Ducker::new(sample_rate); CHANNELS],
@@ -430,9 +453,10 @@ impl Engine {
     /// played before) and fades in; out, it fades out and then goes idle,
     /// where it is skipped whole. At a block boundary, like every hand-off.
     pub fn set_voice_active(&mut self, i: usize, on: bool) {
-        if on && self.voices[i].idle() {
+        if on && self.voices[i].idle() && !self.strip_sounding(i) {
             // Woken clean, its fader and its gate already where its track
-            // has them.
+            // has them. Not under a strip still sounding, which they are
+            // carrying.
             self.gains[i].reset(self.gain_targets[i]);
             self.gates[i].reset(self.audible[i]);
             self.duckers[i].reset();
@@ -506,15 +530,19 @@ impl Engine {
         let c = VOICES + k;
         let level = self.drums[k].level(self.arr.patch_alone);
         let audible = self.audible[c];
+        let sounding = self.strip_sounding(c);
         let d = &mut self.drums[k];
         if on && d.idle() {
             // Switched in while the transport runs, its cursor joins: the
             // step it is in is not struck in the middle.
             d.cursor.set_running(false);
-            d.gain.reset(level);
-            self.gates[c].reset(audible);
-            self.duckers[c].reset();
-            self.key_gates[c].reset(!self.key_only[c]);
+            // As a voice's: not under a strip still sounding.
+            if !sounding {
+                d.gain.reset(level);
+                self.gates[c].reset(audible);
+                self.duckers[c].reset();
+                self.key_gates[c].reset(!self.key_only[c]);
+            }
         }
         d.active = on;
     }
@@ -603,6 +631,39 @@ impl Engine {
     /// Whether kit `k` is heard under the applied mutes and solos.
     pub fn kit_audible(&self, k: usize) -> bool {
         self.audible[VOICES + k]
+    }
+
+    // The strips: each channel's own effects (`strip.rs`). `c` is below
+    // `CHANNELS`, the voices then the kits.
+
+    /// Channel `c`'s effects, once a block, from a patch-shaped bank
+    /// (`ParamBank::new`) of which only the chain's rows are read.
+    pub fn set_strip(&mut self, c: usize, bank: &ParamBank) {
+        self.strips[c].set(&self.strip_slots, bank);
+    }
+
+    /// Whether there is a track on channel `c`. While there is, its strip
+    /// runs whatever its voice or kit is doing. Without, a kit's strip rings
+    /// out and a voice's fades with its voice.
+    pub fn set_strip_active(&mut self, c: usize, on: bool) {
+        self.strips[c].set_active(on, self.playing);
+    }
+
+    /// `set_strip` for a different track arriving on channel `c`: what the
+    /// last one left fades out and is forgotten.
+    pub fn place_strip(&mut self, c: usize, bank: &ParamBank) {
+        self.strips[c].place(&self.strip_slots, bank, self.playing);
+    }
+
+    /// Whether channel `c`'s strip is being run: it has effects, and a track
+    /// or a tail.
+    pub fn strip_running(&self, c: usize) -> bool {
+        self.strips[c].live()
+    }
+
+    /// Whether channel `c`'s fader and gate are carrying a strip's sound.
+    fn strip_sounding(&self, c: usize) -> bool {
+        self.playing && self.strips[c].sounding()
     }
 
     /// The step kit `k` is in, or none while the steps are off or it is idle.
@@ -932,6 +993,13 @@ impl Engine {
         for v in self.voices.iter_mut() {
             v.set_playing(playing, self.playing);
         }
+        // The strips forget with them, so the next play starts on empty
+        // effects.
+        if !(playing && self.playing) {
+            for s in self.strips.iter_mut() {
+                s.forget();
+            }
+        }
         // A flick left mid-flight when the transport stopped would still be
         // engaged when it started again, which is a surprise rather than a
         // gesture.
@@ -1068,6 +1136,11 @@ impl Engine {
             } else {
                 self.tap_buf[..self.tap_len].fill(0.0);
             }
+            // Effects are started here, a channel a block, so that Play does
+            // not have to.
+            if let Some(s) = self.strips.iter_mut().find(|s| s.starting()) {
+                s.begin_block(&mut true);
+            }
             return;
         }
 
@@ -1116,6 +1189,30 @@ impl Engine {
             }
         }
         let kits = &kits[..kn];
+        // The strips that run this block, and with them the channels that are
+        // mixed: those that play, and those whose strip still has sound.
+        let mut stripped = [false; CHANNELS];
+        let mut may_start = true;
+        for (s, on) in self.strips.iter_mut().zip(&mut stripped) {
+            *on = s.live();
+            s.begin_block(&mut may_start);
+        }
+        let mut mixed = [0usize; CHANNELS];
+        let mut mn = 0;
+        for (c, on) in stripped.iter().enumerate() {
+            let plays = if c < VOICES {
+                live.contains(&c)
+            } else {
+                kits.contains(&(c - VOICES))
+            };
+            if plays || *on {
+                mixed[mn] = c;
+                mn += 1;
+            }
+        }
+        // Ascending, so the voices come first.
+        let voices_mixed = mixed[..mn].partition_point(|&c| c < VOICES);
+        let (mixed_voices, mixed_kits) = mixed[..mn].split_at(voices_mixed);
 
         let arr = self.arr;
         // The tape: its gestures from the arrangement, its feel from voice 0.
@@ -1159,6 +1256,14 @@ impl Engine {
             for &i in live {
                 voiced[i] = self.voices[i].frame(tape, &beat, swing);
                 fired[i] = self.voices[i].fired();
+            }
+            // Each voice through its track's effects, so the tap, the dip,
+            // the gates and the fader all act on what comes out of them.
+            for &i in mixed_voices {
+                if stripped[i] {
+                    let (vl, vr) = voiced[i];
+                    voiced[i] = self.strips[i].frame(vl, vr);
+                }
             }
             if let Some(Tap::Voice(t)) = tap {
                 tapped = voiced.get(t).copied().unwrap_or((0.0, 0.0));
@@ -1208,7 +1313,7 @@ impl Engine {
             // alone hears every voice at unity, and the glide carries the
             // change. At rest the dip and the Key only gate are exactly one.
             let (mut l, mut r) = (0.0, 0.0);
-            for &i in live {
+            for &i in mixed_voices {
                 let (vl, vr) = voiced[i];
                 let want = if arr.patch_alone {
                     1.0
@@ -1234,24 +1339,38 @@ impl Engine {
             // The kits join here, beside the voices past their faders: past
             // no patch, into the arrangement's chain. On the tape like them,
             // so a brake slows and fades them too. Mono, into both sides,
-            // each through its track's fader and gate.
-            let mut kit = 0.0;
-            for &k in kits {
-                let c = VOICES + k;
+            // until a track's effects make it stereo, then each through its
+            // track's dip, gates and fader.
+            let (mut kit_l, mut kit_r) = (0.0, 0.0);
+            for &c in mixed_kits {
+                let k = c - VOICES;
                 let d = &mut self.drums[k];
                 let level = d.level(arr.patch_alone);
                 let heard = self.audible[c] && (!closing || self.wanted_audible[c]);
-                let raw = d.kit.process_at(speed.abs()) * tape_gain(speed);
-                if tap == Some(Tap::Kit(k)) {
-                    tapped = (raw, raw);
+                // A kit switched out and rung out is left alone, its strip
+                // ringing on over silence.
+                let raw = if kits.contains(&k) {
+                    d.kit.process_at(speed.abs()) * tape_gain(speed)
+                } else {
+                    0.0
+                };
+                let (mut sl, mut sr) = (raw, raw);
+                if stripped[c] {
+                    (sl, sr) = self.strips[c].frame(raw, raw);
                 }
-                kit += raw
-                    * d.gain.process(level)
-                    * self.gates[c].process(heard)
-                    * self.duckers[c].process()
-                    * self.key_gates[c].process(!self.key_only[c]);
+                if tap == Some(Tap::Kit(k)) {
+                    tapped = (sl, sr);
+                }
+                let gain = d.gain.process(level);
+                let gate = self.gates[c].process(heard);
+                let dip = self.duckers[c].process();
+                let key = self.key_gates[c].process(!self.key_only[c]);
+                // One factor at a time: multiplied together first, the last
+                // bit moves.
+                kit_l += sl * gain * gate * dip * key;
+                kit_r += sr * gain * gate * dip * key;
             }
-            let (l, r) = self.arr_fx.front(l + kit, r + kit, &arr.fx);
+            let (l, r) = self.arr_fx.front(l + kit_l, r + kit_r, &arr.fx);
             let (l, r) = self.arr_fx.back(l, r, &arr.fx);
 
             // The limiter holds peaks under the ceiling, a millisecond late.

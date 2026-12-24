@@ -1,0 +1,284 @@
+//! A strip: one channel's own effect chain (epic 65), between what the channel
+//! plays (a voice's patch, or a kit) and its dip, gate and fader. The engine
+//! holds one per channel, numbered as the faders are, the voices then the
+//! kits.
+//!
+//! A strip is read from a patch-shaped bank, of which only the `fx.*` rows
+//! count: it runs `Chain::front`, so the filter and the output are never
+//! heard. **An empty strip is not run at all** (`live`), so a channel without
+//! effects does the same arithmetic as before there were strips.
+//!
+//! The strip's life is the track's, not the voice's: a voice switched out to
+//! have its material swapped keeps its strip running. `set_active` says
+//! whether there is a track.
+
+use crate::chain::{Chain, ChainParams, ChainSlots, FxParams, BYPASS_MS, DUCK_MS};
+use crate::params::{index_of, ParamBank, PARAMS};
+use crate::smooth::Ramp;
+
+/// Where a patch-shaped bank's chain rows are. Panics on a miss, since the
+/// table is a compile-time constant.
+pub(crate) fn slots() -> ChainSlots {
+    ChainSlots::resolve(|id| index_of(id).unwrap_or_else(|| panic!("missing row: {id}")))
+}
+
+/// One block's values from `bank`. Every row as the hand set it: no LFO moves
+/// a strip yet.
+fn read(slots: &ChainSlots, bank: &ParamBank) -> ChainParams {
+    debug_assert_eq!(bank.defs().len(), PARAMS.len(), "a patch-shaped bank");
+    ChainParams::read(slots, |s| bank.get(s), |s| bank.get(s))
+}
+
+pub(crate) struct Strip {
+    chain: Chain,
+    /// The values it runs on.
+    now: ChainParams,
+    /// Another track's values, waiting for the old one's sound to fade out.
+    next: Option<ChainParams>,
+    /// There is a track on this channel.
+    active: bool,
+    /// The track has gone and the strip is still sounding.
+    ringing: bool,
+    /// On its way out: a removed melody track's, which goes with its voice,
+    /// or a ring that has had `max` samples.
+    dying: bool,
+    /// A frame has gone through since it last forgot, so there may be sound
+    /// inside, and the channel's fader and gate have been following.
+    ran: bool,
+    /// Over everything the strip puts out, at exactly one unless it is
+    /// leaving.
+    fade: Ramp,
+    /// Samples rung since the track went, and how many of the last of them
+    /// were under the floor.
+    rung: u32,
+    quiet: u32,
+    /// The ring's limits (`Engine`'s tail floor and times).
+    floor: f32,
+    quiet_needed: u32,
+    max: u32,
+    /// A kit's strip rings out; a voice's fades with its track.
+    kit: bool,
+    sample_rate: f32,
+}
+
+/// When a strip that rings has finished: under `floor` for `quiet` seconds,
+/// or `max` seconds after its track went.
+#[derive(Clone, Copy)]
+pub(crate) struct Tail {
+    pub floor: f32,
+    pub quiet: f32,
+    pub max: f32,
+}
+
+impl Strip {
+    /// Empty and off. Everything an effect needs is allocated here. `salt`
+    /// goes into every random source (`rng::salt`).
+    pub fn new(sample_rate: f32, s: &ChainSlots, salt: u32, kit: bool, tail: Tail) -> Self {
+        Self {
+            chain: Chain::new(sample_rate, &PARAMS, s, salt),
+            now: ChainParams::read(s, |i| PARAMS[i].default, |i| PARAMS[i].default),
+            next: None,
+            active: false,
+            ringing: false,
+            dying: false,
+            ran: false,
+            fade: Ramp::new(1.0),
+            rung: 0,
+            quiet: 0,
+            floor: tail.floor,
+            quiet_needed: (tail.quiet * sample_rate) as u32,
+            max: (tail.max * sample_rate) as u32,
+            kit,
+            sample_rate,
+        }
+    }
+
+    /// Whether the strip has anything to do. When not, the engine leaves the
+    /// channel's signal alone.
+    #[inline]
+    pub fn live(&self) -> bool {
+        self.fade.value() != 1.0
+            || self.next.is_some()
+            || ((self.active || self.ringing) && self.holds_effects())
+    }
+
+    /// Live with something in it: what a fade is for.
+    #[inline]
+    pub fn sounding(&self) -> bool {
+        self.ran && self.live()
+    }
+
+    /// Effects ordered, or still running on their way out.
+    #[inline]
+    fn holds_effects(&self) -> bool {
+        !self.now.order.is_empty() || !self.chain.is_idle()
+    }
+
+    /// The track's values, once a block. While another track's are waiting,
+    /// these are its.
+    pub fn set(&mut self, s: &ChainSlots, bank: &ParamBank) {
+        let p = read(s, bank);
+        match &mut self.next {
+            Some(next) => *next = p,
+            None => self.now = p,
+        }
+    }
+
+    /// Another track has landed on this channel, with these values. What the
+    /// last one left fades out over `DUCK_MS` and is forgotten. `playing` is
+    /// whether anything can be heard to fade.
+    pub fn place(&mut self, s: &ChainSlots, bank: &ParamBank, playing: bool) {
+        let p = read(s, bank);
+        if playing && self.sounding() {
+            self.next = Some(p);
+            self.fade.set_time(DUCK_MS, self.sample_rate);
+        } else {
+            self.now = p;
+            self.next = None;
+            self.clear();
+        }
+        self.dying = false;
+        self.rung = 0;
+        self.quiet = 0;
+    }
+
+    /// Whether there is a track on the channel. Switched off while playing, a
+    /// kit's strip rings out and a voice's fades with the voice.
+    pub fn set_active(&mut self, on: bool, playing: bool) {
+        if on == self.active {
+            return;
+        }
+        self.active = on;
+        self.rung = 0;
+        self.quiet = 0;
+        if on {
+            self.ringing = false;
+            self.dying = false;
+            return;
+        }
+        // Gone before its new values could land: they are nobody's now.
+        self.next = None;
+        if !playing || !self.ran || !self.holds_effects() {
+            self.end();
+            return;
+        }
+        self.ringing = true;
+        self.dying = !self.kit;
+        if self.dying {
+            self.fade.set_time(BYPASS_MS, self.sample_rate);
+        }
+    }
+
+    /// The ring is over: forget it all.
+    fn end(&mut self) {
+        self.ringing = false;
+        self.dying = false;
+        self.clear();
+    }
+
+    /// Nothing held: no effect running, so each one the order names is new to
+    /// the next `prepare`.
+    fn clear(&mut self) {
+        self.ran = false;
+        self.chain.forget(&self.now);
+    }
+
+    /// The transport starting or stopping: nothing it holds is heard again.
+    /// Cheap, since the delay lines are cleared when an effect next starts
+    /// (`prime`, `begin_block`).
+    pub fn forget(&mut self) {
+        if let Some(next) = self.next.take() {
+            self.now = next;
+        }
+        self.fade.set(1.0);
+        self.rung = 0;
+        self.quiet = 0;
+        self.ringing = false;
+        self.dying = false;
+        // Only what has run: effects started while stopped hold nothing and
+        // stay ready.
+        if self.ran {
+            self.clear();
+        }
+    }
+
+    /// Whether the next `begin_block` has effects to start, which clears
+    /// their delay lines.
+    #[inline]
+    pub fn starting(&self) -> bool {
+        (self.active || self.ringing) && self.live() && self.chain.starts(&self.now.order)
+    }
+
+    /// Once a block, before the first frame. Starting an effect clears its
+    /// delay lines, which costs too much for every channel to do in one
+    /// block: `may_start` lets one of them, and the others wait their turn
+    /// with the signal passing through.
+    pub fn begin_block(&mut self, may_start: &mut bool) {
+        // With no track and nothing ringing, only a fade is left to finish.
+        if !self.live() || !(self.active || self.ringing) {
+            return;
+        }
+        if self.chain.starts(&self.now.order) && !std::mem::take(may_start) {
+            return;
+        }
+        self.chain.prepare(&self.now);
+    }
+
+    /// One frame through the strip. Only for a strip that was `live` at the
+    /// start of the block.
+    #[inline]
+    pub fn frame(&mut self, l: f32, r: f32) -> (f32, f32) {
+        self.ran = true;
+        let (l, r) = self.chain.front(l, r, &self.now);
+        let leaving = self.next.is_some() || self.dying;
+        let g = self.fade.process(if leaving { 0.0 } else { 1.0 });
+        let (l, r) = (l * g, r * g);
+        if leaving && g == 0.0 {
+            // Silent: swap, or finish. Either way the fade comes back up over
+            // an empty chain, and an effect fades itself in from there.
+            self.fade.set_time(DUCK_MS, self.sample_rate);
+            if let Some(next) = self.next.take() {
+                self.now = next;
+                self.clear();
+            } else {
+                self.end();
+            }
+        } else if self.ringing && !self.dying {
+            self.rung = self.rung.saturating_add(1);
+            self.quiet = if l.abs().max(r.abs()) < self.floor {
+                self.quiet + 1
+            } else {
+                0
+            };
+            // An echo is silent between its repeats, so the quiet has to
+            // outlast the longest gap.
+            if self.quiet >= self.quiet_needed && self.quiet >= self.quiet_needed + self.gap() {
+                self.end();
+            } else if self.rung >= self.max {
+                self.dying = true;
+                self.fade.set_time(BYPASS_MS, self.sample_rate);
+            }
+        }
+        (l, r)
+    }
+
+    /// The longest the chain can be silent with more still to come, in
+    /// samples.
+    fn gap(&self) -> u32 {
+        let ms = self
+            .now
+            .order
+            .as_slice()
+            .iter()
+            .map(|&n| match &self.now.inst[n as usize].p {
+                FxParams::Delay(p) => p.time_ms,
+                FxParams::Echo(p) => p.time_ms,
+                FxParams::Rise(p) => p.time_ms,
+                FxParams::Bands(p) => p.time_ms,
+                FxParams::Reverb(p) => p.predelay_ms,
+                _ => 0.0,
+            })
+            .fold(0.0f32, f32::max);
+        (ms * 0.001 * self.sample_rate) as u32
+    }
+}

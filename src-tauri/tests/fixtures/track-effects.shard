@@ -1,0 +1,454 @@
+{
+  "rhizome": 1,
+  "nodes": [
+    {
+      "path": "/",
+      "id": "01MAM3ZKXF9BCFQ8RN20SPBZ7J",
+      "type": "root"
+    },
+    {
+      "path": "/arrangements",
+      "id": "01MAM3ZKXFVMJV34Y4AGGRGNN8",
+      "type": "category"
+    },
+    {
+      "path": "/arrangements/arrangement",
+      "id": "01MAM3ZKXFR5JXJJQSPTY70Q42",
+      "type": "arrangement",
+      "values": {
+        "arrangement.format": 3
+      },
+      "orders": {
+        "tracks": [
+          "01MAM3ZKXFTZNJ6PXTEAPN40BE",
+          "01MAM3ZKXF6VVM1H26EP73D3W9"
+        ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/amp",
+      "id": "01MAM3ZKXF4G1P6914CH33VBTG",
+      "type": "master"
+    },
+    {
+      "path": "/arrangements/arrangement/drums",
+      "id": "01MAM3ZKXF6VVM1H26EP73D3W9",
+      "type": "drums",
+      "values": {
+        "drums.mute": false,
+        "drums.solo": false
+      },
+      "orders": {
+        "chain": [
+          "01MAM3ZKXKEYF9340P4HBXVX96",
+          "01MAM3ZKXMQXFXKNSGBJAEWZWE"
+        ],
+        "lanes": [
+          "01MAM3ZKXF156FAV2ABZXHZQ1V",
+          "01MAM3ZKXFSJ1T5T2KZCB84T2K",
+          "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+          "01MAM3ZKXF8Q1Y0CXK3NP9ZAVC"
+        ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/clip",
+      "id": "01MAM3ZKXFB0QDQC5NV7ZTNEYG",
+      "type": "clip",
+      "refs": {
+        "clip.pattern": {
+          "node": "01MAM3ZKXFVCXNJ12784N8ENSC",
+          "path": "/arrangements/arrangement/drums/pattern"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/insert-drive",
+      "id": "01MAM3ZKXKEYF9340P4HBXVX96",
+      "type": "insert-drive",
+      "values": {
+        "drive.mix": 0.375
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/insert-reverb",
+      "id": "01MAM3ZKXMQXFXKNSGBJAEWZWE",
+      "type": "insert-reverb",
+      "values": {
+        "reverb.mix": 0.3
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane",
+      "id": "01MAM3ZKXF156FAV2ABZXHZQ1V",
+      "type": "lane",
+      "values": {
+        "lane.kind": "kick",
+        "lane.label": "Kick"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-2",
+      "id": "01MAM3ZKXFSJ1T5T2KZCB84T2K",
+      "type": "lane",
+      "values": {
+        "lane.kind": "snare",
+        "lane.label": "Snare"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-3",
+      "id": "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+      "type": "lane",
+      "values": {
+        "lane.kind": "hat",
+        "lane.label": "Hat closed"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/lane-4",
+      "id": "01MAM3ZKXF8Q1Y0CXK3NP9ZAVC",
+      "type": "lane",
+      "values": {
+        "lane.kind": "hat",
+        "lane.label": "Hat open"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern",
+      "id": "01MAM3ZKXFVCXNJ12784N8ENSC",
+      "type": "pattern",
+      "values": {
+        "pattern.label": "A"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note",
+      "id": "01MAM3ZKXGMGK9Y9D0MVDYDKW9",
+      "type": "note",
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXF156FAV2ABZXHZQ1V",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-10",
+      "id": "01MAM3ZKXGQ4HV6PKNGZ3P5QBZ",
+      "type": "note",
+      "values": {
+        "note.start": 2880
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFSJ1T5T2KZCB84T2K",
+          "path": "/arrangements/arrangement/drums/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-11",
+      "id": "01MAM3ZKXGR9E0DWERPJ6Q46SW",
+      "type": "note",
+      "values": {
+        "note.start": 2880
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+          "path": "/arrangements/arrangement/drums/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-12",
+      "id": "01MAM3ZKXGTR8R63D0FDYNSQE6",
+      "type": "note",
+      "values": {
+        "note.start": 3360,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+          "path": "/arrangements/arrangement/drums/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-2",
+      "id": "01MAM3ZKXGJRM7PGK1HPW8B5P6",
+      "type": "note",
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+          "path": "/arrangements/arrangement/drums/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-3",
+      "id": "01MAM3ZKXGFNQ3BQJ307BCYQ5R",
+      "type": "note",
+      "values": {
+        "note.start": 480,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+          "path": "/arrangements/arrangement/drums/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-4",
+      "id": "01MAM3ZKXGHDMMNFTQCGQQ406E",
+      "type": "note",
+      "values": {
+        "note.start": 960
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFSJ1T5T2KZCB84T2K",
+          "path": "/arrangements/arrangement/drums/lane-2"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-5",
+      "id": "01MAM3ZKXGVBZQ16FWEQZGCRQ8",
+      "type": "note",
+      "values": {
+        "note.start": 960
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+          "path": "/arrangements/arrangement/drums/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-6",
+      "id": "01MAM3ZKXGP4DST5CXVASXJ9JW",
+      "type": "note",
+      "values": {
+        "note.start": 1440,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+          "path": "/arrangements/arrangement/drums/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-7",
+      "id": "01MAM3ZKXGVR0MN0STE2W35A78",
+      "type": "note",
+      "values": {
+        "note.start": 1920
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+          "path": "/arrangements/arrangement/drums/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-8",
+      "id": "01MAM3ZKXG1HBZN5DRJ1JJ240F",
+      "type": "note",
+      "values": {
+        "note.start": 2400
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXF156FAV2ABZXHZQ1V",
+          "path": "/arrangements/arrangement/drums/lane"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/drums/pattern/note-9",
+      "id": "01MAM3ZKXG5RAETBSCPF1VBEGK",
+      "type": "note",
+      "values": {
+        "note.start": 2400,
+        "note.velocity": 80
+      },
+      "refs": {
+        "note.lane": {
+          "node": "01MAM3ZKXFRJHHXMEDF8MV2VNQ",
+          "path": "/arrangements/arrangement/drums/lane-3"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/filter",
+      "id": "01MAM3ZKXFRE7WK6W4WA0MGN9F",
+      "type": "filter"
+    },
+    {
+      "path": "/arrangements/arrangement/timeline",
+      "id": "01MAM3ZKXFMFFVDXM7PFAAMNP2",
+      "type": "timeline"
+    },
+    {
+      "path": "/arrangements/arrangement/track",
+      "id": "01MAM3ZKXFTZNJ6PXTEAPN40BE",
+      "type": "track",
+      "values": {
+        "track.mute": false,
+        "track.solo": false
+      },
+      "refs": {
+        "track.patch": {
+          "node": "01MAM3ZKXFBJP6DTQCVHEGF1ZF",
+          "path": "/patches/patch"
+        }
+      },
+      "orders": {
+        "chain": [
+          "01MAM3ZKXJACJ5E0AY0474WAY5",
+          "01MAM3ZKXJYVEPF3PKDER2JKBX",
+          "01MAM3ZKXKS2T27GCNM4JEQE7F"
+        ]
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/clip",
+      "id": "01MAM3ZKXFA6Q3RVV1GRC1GDZ5",
+      "type": "clip",
+      "refs": {
+        "clip.pattern": {
+          "node": "01MAM3ZKXFMKEZ1Y930MYCBZAV",
+          "path": "/arrangements/arrangement/track/pattern"
+        }
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/insert-delay",
+      "id": "01MAM3ZKXJYVEPF3PKDER2JKBX",
+      "type": "insert-delay",
+      "values": {
+        "delay.mix": 0.5
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/insert-reverb",
+      "id": "01MAM3ZKXJACJ5E0AY0474WAY5",
+      "type": "insert-reverb",
+      "values": {
+        "reverb.mix": 0.25
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/insert-reverb-2",
+      "id": "01MAM3ZKXKS2T27GCNM4JEQE7F",
+      "type": "insert-reverb",
+      "values": {
+        "reverb.mix": 0.125,
+        "reverb.on": false
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern",
+      "id": "01MAM3ZKXFMKEZ1Y930MYCBZAV",
+      "type": "pattern",
+      "values": {
+        "pattern.label": "A"
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note",
+      "id": "01MAM3ZKXGK2G6NBGQ8TR9VECX",
+      "type": "note"
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-2",
+      "id": "01MAM3ZKXGWDFBZA76E4W8REGS",
+      "type": "note",
+      "values": {
+        "note.start": 960
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-3",
+      "id": "01MAM3ZKXGDAR7ZSXFW66WPAJS",
+      "type": "note",
+      "values": {
+        "note.start": 1920
+      }
+    },
+    {
+      "path": "/arrangements/arrangement/track/pattern/note-4",
+      "id": "01MAM3ZKXGJEBZZ21V6J7G3Z5B",
+      "type": "note",
+      "values": {
+        "note.start": 2880
+      }
+    },
+    {
+      "path": "/globals",
+      "id": "01MAM3ZKXF7E1E05N7WXJ0Z15F",
+      "type": "category"
+    },
+    {
+      "path": "/materials",
+      "id": "01MAM3ZKXF7EJ12M9KQ3P87R51",
+      "type": "category",
+      "orders": {
+        "pool": [
+          "01MAM3ZKXFH4P2PKEXSBFS2C13"
+        ]
+      }
+    },
+    {
+      "path": "/materials/Built-in-drone",
+      "id": "01MAM3ZKXFH4P2PKEXSBFS2C13",
+      "type": "sample",
+      "values": {
+        "sample.label": "Built-in drone"
+      }
+    },
+    {
+      "path": "/patches",
+      "id": "01MAM3ZKXF1434B4S2XEEAQFV6",
+      "type": "category",
+      "orders": {
+        "order": [
+          "01MAM3ZKXFBJP6DTQCVHEGF1ZF"
+        ]
+      }
+    },
+    {
+      "path": "/patches/patch",
+      "id": "01MAM3ZKXFBJP6DTQCVHEGF1ZF",
+      "type": "patch",
+      "values": {
+        "patch.label": "Patch 1"
+      }
+    },
+    {
+      "path": "/patches/patch/material",
+      "id": "01MAM3ZKXFM4P3MKK2D9J48SFK",
+      "type": "material",
+      "refs": {
+        "material.source": {
+          "node": "01MAM3ZKXFH4P2PKEXSBFS2C13",
+          "path": "/materials/Built-in-drone"
+        }
+      }
+    },
+    {
+      "path": "/presets",
+      "id": "01MAM3ZKXFB99RXX0WFHA8JSJD",
+      "type": "category"
+    }
+  ]
+}

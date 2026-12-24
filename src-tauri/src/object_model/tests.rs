@@ -121,7 +121,7 @@ fn every_patch_parameter_has_a_home_and_absence_reads_as_its_default() {
             continue;
         }
         assert!(
-            home(doc.tree(), None, def.id).is_some(),
+            home(doc.tree(), None, None, def.id).is_some(),
             "{} has a home",
             def.id
         );
@@ -223,7 +223,7 @@ fn every_kind_leads_as_its_role_says() {
         let values = t.values();
         let switch = values.iter().find(|v| v.key.ends_with(".on"));
         match decl.role {
-            Role::Generator | Role::Effect => {
+            Role::Generator | Role::Effect | Role::Insert => {
                 let first = &values[0];
                 assert!(
                     first.key.ends_with(".on") && first.kind == ValueKind::Bool,

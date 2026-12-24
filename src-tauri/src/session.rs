@@ -1236,7 +1236,7 @@ impl Session {
             return Ok(());
         }
         let found = self.read(|d| {
-            let (home, key) = home(d.tree(), self.current(), id)?;
+            let (home, key) = home(d.tree(), self.current(), None, id)?;
             let kind = match &home {
                 Home::Node(n) => d.tree().get(*n)?.type_name().to_string(),
                 Home::Section { kind, .. } => kind.clone(),
@@ -2475,7 +2475,7 @@ impl Session {
             ));
         }
         let (target, key) = self
-            .read(|d| home(d.tree(), self.current(), id))
+            .read(|d| home(d.tree(), self.current(), None, id))
             .ok_or_else(|| format!("there is no parameter called {id}"))?;
         let source = self
             .read(|d| d.projection().node_of(source))
@@ -2498,7 +2498,7 @@ impl Session {
             ));
         }
         let (target, key) = self
-            .read(|d| home(d.tree(), self.current(), id))
+            .read(|d| home(d.tree(), self.current(), None, id))
             .ok_or_else(|| format!("there is no parameter called {id}"))?;
         let (label, add): (_, fn(&mut Edit<'_>, NodeId) -> rhizome_core::Result<NodeId>) =
             match kind {
@@ -2518,7 +2518,7 @@ impl Session {
     }
 
     pub fn unlink_param(&self, id: &str) -> Result<(), String> {
-        let Some((target, key)) = self.read(|d| locate(d.tree(), self.current(), id)) else {
+        let Some((target, key)) = self.read(|d| locate(d.tree(), self.current(), None, id)) else {
             return Ok(());
         };
         self.edit("Unlink a parameter", None, |tx| unlink(tx, target, &key))?;
@@ -2538,7 +2538,7 @@ impl Session {
                 return Some(Home::Node(patch.id()));
             }
             if node.starts_with("fx.") {
-                return locate(d.tree(), current, &format!("{node}.on"))
+                return locate(d.tree(), current, None, &format!("{node}.on"))
                     .map(|(n, _)| Home::Node(n));
             }
             match patch.child(node) {

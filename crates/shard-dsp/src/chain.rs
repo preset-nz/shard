@@ -557,6 +557,18 @@ impl Chain {
         }
     }
 
+    /// Nothing running and no reorder under way: `front` passes its input
+    /// through as it is.
+    pub fn is_idle(&self) -> bool {
+        self.run.len == 0 && self.pending.is_none() && self.duck.value() == 1.0
+    }
+
+    /// Whether `prepare` would start an effect for `order`, which resets it
+    /// and so clears its delay lines. Not while a reorder is ducking.
+    pub fn starts(&self, order: &Order) -> bool {
+        self.pending.is_none() && order.as_slice().iter().any(|&n| !self.run.contains(n))
+    }
+
     /// Once a block, before the first frame: take in who the order names.
     pub fn prepare(&mut self, p: &ChainParams) {
         let target = p.order.as_slice();
