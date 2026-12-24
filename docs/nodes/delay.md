@@ -28,7 +28,7 @@ Delay repeats the sound faithfully, with only Tone darkening the repeats. It is 
 - **Time** is the gap between repeats. Moving it while sound plays bends the pitch of the repeats.
 - **Feedback** is how long the repeats go on. At the top they build into a long trail.
 - **Tone** darkens every pass, a little more each time. Lower it for repeats that sink into the background, as in the Dark repeats example below.
-- **Ping-pong** sends each repeat to the opposite side from the last. At 100% they alternate fully between left and right.
+- **Ping-pong** sends each repeat to the opposite side from the last. At 100% they alternate fully between left and right, starting on the left, even from a mono sound. The sound itself stays where it was.
 
 Put the delay before a reverb, so the repeats sit in the space as well.
 
