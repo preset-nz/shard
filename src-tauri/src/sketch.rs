@@ -77,6 +77,7 @@
 //! can sit in `tracker`. A `material` is a WAV's path (`~` is home), added
 //! to the pool once. A track's `label` in `tracker` names it.
 
+use crate::temp_dir::TempDir;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -805,14 +806,12 @@ fn a_sketch_writes_a_tracks_notes_beside_steps() {
     let kit = t.tracks[1].drums.as_ref().unwrap();
     assert_eq!(kit.lanes[0].hits[0], 110);
     // Written to a file and opened again: the same notes.
-    let dir = std::env::temp_dir().join(format!("shard-sketch-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let out = dir.join("notes.shard");
     r.session.save(&out).unwrap();
     let again = crate::session_tests::rig();
     again.session.open(&out).unwrap();
     assert_eq!(again.session.tracker().tracks[0].notes, t.tracks[0].notes);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -878,14 +877,12 @@ fn a_sketch_writes_a_song_of_patterns_and_clips() {
     );
     assert_eq!(got[1].1, [clip("A", 1, 16)]);
     // Written to a file and opened again: the same song.
-    let dir = std::env::temp_dir().join(format!("shard-song-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let out = dir.join("song.shard");
     r.session.save(&out).unwrap();
     let again = crate::session_tests::rig();
     again.session.open(&out).unwrap();
     assert_eq!(read(&again.session), got);
-    std::fs::remove_dir_all(&dir).ok();
 
     // A pattern no clip plays, and two clips at once, are refused by name.
     for (clips, why) in [
@@ -946,8 +943,7 @@ fn a_sketch_writes_each_tracks_own_effects() {
     assert_eq!(ids(0), ["fx.7.delay.mix", "fx.7.delay.time"]);
     assert_eq!(ids(1).len(), 2, "a drive and a flanger: {:?}", ids(1));
     assert_eq!(ids(2).len(), 2, "the reverb and its type: {:?}", ids(2));
-    let dir = std::env::temp_dir().join(format!("shard-track-fx-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let out = dir.join("tracks.shard");
     r.session.save(&out).unwrap();
     let again = crate::session_tests::rig();
@@ -959,7 +955,6 @@ fn a_sketch_writes_each_tracks_own_effects() {
         again.session.plan().track_values,
         r.session.plan().track_values
     );
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

@@ -4,6 +4,7 @@
 //! step; an absent section reads as its defaults; a generator is in the patch
 //! while its node is, and its switch only mutes it.
 
+use crate::temp_dir::TempDir;
 use shard_dsp::params::PARAMS;
 use shard_dsp::ParamBank;
 
@@ -33,12 +34,6 @@ fn default_of(id: &str) -> f32 {
 
 fn undo_label(r: &Rig) -> Option<String> {
     r.session.history().0
-}
-
-fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("shard-sections-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join("saved.shard")
 }
 
 #[test]
@@ -204,7 +199,7 @@ fn a_sparse_patch_saves_and_opens_as_it_was() {
     let r = rig();
     r.session.set_param("noise.color", -0.5).unwrap();
     r.session.set_param("material.on", 0.0).unwrap();
-    let path = temp("sparse");
+    let path = TempDir::holding("saved.shard");
     r.session.save(&path).unwrap();
     let (sections, generators) = (held(&r), r.session.generators());
     assert_eq!(sections, ["material", "noise"]);

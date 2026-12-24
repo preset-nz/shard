@@ -3,6 +3,7 @@
 //! never what the tracks play: a selected patch no track plays is auditioned,
 //! and switching that audition doesn't click.
 
+use crate::temp_dir::TempDir;
 use shard_dsp::Engine;
 
 use crate::object_model::{self as om, ShardEdit};
@@ -34,12 +35,6 @@ fn current(r: &Rig) -> PatchInfo {
         .into_iter()
         .find(|p| p.current)
         .expect("a current patch")
-}
-
-fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("shard-patches-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join("saved.shard")
 }
 
 #[test]
@@ -85,7 +80,7 @@ fn selecting_a_patch_adds_no_undo_step_no_unsaved_mark_and_no_tree_change() {
     let r = rig();
     let first = current(&r).id;
     r.session.new_patch().unwrap();
-    let path = temp("select");
+    let path = TempDir::holding("saved.shard");
     r.session.save(&path).unwrap();
     let history = r.session.history_labels();
     let tree = r.session.read(|d| d.tree().serialise());
@@ -96,7 +91,6 @@ fn selecting_a_patch_adds_no_undo_step_no_unsaved_mark_and_no_tree_change() {
     assert_eq!(r.session.history_labels(), history);
     assert_eq!(r.session.read(|d| d.tree().serialise()), tree);
     assert!(r.session.select_patch(u64::MAX).is_err());
-    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 #[test]
@@ -126,7 +120,7 @@ fn every_patch_command_acts_on_the_current_patch_only() {
 
 #[test]
 fn several_patches_save_and_open_with_their_order_and_the_tracks_patch() {
-    let path = temp("round-trip");
+    let path = TempDir::holding("saved.shard");
     let a = rig();
     a.session.set_param("grain.size", 80.0).unwrap();
     a.session.new_patch().unwrap();
@@ -146,12 +140,11 @@ fn several_patches_save_and_open_with_their_order_and_the_tracks_patch() {
     assert_eq!(get(&b, "grain.size"), 80.0);
     b.session.select_patch(all[1].id).unwrap();
     assert_eq!(get(&b, "grain.size"), 120.0);
-    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 #[test]
 fn a_file_whose_track_names_no_patch_plays_the_first() {
-    let path = temp("no-reference");
+    let path = TempDir::holding("saved.shard");
     let a = rig();
     a.session.set_param("grain.size", 80.0).unwrap();
     a.session.new_patch().unwrap();
@@ -172,7 +165,6 @@ fn a_file_whose_track_names_no_patch_plays_the_first() {
     let all = listed(&b);
     assert!(all[0].played && all[0].current);
     assert_eq!(get(&b, "grain.size"), 80.0);
-    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 #[test]
@@ -675,7 +667,7 @@ fn editing_the_copy_leaves_the_original_alone() {
 
 #[test]
 fn both_patches_save_and_open_as_they_were() {
-    let path = temp("duplicate");
+    let path = TempDir::holding("saved.shard");
     let a = rig();
     let original = dressed(&a);
     let theirs = sound(&a);
@@ -695,7 +687,6 @@ fn both_patches_save_and_open_as_they_were() {
     assert_eq!(sound(&b), theirs);
     b.session.select_patch(all[1].id).unwrap();
     assert_eq!(sound(&b), copied);
-    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 #[test]

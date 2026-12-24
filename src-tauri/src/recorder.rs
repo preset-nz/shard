@@ -602,14 +602,8 @@ fn unused(dir: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::temp_dir::TempDir;
     use shard_dsp::rt::no_alloc;
-
-    fn scratch_dir(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("shard-recorder-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
 
     fn meta() -> TakeMeta {
         TakeMeta {
@@ -660,7 +654,7 @@ mod tests {
 
     #[test]
     fn a_known_signal_comes_back_identical_through_ring_and_writer() {
-        let dir = scratch_dir("roundtrip");
+        let dir = TempDir::holding("takes");
         // A ring much smaller than the signal, pushed in callback-sized
         // blocks while the writer drains, so the wrap is exercised.
         let rec = Recorder::with_capacity(48_000.0, 4096);
@@ -694,7 +688,6 @@ mod tests {
         );
         assert_eq!(spec.sample_format, hound::SampleFormat::Float);
         assert!(back == signal, "samples differ");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -719,7 +712,7 @@ mod tests {
 
     #[test]
     fn stop_with_a_stuffed_ring_finalises_a_valid_wav() {
-        let dir = scratch_dir("stuffed");
+        let dir = TempDir::holding("takes");
         let rec = Recorder::with_capacity(44_100.0, 2048);
         rec.start(
             &dir,
@@ -745,12 +738,11 @@ mod tests {
         assert_eq!(back.len() as f64 / 2.0, info.seconds * 44_100.0);
         assert!(back.iter().all(|s| *s == 0.25));
         assert!(rec.stop().is_err(), "a second stop has nothing to stop");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn the_engines_tapped_output_is_recorded_whole() {
-        let dir = scratch_dir("engine");
+        let dir = TempDir::holding("takes");
         let rec = Recorder::new(48_000.0);
         let mut engine = Engine::new(48_000.0, 64);
         let tone: Vec<f32> = (0..48_000)
@@ -800,7 +792,6 @@ mod tests {
             "the take is not the output"
         );
         assert!(heard.iter().any(|s| s.abs() > 0.05));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A stand-in for the stream: an engine tapped at the master, blocks of 64
@@ -866,7 +857,7 @@ mod tests {
 
     #[test]
     fn armed_over_silence_writes_nothing() {
-        let dir = scratch_dir("armed-silence");
+        let dir = TempDir::holding("takes");
         let rec = Recorder::new(48_000.0);
         let mut fake = Fake::new();
         rec.arm(
@@ -886,12 +877,11 @@ mod tests {
         assert!(fake.stop(&rec).unwrap().is_none(), "nothing to add");
         assert_eq!(files_in(&dir), 0, "no file is left behind");
         assert!(!rec.state().active);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn armed_then_a_sound_opens_the_take_twenty_milliseconds_early() {
-        let dir = scratch_dir("armed-sound");
+        let dir = TempDir::holding("takes");
         let rec = Recorder::new(48_000.0);
         let mut fake = Fake::new();
         rec.arm(
@@ -932,12 +922,11 @@ mod tests {
             back[..pre * 2].iter().all(|s| s.abs() < thr),
             "the pre-roll is the lead-in"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn disarming_before_a_sound_writes_nothing_and_a_second_arm_starts_clean() {
-        let dir = scratch_dir("disarm");
+        let dir = TempDir::holding("takes");
         let rec = Recorder::new(48_000.0);
         let mut fake = Fake::new();
         rec.arm(
@@ -971,12 +960,11 @@ mod tests {
         assert!(rec.state().armed, "silence does not trigger it");
         assert!(fake.stop(&rec).unwrap().is_none());
         assert_eq!(files_in(&dir), 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn plain_record_still_captures_from_the_first_frame() {
-        let dir = scratch_dir("plain");
+        let dir = TempDir::holding("takes");
         let rec = Recorder::new(48_000.0);
         let mut fake = Fake::new();
         rec.start(
@@ -994,7 +982,6 @@ mod tests {
         let (_, back) = read(Path::new(&info.path));
         assert!(back.len() >= 50 * 128);
         assert!(back[..50 * 128] == fake.heard[..50 * 128]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1069,11 +1056,10 @@ mod tests {
 
     #[test]
     fn a_take_in_the_same_second_gets_its_own_file() {
-        let dir = scratch_dir("same-second");
+        let dir = TempDir::holding("takes");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("Take x.wav"), b"").unwrap();
         assert_eq!(unused(&dir, "Take x.wav"), dir.join("Take x (2).wav"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1091,7 +1077,7 @@ mod tests {
 
     #[test]
     fn the_info_chunk_reads_back_and_the_samples_are_untouched() {
-        let dir = scratch_dir("info");
+        let dir = TempDir::holding("takes");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.wav");
         let spec = hound::WavSpec {

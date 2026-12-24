@@ -1,17 +1,11 @@
 //! Regions and Extract (roadmap rows 47 and 49): marked on a material, saved
 //! in the document, one undo step each, and written out as a new WAV.
 
-use std::path::{Path, PathBuf};
+use crate::temp_dir::TempDir;
+use std::path::Path;
 
 use crate::materials::Region;
 use crate::session_tests::rig;
-
-fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("shard-regions-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 /// A WAV of `frames` frames at `rate` and `channels`, every sample the
 /// source's own (a distinct value per sample, so a misplaced slice shows).
@@ -73,7 +67,7 @@ fn r(start: f32, end: f32) -> Region {
 
 #[test]
 fn regions_round_trip_through_save_and_open() {
-    let d = dir("round-trip");
+    let d = TempDir::new();
     write_wav(&d.join("take.wav"), 48_000, 1, 48_000);
     let a = rig();
     a.session
@@ -101,12 +95,11 @@ fn regions_round_trip_through_save_and_open() {
     assert_eq!(b.session.regions(id), vec![r(0.5, 0.8)]);
     assert_eq!(b.session.undo().unwrap().as_deref(), Some("Remove Region"));
     assert_eq!(b.session.regions(id).len(), 2);
-    std::fs::remove_dir_all(&d).ok();
 }
 
 #[test]
 fn a_drag_is_one_undo_step() {
-    let d = dir("drag");
+    let d = TempDir::new();
     write_wav(&d.join("take.wav"), 48_000, 1, 48_000);
     let a = rig();
     a.session
@@ -121,12 +114,11 @@ fn a_drag_is_one_undo_step() {
     assert_eq!(a.session.history_labels().0.len(), before + 1);
     a.session.undo().unwrap();
     assert_eq!(a.session.regions(id), vec![r(0.2, 0.4)]);
-    std::fs::remove_dir_all(&d).ok();
 }
 
 #[test]
 fn detect_is_one_undo_step_and_undo_restores_the_regions() {
-    let d = dir("detect");
+    let d = TempDir::new();
     let at = [4_800, 24_000, 57_600, 96_000];
     write_clicks(&d.join("hits.wav"), &at, 144_000);
     let a = rig();
@@ -153,7 +145,6 @@ fn detect_is_one_undo_step_and_undo_restores_the_regions() {
 
     assert_eq!(a.session.undo().unwrap().as_deref(), Some("Detect Regions"));
     assert_eq!(a.session.regions(id), vec![r(0.0, 0.01)]);
-    std::fs::remove_dir_all(&d).ok();
 }
 
 /// The `ICMT` text of a WAV, read by walking its chunks.
@@ -180,7 +171,7 @@ fn comment(bytes: &[u8]) -> String {
 
 #[test]
 fn extract_writes_the_exact_slice_and_adds_one_material() {
-    let d = dir("extract");
+    let d = TempDir::new();
     let src = d.join("take.wav");
     // Stereo at 44.1 kHz: the engine plays it mono at 48 kHz, the extract
     // keeps what the file was.
@@ -247,5 +238,4 @@ fn extract_writes_the_exact_slice_and_adds_one_material() {
         .session
         .extract_region_to(&out, id, 3, "Shard", "x")
         .is_err());
-    std::fs::remove_dir_all(&d).ok();
 }

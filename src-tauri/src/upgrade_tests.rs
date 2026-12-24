@@ -12,6 +12,7 @@
 //! same check at a folder of copies, such as `~/Documents/preset.nz/Shard/`
 //! (copy it first; nothing here writes to it).
 
+use crate::temp_dir::TempDir;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value as Json;
@@ -161,12 +162,6 @@ fn plain(mut t: Tracker) -> Tracker {
     t.unsung()
 }
 
-fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("shard-upgrade-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 /// What opening `path` is held to: the raw file read as steps, the upgraded
 /// file read as notes, and the file as saved and opened again, all the same
 /// tracker. Answers the issues opening it reports, or none for a file that
@@ -208,7 +203,7 @@ fn holds(path: &Path) -> Option<usize> {
     );
 
     // Saved and opened again, still the same, and at the new format.
-    let dir = temp(&format!("{:x}", raw.len()));
+    let dir = TempDir::new();
     let out = dir.join("again.shard");
     a.session.save(&out).unwrap();
     let saved = std::fs::read_to_string(&out).unwrap();
@@ -232,7 +227,6 @@ fn holds(path: &Path) -> Option<usize> {
         std::fs::read_to_string(dir.join("third.shard")).unwrap(),
         "saving again changes nothing"
     );
-    std::fs::remove_dir_all(&dir).ok();
     Some(report.unknown.len())
 }
 
@@ -275,7 +269,7 @@ fn saved_sessions_open_as_they_did() {
 
 #[test]
 fn a_file_from_a_newer_shard_is_refused_and_changes_nothing() {
-    let dir = temp("newer");
+    let dir = TempDir::new();
     let path = dir.join("newer.shard");
     let r = rig();
     r.session.save(&path).unwrap();
@@ -293,18 +287,16 @@ fn a_file_from_a_newer_shard_is_refused_and_changes_nothing() {
     let e = r.session.open(&path).unwrap_err();
     assert!(e.contains("newer Shard"), "{e}");
     assert_eq!(r.session.read(|d| d.tree().serialise()), before);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn a_current_file_is_not_reported_upgraded() {
-    let dir = temp("current");
+    let dir = TempDir::new();
     let path = dir.join("current.shard");
     let r = rig();
     r.session.save(&path).unwrap();
     let report = rig().session.open(&path).unwrap();
     assert!(!report.upgraded);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// Every note in the drums track's pattern, and how many of them name a lane
@@ -410,7 +402,7 @@ fn the_tracked_files_are_their_old_selves_in_the_new_shape() {
 #[test]
 fn every_format_2_file_opens_as_patterns_and_clips() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-2");
-    let dir = temp("format-2");
+    let dir = TempDir::new();
     let mut files = 0;
     for path in std::fs::read_dir(root).unwrap().map(|e| e.unwrap().path()) {
         files += 1;
@@ -461,5 +453,4 @@ fn every_format_2_file_opens_as_patterns_and_clips() {
         );
     }
     assert_eq!(files, 7);
-    std::fs::remove_dir_all(&dir).ok();
 }

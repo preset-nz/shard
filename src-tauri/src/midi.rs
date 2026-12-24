@@ -579,14 +579,7 @@ fn rescan(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A directory of our own, so two tests never share a file.
-    fn scratch(what: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("shard-midi-{what}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("scratch dir");
-        dir
-    }
+    use crate::temp_dir::TempDir;
 
     fn load(path: &std::path::Path) -> Controllers {
         Controllers::load(
@@ -603,7 +596,7 @@ mod tests {
     /// press, and only on the press.
     #[test]
     fn button_eight_toggles_the_transport_and_ignores_the_release() {
-        let path = scratch("claim").join("controllers.json");
+        let path = TempDir::holding("controllers.json");
         let c = load(&path);
         let press = Message {
             port: "LC3 1 DAW Out".into(),
@@ -631,7 +624,7 @@ mod tests {
 
     #[test]
     fn a_surface_registers_itself_but_none_of_its_controls() {
-        let path = scratch("surface").join("controllers.json");
+        let path = TempDir::holding("controllers.json");
         let c = load(&path);
         for bytes in [vec![0xB0, 44, 127], vec![0xBF, 13, 65], vec![0xB0, 39, 127]] {
             handle(
@@ -654,7 +647,7 @@ mod tests {
     /// one, rather than leaving them to clutter Settings for ever.
     #[test]
     fn a_file_holding_a_surface_s_old_controls_sheds_them_on_load() {
-        let path = scratch("shed").join("controllers.json");
+        let path = TempDir::holding("controllers.json");
         let mut r = Registry::default();
         r.observe("LC3 1 DAW Out", &[0xB0, 44, 127]);
         r.observe("LPD8", &[0xB0, 1, 40]);
@@ -670,7 +663,7 @@ mod tests {
     /// reach the map instead.
     #[test]
     fn an_unprofiled_device_sending_the_same_cc_touches_no_transport() {
-        let path = scratch("unclaimed").join("controllers.json");
+        let path = TempDir::holding("controllers.json");
         let c = load(&path);
         handle(
             &c,
@@ -694,7 +687,7 @@ mod tests {
 
     #[test]
     fn a_good_file_loads_with_nothing_to_report() {
-        let path = scratch("good").join("controllers.json");
+        let path = TempDir::holding("controllers.json");
         let mut r = Registry::default();
         r.observe("LPD8", &[0xB0, 1, 10]);
         std::fs::write(&path, r.to_json()).unwrap();
@@ -705,7 +698,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_a_first_run_and_saves_normally() {
-        let path = scratch("missing").join("controllers.json");
+        let path = TempDir::holding("controllers.json");
         let c = load(&path);
         assert!(c.trouble.lock().unwrap().is_none());
         c.save(&c.registry.lock().unwrap()).unwrap();
@@ -725,7 +718,7 @@ mod tests {
                 r.to_json().replace("\"version\": 1", "\"version\": 9")
             }),
         ] {
-            let path = scratch(what).join("controllers.json");
+            let path = TempDir::holding("controllers.json");
             std::fs::write(&path, &text).unwrap();
             let c = load(&path);
             assert!(c.registry.lock().unwrap().controls.is_empty());
@@ -746,7 +739,7 @@ mod tests {
     /// the one copy of the controllers with us.
     #[test]
     fn a_file_that_cannot_be_moved_aside_blocks_saving() {
-        let dir = scratch("stuck");
+        let dir = TempDir::new();
         let path = dir.join("controllers.json");
         std::fs::write(&path, "{ not json").unwrap();
         // A directory sits where the rename target must go, so it fails.
@@ -759,7 +752,7 @@ mod tests {
 
     #[test]
     fn a_knob_finds_the_arrangements_rows_in_the_arrangements_bank() {
-        let dir = scratch("locate");
+        let dir = TempDir::new();
         let c = load(&dir.join("controllers.json"));
         let (bank, i) = c
             .locate("arrangement.fx.1.crush.mix")
@@ -776,7 +769,7 @@ mod tests {
 
     #[test]
     fn a_knob_finds_a_tracks_effect_rows_and_nothing_else_of_its() {
-        let dir = scratch("locate-track");
+        let dir = TempDir::new();
         let c = load(&dir.join("controllers.json"));
         let (bank, i) = c.locate("track.fx.1.crush.mix").expect("track row");
         assert!(std::ptr::eq(bank, c.track.as_ref()));
@@ -809,7 +802,8 @@ mod tests {
         assert_eq!(ids[0], ids[1], "one id, whichever track is selected");
         let id = &ids[0];
 
-        let mut c = load(&scratch("track-knob").join("controllers.json"));
+        let path = TempDir::holding("controllers.json");
+        let mut c = load(&path);
         c.track = Arc::clone(&r.track);
         let (tx, written) = mpsc::channel();
         let _ = c.write.set(Box::new(move |id, v| {

@@ -2,6 +2,7 @@
 //! linking one follows, as the session holds them and hands them to the
 //! engine. One shared LFO, edited once; never a copy per voice.
 
+use crate::temp_dir::TempDir;
 use std::path::Path;
 
 use shard_dsp::{Engine, ParamBank};
@@ -236,8 +237,7 @@ fn a_preset_follows_a_global_in_any_patch_and_reports_one_that_has_gone() {
 
 #[test]
 fn globals_and_their_links_save_and_open_clean() {
-    let dir = std::env::temp_dir().join(format!("shard-globals-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let path = dir.join("globals.shard");
     let r = rig();
     two_patches_on_one_global(&r);
@@ -268,7 +268,6 @@ fn globals_and_their_links_save_and_open_clean() {
     let (a2, b2) = (patches[0].id, patches[1].id);
     assert_eq!(link_of(&o, a2, "grain.size").unwrap().source, g2);
     assert_eq!(link_of(&o, b2, "fm.index").unwrap().source, g2);
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -282,8 +281,7 @@ fn files_from_before_globals_open_unchanged_with_none() {
         }
     }
     assert!(files.len() >= 3, "{files:?}");
-    let dir = std::env::temp_dir().join(format!("shard-old-globals-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     for (n, path) in files.iter().enumerate() {
         let before = std::fs::read(path).unwrap();
         let r = rig();
@@ -316,7 +314,6 @@ fn files_from_before_globals_open_unchanged_with_none() {
         let patch = again.session.patches()[place].id;
         assert_eq!(link_of(&again, patch, "grain.size").unwrap().source, g);
     }
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

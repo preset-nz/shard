@@ -3,18 +3,13 @@
 //! only are edits; removing the key un-ducks in the same step; a saved file
 //! keeps it all; and the engine is handed it through each track's slot.
 
+use crate::temp_dir::TempDir;
 use rhizome_core::{Ref, Value};
 use shard_dsp::{Engine, Key};
 
 use crate::object_model as om;
 use crate::session_tests::{rig, Rig};
 use crate::tracker::Duck;
-
-fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("shard-duck-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join("duck.shard")
-}
 
 fn by(r: &Rig) -> Vec<Option<usize>> {
     r.session
@@ -152,7 +147,7 @@ fn depth_release_and_key_only_are_edits_each_with_its_name() {
 
 #[test]
 fn a_saved_file_keeps_the_sidechain_and_opens_clean() {
-    let path = temp("round-trip");
+    let path = TempDir::holding("duck.shard");
     let a = rig();
     a.session.add_track(false).unwrap();
     a.session.set_track_duck(0, Some(1)).unwrap();

@@ -2,6 +2,7 @@
 //! the document and what the track's strip hears of it, through the audio
 //! callback's own hand-offs.
 
+use crate::temp_dir::TempDir;
 use shard_dsp::params::index_of;
 use shard_dsp::{ParamBank, Tap};
 
@@ -233,8 +234,7 @@ fn links_are_saved_and_open_again() {
     reverb(&r, 1, 0.25);
     let g = global(&r);
     link(&r, 1, &id, g, 0.8, 0.2);
-    let dir = std::env::temp_dir().join(format!("shard-strip-links-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let file = dir.join("linked.shard");
     r.session.save(&file).unwrap();
     let other = rig();
@@ -244,7 +244,6 @@ fn links_are_saved_and_open_again() {
     other.session.save(&again).unwrap();
     let read = |p| std::fs::read_to_string(p).unwrap();
     assert_eq!(read(&again), read(&file));
-    std::fs::remove_dir_all(&dir).ok();
     let l = links(&other, 1);
     assert_eq!((l[0].lo, l[0].hi), (0.8, 0.2));
     assert_eq!(l[0].source, other.session.globals()[0].id);

@@ -2,6 +2,7 @@
 //! its tools on a draft, a reply applied as one undo step, and the limits.
 //! One test, ignored, asks LM Studio for real.
 
+use crate::temp_dir::TempDir;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -1598,17 +1599,17 @@ fn mac_state(path: std::path::PathBuf) -> crate::AgentState {
     crate::AgentState::load_for(path, preset_app_kit::Platform::MacOs)
 }
 
-fn state_at(name: &str) -> (crate::AgentState, std::path::PathBuf) {
-    let dir =
-        std::env::temp_dir().join(format!("shard-agent-switch-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+/// A state whose agent.json, and the folder it goes in, don't exist yet,
+/// and the temp folder that holds them.
+fn state_at() -> (crate::AgentState, std::path::PathBuf, TempDir) {
+    let dir = TempDir::holding("agent");
     let path = dir.join("agent.json");
-    (mac_state(path.clone()), path)
+    (mac_state(path.clone()), path, dir)
 }
 
 #[test]
 fn the_agent_is_off_when_agent_json_has_no_enabled_key() {
-    let (missing_file, path) = state_at("missing");
+    let (missing_file, path, _dir) = state_at();
     assert!(!missing_file
         .enabled
         .load(std::sync::atomic::Ordering::Acquire));
@@ -1623,7 +1624,7 @@ fn the_agent_is_off_when_agent_json_has_no_enabled_key() {
 #[test]
 fn the_switch_round_trips_through_agent_json_beside_the_settings() {
     use std::sync::atomic::Ordering;
-    let (state, path) = state_at("round");
+    let (state, path, _dir) = state_at();
     let settings = Settings {
         base_url: "http://localhost:8000/v1".into(),
         model: "qwen".into(),
@@ -1640,7 +1641,7 @@ fn the_switch_round_trips_through_agent_json_beside_the_settings() {
 
 #[test]
 fn every_agent_command_asks_the_switch() {
-    let (state, _) = state_at("refuse");
+    let (state, _, _dir) = state_at();
     let err = state.require_enabled().unwrap_err();
     assert!(err.contains("Enable Shard agent"), "{err}");
     state
@@ -1664,7 +1665,7 @@ fn the_server_list_is_the_kits() {
 fn the_agent_refuses_where_there_is_no_ai_even_when_agent_json_says_on() {
     use preset_app_kit::Platform;
     use std::sync::atomic::Ordering;
-    let (state, path) = state_at("windows");
+    let (state, path, _dir) = state_at();
     state.save(&Settings::default(), true).unwrap();
     for platform in [Platform::Windows, Platform::Linux] {
         let there = crate::AgentState::load_for(path.clone(), platform);

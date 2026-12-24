@@ -3,6 +3,7 @@
 //! track never moves a melody track's voice, its mute and solo are a
 //! track's, and a saved file carries every drums track as it was.
 
+use crate::temp_dir::TempDir;
 use std::sync::atomic::Ordering;
 
 use shard_dsp::{Engine, Mix, KITS};
@@ -18,12 +19,6 @@ fn kit_active(r: &Rig, k: usize) -> bool {
 
 fn kit_mix(r: &Rig, k: usize) -> Mix {
     Mix::from_bits(r.voices.kits[k].mix.load(Ordering::Relaxed))
-}
-
-fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("shard-drums-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join("drums.shard")
 }
 
 #[test]
@@ -242,7 +237,7 @@ fn a_drums_tracks_mute_lands_on_the_bar_through_the_session() {
 
 #[test]
 fn several_drums_tracks_save_and_open_as_they_were() {
-    let path = temp("round-trip");
+    let path = TempDir::holding("drums.shard");
     let a = rig();
     a.session.add_track(true).unwrap();
     a.session.add_track(false).unwrap();
@@ -305,7 +300,6 @@ fn several_drums_tracks_save_and_open_as_they_were() {
     assert!((0..3).all(|k| kit_active(&b, k)) && !kit_active(&b, 3));
     assert_eq!(b.voices.kits[1].gain(), 1.6);
     assert!(kit_mix(&b, 1).mute && kit_mix(&b, 2).solo);
-    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 #[test]
@@ -628,10 +622,9 @@ fn rename_lane_is_one_undo_step() {
 }
 
 /// A material on a lane (epic 49, story d): a mono 48 kHz WAV of distinct
-/// samples in the pool, by its id.
-fn add_wav(r: &Rig, name: &str) -> u64 {
-    let dir = std::env::temp_dir().join(format!("shard-drums-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+/// samples in the pool, by its id, and the folder the file is in.
+fn add_wav(r: &Rig, name: &str) -> (u64, TempDir) {
+    let dir = TempDir::new();
     let path = dir.join(format!("{name}.wav"));
     let spec = hound::WavSpec {
         channels: 1,
@@ -646,13 +639,15 @@ fn add_wav(r: &Rig, name: &str) -> u64 {
     }
     w.finalize().unwrap();
     r.session.add_material(path.to_str().unwrap()).unwrap();
-    r.session
+    let id = r
+        .session
         .pool()
         .materials
         .iter()
         .find(|m| m.name == format!("{name}.wav"))
         .unwrap()
-        .id
+        .id;
+    (id, dir)
 }
 
 /// Kit `k`'s lane changes waiting, taken: each slot's new lane, an emptied
@@ -697,7 +692,7 @@ fn first_lane(r: &Rig) -> crate::tracker::KitLane {
 #[test]
 fn a_lane_set_to_a_material_plays_it_from_its_trim() {
     let r = rig();
-    let id = add_wav(&r, "plays");
+    let (id, _wav) = add_wav(&r, "plays");
     let m = r.session.pool().get(id).cloned().unwrap();
     r.session
         .set_material(id, m.octave, 0.25, 0.75, m.root)
@@ -741,7 +736,7 @@ fn a_lane_set_to_a_material_plays_it_from_its_trim() {
 #[test]
 fn changing_a_lanes_material_rebuilds_only_its_slot() {
     let r = rig();
-    let a = add_wav(&r, "first");
+    let (a, _wav) = add_wav(&r, "first");
     r.session
         .set_lane_plays(1, 0, "material", Some(drone(&r)))
         .unwrap();
@@ -766,7 +761,7 @@ fn changing_a_lanes_material_rebuilds_only_its_slot() {
 #[test]
 fn a_materials_trim_and_octave_rebuild_the_lanes_on_it_and_nothing_else() {
     let r = rig();
-    let a = add_wav(&r, "trimmed");
+    let (a, _wav) = add_wav(&r, "trimmed");
     r.session.set_lane_plays(1, 0, "material", Some(a)).unwrap();
     r.session.set_lane_plays(1, 2, "material", Some(a)).unwrap();
     r.session
@@ -786,7 +781,7 @@ fn a_materials_trim_and_octave_rebuild_the_lanes_on_it_and_nothing_else() {
 #[test]
 fn removing_a_material_silences_its_lanes() {
     let r = rig();
-    let a = add_wav(&r, "removed");
+    let (a, _wav) = add_wav(&r, "removed");
     r.session.set_lane_plays(1, 0, "material", Some(a)).unwrap();
     take_lane_swaps(&r, 0);
     r.session.remove_material(a).unwrap();

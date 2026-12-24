@@ -3,12 +3,7 @@
 //! time, again only when they change.
 
 use crate::session_tests::{melody_rig as rig, Rig};
-
-fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("shard-preview-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join("preview.shard")
-}
+use crate::temp_dir::TempDir;
 
 fn previews(r: &Rig) -> Vec<bool> {
     r.session
@@ -34,7 +29,7 @@ fn switch_step(r: &Rig, step: usize, pitch: i8, on: bool) {
 
 #[test]
 fn the_choice_is_saved_and_reopened_and_is_no_undo_step() {
-    let path = temp("round-trip");
+    let path = TempDir::holding("preview.shard");
     let a = rig();
     a.session.add_track(true).unwrap();
     a.session.save(&path).unwrap();
@@ -71,7 +66,6 @@ fn the_choice_is_saved_and_reopened_and_is_no_undo_step() {
     b.session.save(&path).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains(".preview"), "Label wrote a value");
-    std::fs::remove_dir_all(path.parent().unwrap()).ok();
 }
 
 #[test]

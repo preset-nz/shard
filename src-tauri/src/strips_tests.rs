@@ -2,6 +2,7 @@
 //! channel's strip, and what is heard of it through the audio callback's own
 //! hand-offs.
 
+use crate::temp_dir::TempDir;
 use shard_dsp::{fx, Engine, Tap};
 
 use crate::session::{PatchPlay, PlayMode};
@@ -227,8 +228,7 @@ fn effects_arriving_while_playing_are_never_heard_dry() {
         let time = add(&r, t, "delay", "time");
         r.session.set_param(&time, 500.0).unwrap();
     }
-    let dir = std::env::temp_dir().join(format!("shard-strips-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let file = dir.join("wet.shard");
     r.session.save(&file).unwrap();
     for tap in [Tap::Voice(0), Tap::Voice(1), Tap::Kit(0)] {
@@ -241,7 +241,6 @@ fn effects_arriving_while_playing_are_never_heard_dry() {
         // Past the 5 ms the channel takes to fade out.
         assert_eq!(peak(&after[BLOCK * 4..]), 0.0, "{tap:?}");
     }
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
