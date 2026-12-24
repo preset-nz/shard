@@ -143,7 +143,9 @@ pub(crate) fn read_order(kind: Kind) -> &'static [&'static str] {
         Kind::Chorus => &["type", "rate", "depth", "voices", "spread", "lowcut", "eq"],
         Kind::Overtone => &["sub", "octave", "fifth", "tone"],
         Kind::Flanger => &["manual", "rate", "depth", "feedback"],
-        Kind::Wear => &["wow", "flutter", "unstable", "dropouts", "dull"],
+        Kind::Wear => &[
+            "wow", "speed", "flutter", "unstable", "snag", "dropouts", "dull",
+        ],
         Kind::Delay => &["time", "feedback", "tone", "pingpong"],
         Kind::Echo => &["time", "feedback", "tone", "wobble", "grit"],
         Kind::Rise => &["time", "feedback", "shift", "wobble", "tone"],
@@ -206,10 +208,12 @@ fn read_fx(
         }),
         Kind::Wear => FxParams::Wear(WearParams {
             wow: v(2),
-            flutter: v(3),
-            unstable: v(4),
-            dropouts: v(5),
-            dull: v(6),
+            speed: v(3),
+            flutter: v(4),
+            unstable: v(5),
+            snag: v(6),
+            dropouts: v(7),
+            dull: v(8),
             mix,
         }),
         Kind::Delay => FxParams::Delay(DelayParams {

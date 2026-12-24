@@ -1398,3 +1398,37 @@ fn a_clip_with_a_neighbour_in_the_way_stays_as_long_as_it_was() {
     lengthen(&r, 32);
     assert_eq!(spans(&r), (vec![(0, 1), (1, 2)], 3));
 }
+
+/// Speed and Snag came after sessions with Wear in them were saved: one of
+/// those opens with both at their defaults, where Wear sounds as it did.
+#[test]
+fn a_session_saved_before_wear_had_speed_and_snag_opens_at_their_defaults() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/format-2/drone-three-layers.shard");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("wear.mix") && !text.contains("wear.speed"));
+    let r = rig();
+    let report = r.session.open(&path).unwrap();
+    assert!(report.unknown.is_empty(), "{:?}", report.unknown);
+    let wearing = r
+        .session
+        .patches()
+        .into_iter()
+        .find(|p| {
+            r.session.select_patch(p.id).unwrap();
+            fx::order_of(&r.bank)
+                .as_slice()
+                .iter()
+                .any(|&n| fx::kind_of(n as usize) == fx::Kind::Wear)
+        })
+        .expect("a patch with Wear");
+    r.session.select_patch(wearing.id).unwrap();
+    for n in 0..fx::INSTANCES {
+        if fx::kind_of(n) != fx::Kind::Wear {
+            continue;
+        }
+        assert_eq!(get(&r, &fx::row_id(n, "wear.speed")), 0.4);
+        assert_eq!(get(&r, &fx::row_id(n, "wear.snag")), 0.0);
+    }
+    assert!(!r.session.is_unsaved());
+}

@@ -1725,6 +1725,26 @@ fn a_radio_with_every_control_moving_never_touches_the_allocator() {
 }
 
 #[test]
+fn a_wear_that_snags_never_touches_the_allocator() {
+    // Thirty seconds at full Snag, so several are planned, run and finish
+    // inside the guard, with Speed moving.
+    let mut w = shard_dsp::Wear::new(SR);
+    let ((), caught) = no_alloc(|| {
+        for i in 0..(30.0 * SR) as usize {
+            let p = shard_dsp::WearParams {
+                speed: if i / 48_000 % 2 == 0 { 0.1 } else { 4.0 },
+                snag: 1.0,
+                mix: 1.0,
+                ..Default::default()
+            };
+            black_box(w.process(0.3, -0.3, &p));
+        }
+        w.reset();
+    });
+    assert_eq!(caught, 0, "a snag touched the allocator {caught} time(s)");
+}
+
+#[test]
 fn strips_never_touch_the_allocator() {
     // Every channel's strip filled with a full chain, every row swept, then
     // reordered, placed, removed and emptied, with the transport stopping and
