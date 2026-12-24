@@ -16,7 +16,8 @@ use shard_dsp::arrangement;
 use shard_dsp::rt::{no_alloc, GuardedAlloc};
 use shard_dsp::{
     adsr_curve, Engine, EnvSpec, Event, Generator, Globals, GrainSpawn, KitParams, LfoSpec, Mix,
-    ModSet, ParamBank, Reading, Schedule, Shape, StepParams, Tap, Taper, KITS, PARAMS, VOICES,
+    ModSet, ParamBank, Reading, Schedule, Shape, StepParams, Tap, Taper, CHANNELS, KITS, PARAMS,
+    VOICES,
 };
 
 #[global_allocator]
@@ -1721,4 +1722,131 @@ fn a_radio_with_every_control_moving_never_touches_the_allocator() {
         caught, 0,
         "the radio touched the allocator {caught} time(s)"
     );
+}
+
+#[test]
+fn strips_never_touch_the_allocator() {
+    // Every channel's strip filled with a full chain, every row swept, then
+    // reordered, placed, removed and emptied, with the transport stopping and
+    // starting. The banks are written out here, off the audio thread.
+    let mut e = Engine::new(SR, 256);
+    for v in 0..VOICES {
+        e.set_voice_source(v, tone(48_000));
+        e.set_voice_active(v, true);
+    }
+    for k in 0..KITS {
+        e.standard_kit_lanes(k);
+        e.set_kit_active(k, true);
+        e.set_kit(
+            k,
+            Default::default(),
+            KitParams {
+                on: true,
+                ..Default::default()
+            },
+        );
+    }
+    let bank = ParamBank::new();
+    bank.set_by_id("material.gain", 0.2);
+    let strips: [ParamBank; CHANNELS] = std::array::from_fn(|_| ParamBank::new());
+    // Sixteen effects from a different place in the pool on each, so every
+    // instance runs somewhere.
+    let fill = |turn: usize| {
+        for (c, strip) in strips.iter().enumerate() {
+            let mut order = shard_dsp::fx::Order::EMPTY;
+            for k in 0..shard_dsp::fx::ORDER_LEN {
+                order.push((c * 3 + k + turn) % shard_dsp::fx::INSTANCES);
+            }
+            shard_dsp::fx::set_order(strip, &order);
+        }
+    };
+    let steps = StepParams {
+        on: true,
+        tempo_bpm: 240.0,
+        pattern: 0x1111,
+        ..Default::default()
+    };
+    let mut out = vec![0.0f32; 512];
+    let mut run = |e: &mut Engine| {
+        for (c, strip) in strips.iter().enumerate() {
+            e.set_strip(c, strip);
+        }
+        e.set_steps(steps);
+        e.process_block(&mut out, &bank);
+    };
+    let quietly = |what: &str, f: &mut dyn FnMut()| {
+        let ((), caught) = no_alloc(f);
+        assert_eq!(caught, 0, "{what} touched the allocator {caught} time(s)");
+    };
+
+    fill(0);
+    e.set_tap(Some(Tap::Kit(0)));
+    quietly("filling and starting strips", &mut || {
+        for c in 0..CHANNELS {
+            e.set_strip_active(c, true);
+        }
+        // Stopped, then playing.
+        for _ in 0..20 {
+            run(&mut e);
+        }
+        e.set_playing(true);
+        for _ in 0..100 {
+            run(&mut e);
+        }
+    });
+    for block in 0..60 {
+        for (c, strip) in strips.iter().enumerate() {
+            for (i, p) in strip.defs().iter().enumerate() {
+                if !shard_dsp::fx::is_order_row(p.id) {
+                    let t = ((block * (i + 3) + c) % 97) as f32 / 96.0;
+                    strip.set_normalised(p.id, t);
+                }
+            }
+        }
+        quietly("swept strips", &mut || run(&mut e));
+    }
+    // Reordered: the same effects, one place along.
+    fill(1);
+    quietly("reordering", &mut || {
+        for _ in 0..100 {
+            run(&mut e);
+        }
+    });
+    fill(17);
+    quietly("placing and removing", &mut || {
+        for (c, strip) in strips.iter().enumerate() {
+            e.place_strip(c, strip);
+        }
+        for _ in 0..50 {
+            run(&mut e);
+        }
+        for c in 0..CHANNELS {
+            e.set_strip_active(c, false);
+        }
+        for k in 0..KITS {
+            e.set_kit_active(k, false);
+        }
+        for _ in 0..50 {
+            run(&mut e);
+        }
+        e.set_playing(false);
+        e.set_playing(true);
+        for c in 0..CHANNELS {
+            e.set_strip_active(c, true);
+        }
+        for _ in 0..50 {
+            run(&mut e);
+        }
+    });
+    let empty = ParamBank::new();
+    let mut out_b = vec![0.0f32; 512];
+    quietly("emptying", &mut || {
+        for c in 0..CHANNELS {
+            e.set_strip(c, &empty);
+        }
+        for _ in 0..300 {
+            e.process_block(&mut out_b, &bank);
+        }
+    });
+    assert!((0..CHANNELS).all(|c| !e.strip_running(c)));
 }
