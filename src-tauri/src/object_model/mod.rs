@@ -36,6 +36,13 @@
 //!   file saved before it opens unchanged: rhizome makes a category a file
 //!   lacks. Only LFOs live here; a mod envelope fires on its patch's notes.
 //!
+//! **A track's effects** (epic 65) are `insert-<kind>` children of a `track`
+//! or `drums` node, listed in its order `chain`, first to run first: the
+//! palette's kinds again under a second name, with the kind's own keys. The
+//! name is for Shards from before them: one keeps an `insert-reverb` it
+//! doesn't know, but a `reverb` under a track would make it refuse every edit
+//! and save.
+//!
 //! **A value's key is its parameter id,** less any `arrangement.` prefix, so
 //! `params.rs` stays the one place ids are written. An effect's keys are its
 //! kind's (`chorus.mix`); which pool instance a node plays is decided when the
@@ -76,6 +83,8 @@ mod compile;
 #[cfg(test)]
 mod compile_tests;
 pub mod generate;
+#[cfg(test)]
+mod insert_tests;
 pub mod notes;
 #[cfg(test)]
 mod tests;
@@ -105,7 +114,7 @@ pub fn regions_value(regions: &[crate::materials::Region]) -> Value {
 pub use compile::{
     arrangement_node, as_f32, compile, global_lfos, home, instance_of, lanes, locate, patch_node,
     patches, patches_in, played_by, read_tracker, to_value, track_patch, tracks, write_values,
-    Home, PatchPlan, Plan,
+    Home, PatchPlan, Plan, TRACK_PREFIX,
 };
 
 pub const EXTENSION: &str = "shard";
@@ -137,8 +146,11 @@ pub const LFO: &str = "lfo";
 pub const MOD_ENV: &str = "mod-env";
 pub const SAMPLE: &str = "sample";
 
-/// The order of a patch's or the arrangement's effects.
+/// The order of a patch's, the arrangement's or a track's effects.
 pub const CHAIN: &str = "chain";
+/// What a track's effect's kind starts with: `insert-reverb` is a track's
+/// reverb (epic 65).
+pub const INSERT_PREFIX: &str = "insert-";
 /// The order of a patch's LFOs and mod envelopes, and of the global LFOs.
 pub const MODULATORS: &str = "modulators";
 /// The order of the arrangement's tracks.
@@ -380,6 +392,9 @@ pub enum Role {
     Generator,
     /// Shapes sound: its switch, then Mix.
     Effect,
+    /// An effect of a track's own (`insert-*`): an effect's rows and words,
+    /// under a track's name for it. No page, menu entry or presets.
+    Insert,
     /// A node with settings and no switch: tape, the output, the patch itself.
     Fixed,
     /// What a link follows: an LFO or a mod envelope.
@@ -623,6 +638,9 @@ fn links_hold(node: &Node<'_>) -> std::result::Result<(), String> {
     let bindings = node.bindings();
     if bindings.is_empty() {
         return Ok(());
+    }
+    if is_insert(node) {
+        return Err("a track's effects can't follow a modulator yet".into());
     }
     if is_modulator(node) {
         return Err(format!("a {} can't follow a modulator", node.type_name()));
@@ -875,6 +893,24 @@ fn is_effect(node: &Node<'_>) -> bool {
     Fx::from_name(node.type_name()).is_some()
 }
 
+/// The kind a track's effect of `kind` is in the tree and the file.
+pub fn insert_type(kind: Fx) -> String {
+    format!("{INSERT_PREFIX}{}", kind.name())
+}
+
+/// The palette kind a node of type `type_name` plays, as a patch's or the
+/// arrangement's effect (`reverb`) or a track's (`insert-reverb`).
+pub fn effect_kind(type_name: &str) -> Option<Fx> {
+    Fx::from_name(type_name.strip_prefix(INSERT_PREFIX).unwrap_or(type_name))
+}
+
+/// What belongs in a track's chain. By name alone, so that a kind a later
+/// Shard adds, which this one keeps as it is, doesn't get the track's every
+/// edit refused.
+fn is_insert(node: &Node<'_>) -> bool {
+    node.type_name().starts_with(INSERT_PREFIX)
+}
+
 /// Whether a node is an effect in a chain.
 pub fn is_effect_node(node: &Node<'_>) -> bool {
     is_effect(node)
@@ -1059,6 +1095,15 @@ pub fn kinds() -> Vec<KindDecl> {
             false,
             Some(fx::COPIES),
         );
+        // The same kind as a track has it.
+        let t = NodeType::new(&insert_type(kind)).in_categories(&[ARRANGEMENTS]);
+        let t = words_from_switch(with_rows(t, &rows), &rows, "insert");
+        push(
+            checked(t, Under::AnyTrack, none),
+            Role::Insert,
+            false,
+            Some(fx::COPIES),
+        );
     }
 
     // Modulators, the sources a link follows. An LFO lives in a patch, or in
@@ -1218,6 +1263,8 @@ pub fn kinds() -> Vec<KindDecl> {
     push(
         checked(t, Under::Arrangement, |n| {
             duck_holds(n)?;
+            order_holds(n, CHAIN, is_insert)?;
+            chain_fits(n)?;
             match n.resolve(TRACK_PATCH) {
                 Some(p) if p.type_name() != PATCH => {
                     Err(format!("a track plays a patch, not {}", p.path()))
@@ -1287,6 +1334,8 @@ pub fn kinds() -> Vec<KindDecl> {
     push(
         checked(t, Under::Arrangement, |n| {
             duck_holds(n)?;
+            order_holds(n, CHAIN, is_insert)?;
+            chain_fits(n)?;
             order_holds(n, LANES, |c| c.type_name() == LANE)?;
             if n.order(LANES).len() > MAX_LANES {
                 return Err(format!("a kit holds at most {MAX_LANES} lanes"));
@@ -1675,7 +1724,8 @@ pub trait ShardEdit {
     /// as a new patch's material does. Made, a generator is present but its
     /// switch is its default; Add Generator switches it on.
     fn section(&mut self, patch: NodeId, kind: &str) -> Result<NodeId>;
-    /// An effect at the end of `owner`'s chain, a patch's or the arrangement's.
+    /// An effect at the end of `owner`'s chain: a patch's, the arrangement's
+    /// or a track's, where it is the kind's `insert-*`.
     fn add_effect(&mut self, owner: NodeId, kind: Fx) -> Result<NodeId>;
     fn add_lfo(&mut self, patch: NodeId) -> Result<NodeId>;
     /// A global LFO, at the end of the globals' order.
@@ -1953,7 +2003,12 @@ impl ShardEdit for Edit<'_> {
     }
 
     fn add_effect(&mut self, owner: NodeId, kind: Fx) -> Result<NodeId> {
-        let node = self.add_unique(owner, kind.name(), kind.name())?;
+        let name = if self.at(owner).is_some_and(|o| is_track(&o)) {
+            insert_type(kind)
+        } else {
+            kind.name().to_string()
+        };
+        let node = self.add_unique(owner, &name, &name)?;
         self.append_to_order(owner, CHAIN, node)?;
         Ok(node)
     }

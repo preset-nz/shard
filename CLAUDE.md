@@ -137,6 +137,14 @@ borrowed from `params.rs` so the two cannot drift. It reaches the engine
 through `Engine::set_arrangement`, once a block, and the patch preview hears
 the patch without it.
 
+**A track's own effects** (epic 65) are `insert-<kind>` nodes in the order
+`chain` of a `track` or `drums` node, made by the palette's loop, so a new
+kind gets both names. The second name is what older Shards need: they keep an
+unknown `insert-reverb`, and refuse every edit for a `reverb` under a track.
+Their rows are `track.fx.…`, the selected track's (`object_model::home`), and
+`Plan::track_values` holds each track's. They have no page, menu entry or
+presets of their own. Nothing plays them yet.
+
 **Every switchable node follows one pattern, by role.**
 - Its switch is `<node>.on`, drawn in the section header.
 - A **generator** makes sound, and its first row after the switch is

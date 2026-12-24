@@ -10,15 +10,18 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rhizome_pom::{Document, MemoryStore};
-use shard_lib::object_model::Shard;
+use shard_lib::object_model::{Shard, INSERT_PREFIX};
 
 fn main() -> ExitCode {
     let check = std::env::args().any(|a| a == "--check");
     let doc = Document::<Shard>::new(MemoryStore::default()).expect("Shard's model builds");
     let mut schema = doc.tree().registry().schema();
     // rhizome-pom's own `preset` node is bookkeeping for saved presets, not
-    // something a person adds; it carries no words and gets no page.
-    schema.types.retain(|t| t.name != "preset");
+    // something a person adds; it carries no words and gets no page. Nor do a
+    // track's effects (`insert-*`): the effect's page is theirs.
+    schema
+        .types
+        .retain(|t| t.name != "preset" && !t.name.starts_with(INSERT_PREFIX));
     let schema = preset_docs::Catalogue::from(&schema);
 
     let dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/nodes"));
