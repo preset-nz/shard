@@ -240,7 +240,8 @@ struct NoteClock {
     /// Counts triggers, so the modulation envelopes can tell a new note.
     id: u32,
     /// A trigger waiting for the next block, which has the bank to latch
-    /// from: the transport starting, or a pass restarted offline.
+    /// from: the transport starting, a voice waking, or a pass restarted
+    /// offline. A voice following its steps rests instead.
     pending: bool,
     /// Each envelope's shape as it last was, and where a new note's attack
     /// climbs from, so a retrigger mid-release does not click.
@@ -258,6 +259,15 @@ impl NoteClock {
         self.end = end;
         self.id = self.id.wrapping_add(1);
         self.amp_from = self.amp_shape;
+    }
+
+    /// No note: one that had already ended, so nothing of an earlier one
+    /// carries on. `id` stays, since nothing was triggered.
+    fn rest(&mut self) {
+        self.age = 0.0;
+        self.gate = 0.0;
+        self.released = 0.0;
+        self.end = 0.0;
     }
 }
 
@@ -403,6 +413,9 @@ pub(crate) struct Voice {
     pass_len: f32,
     /// The note clock; see `NoteClock`.
     note: NoteClock,
+    /// Set by a block that rested the note under the steps, for its first
+    /// frame: the fades close at once unless a step lands there.
+    resting: bool,
     /// Under Hold, the generators fall to an exact zero once the note has
     /// ended, whether or not the Envelope node is on.
     note_fade: Ramp,
@@ -595,6 +608,7 @@ impl Voice {
                 r.set_time(BYPASS_MS, sample_rate);
                 r
             },
+            resting: false,
             alone: Alone::Song,
             block,
         }
@@ -1078,9 +1092,15 @@ impl Voice {
         };
         let note_released = note_gate + note_release;
         let note_end = note_released + f64::from(BYPASS_MS) * 0.001 * sr;
-        if self.note.pending {
-            self.note.pending = false;
-            self.note.start(note_gate, note_released, note_end);
+        // Under the steps nothing sounds until a step does, so no note starts
+        // here: only a patch without them starts its own.
+        if core::mem::take(&mut self.note.pending) {
+            if stepped {
+                self.note.rest();
+                self.resting = true;
+            } else {
+                self.note.start(note_gate, note_released, note_end);
+            }
         }
 
         self.block = Block {
@@ -1203,6 +1223,17 @@ impl Voice {
             } else {
                 self.player.rewind();
             }
+        }
+        // Resting with no step on this frame: the fades are closed already,
+        // rather than fading out a note that never was. A step here finds
+        // them as they were, and sounds at once.
+        if core::mem::take(&mut self.resting) && fired.is_none() {
+            self.fades.note_gate.set(0.0);
+            if length == Length::Hold {
+                self.note_fade.set(0.0);
+            }
+            self.note.amp_shape = 0.0;
+            self.note.amp_from = 0.0;
         }
         let p = &mut b.p;
         p.position = self.smooth.position.process(target.position);
