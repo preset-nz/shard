@@ -6,7 +6,7 @@ use shard_dsp::duck::{Duck, Key};
 use shard_dsp::fx::{self, Kind};
 use shard_dsp::kit::{KitParams, KitPattern};
 use shard_dsp::steps::StepParams;
-use shard_dsp::{Engine, Mix, ParamBank, Tap, CHANNELS, VOICES};
+use shard_dsp::{Alone, Engine, Mix, ParamBank, Tap, CHANNELS, VOICES};
 
 const SR: f32 = 48_000.0;
 const BLOCK: usize = 256;
@@ -383,8 +383,9 @@ fn one_channel_starts_its_effects_in_a_block() {
     };
     let block = BLOCK * 2;
     let waited = driven(0);
-    assert_eq!(bits(&waited[..2 * block]), bits(&dry[..2 * block]));
-    assert!(waited[2 * block..] != dry[2 * block..], "the third's turn");
+    assert_eq!(peak(&waited[..2 * block]), 0.0, "silent while it waits");
+    assert!(peak(&waited[2 * block..]) > 0.0, "the third's turn");
+    assert!(waited[2 * block..] != dry[2 * block..]);
     // Stopped long enough, all three are ready at Play.
     assert!(driven(3)[..block] != dry[..block]);
 }
@@ -411,4 +412,107 @@ fn two_strips_do_not_wear_together() {
         tapped(&mut e, &bank, 400)
     };
     assert!(of(0) != of(1));
+}
+
+/// A delay wholly wet, so anything heard before its first repeat came
+/// through dry.
+fn wet_delay() -> ParamBank {
+    let bank = strip(&[Kind::Delay], 1.0);
+    let n = fx::order_of(&bank).as_slice()[0] as usize;
+    assert!(bank.set_by_id(&fx::row_id(n, "delay.time"), 500.0));
+    bank
+}
+
+/// Every channel sounding, with a wet delay on each when `put_on`.
+fn twelve(put_on: bool) -> (Engine, ParamBank) {
+    let (mut e, bank) = engine(&(0..VOICES).collect::<Vec<_>>(), true);
+    for k in 0..CHANNELS - VOICES {
+        e.standard_kit_lanes(k);
+        e.set_kit(k, KitPattern::default(), KitParams::default());
+        e.set_kit_active(k, true);
+    }
+    if put_on {
+        let wet = wet_delay();
+        for c in 0..CHANNELS {
+            put(&mut e, c, &wet);
+        }
+    }
+    (e, bank)
+}
+
+fn tap_of(c: usize) -> Tap {
+    if c < VOICES {
+        Tap::Voice(c)
+    } else {
+        Tap::Kit(c - VOICES)
+    }
+}
+
+/// Under the delay's first repeat: 400 ms of blocks.
+const BEFORE_REPEAT: usize = 75;
+
+#[test]
+fn play_is_never_dry_however_soon_it_comes() {
+    for c in 0..CHANNELS {
+        // Prepared for one, some and all channels before Play, then again
+        // after a Stop.
+        for stopped in [0, 3, CHANNELS] {
+            let (mut e, bank) = twelve(true);
+            e.set_tap(Some(tap_of(c)));
+            for again in [false, true] {
+                run(&mut e, &bank, stopped);
+                e.set_playing(true);
+                let first = tapped(&mut e, &bank, BEFORE_REPEAT);
+                assert_eq!(peak(&first), 0.0, "channel {c}, {stopped} stopped, {again}");
+                run(&mut e, &bank, 40);
+                e.set_playing(false);
+            }
+        }
+    }
+}
+
+#[test]
+fn effects_arriving_while_playing_fade_the_channel_out_and_stay_wet() {
+    // Kits are silent with no hits, so only the voices say anything here.
+    for c in 0..VOICES {
+        let (mut e, bank) = twelve(false);
+        e.set_tap(Some(tap_of(c)));
+        e.set_playing(true);
+        assert!(peak(&tapped(&mut e, &bank, 100)) > 0.1);
+        let wet = wet_delay();
+        for c in 0..CHANNELS {
+            e.place_strip(c, &wet);
+            e.set_strip_active(c, true);
+        }
+        let after = tapped(&mut e, &bank, BEFORE_REPEAT);
+        // `DUCK_MS` out, and silent from there.
+        let out = (SR * 0.006) as usize * 2;
+        assert_eq!(peak(&after[out..]), 0.0, "channel {c}");
+        let step = after
+            .chunks(2)
+            .zip(after.chunks(2).skip(1))
+            .fold(0.0f32, |m, (a, b)| m.max((a[0] - b[0]).abs()));
+        assert!(step < 0.05, "channel {c} stepped by {step}");
+    }
+}
+
+#[test]
+fn the_song_waits_out_a_tracks_long_echo() {
+    // A note, its repeats 900 ms apart and a song of one bar, two seconds: after the
+    // song's end the repeats are further apart than the engine's own quiet,
+    // which would stop the transport between two of them.
+    let (mut e, bank) = engine(&[0], false);
+    let delay = strip(&[Kind::Delay], 1.0);
+    let n = fx::order_of(&delay).as_slice()[0] as usize;
+    assert!(delay.set_by_id(&fx::row_id(n, "delay.time"), 900.0));
+    put(&mut e, 0, &delay);
+    e.set_alone(Alone::Song);
+    e.set_song_end(Some(16));
+    e.set_playing(true);
+    // The voice is parked before the song ends.
+    run(&mut e, &bank, 40);
+    e.set_voice_active(0, false);
+    // To 2.56 s: past the end by more than the engine's own quiet.
+    run(&mut e, &bank, 440);
+    assert!(e.playing(), "stopped between two repeats");
 }

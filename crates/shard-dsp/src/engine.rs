@@ -661,6 +661,13 @@ impl Engine {
         self.strips[c].live()
     }
 
+    /// Whether any strip has effects still to start, one channel a block.
+    /// They start while the transport is stopped, so an offline render runs
+    /// stopped blocks until this is false.
+    pub fn strips_starting(&self) -> bool {
+        self.strips.iter().any(Strip::starting)
+    }
+
     /// Whether channel `c`'s fader and gate are carrying a strip's sound.
     fn strip_sounding(&self, c: usize) -> bool {
         self.playing && self.strips[c].sounding()
@@ -1140,6 +1147,7 @@ impl Engine {
             // not have to.
             if let Some(s) = self.strips.iter_mut().find(|s| s.starting()) {
                 s.begin_block(&mut true);
+                s.settle();
             }
             return;
         }
@@ -1408,9 +1416,18 @@ impl Engine {
             self.voices[i].end_block();
         }
 
-        // The song's end: stopped the same way, once the tail has died.
+        // The song's end: stopped the same way, once the tail has died. A
+        // track's echo is silent between its repeats, so while a strip runs
+        // the quiet has to outlast the longest gap, as a strip's own ring does.
+        let gap = self
+            .strips
+            .iter()
+            .filter(|s| s.live())
+            .map(Strip::gap)
+            .max();
         if self.tail > 0
-            && (self.quiet as f32 >= TAIL_QUIET_SECONDS * self.sample_rate
+            && (self.quiet as f32
+                >= TAIL_QUIET_SECONDS * self.sample_rate + gap.unwrap_or(0) as f32
                 || self.tail as f32 >= TAIL_MAX_SECONDS * self.sample_rate)
         {
             self.set_playing(false);

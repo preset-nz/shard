@@ -637,6 +637,19 @@ impl Chain {
         self.gain.reset(p.gain);
     }
 
+    /// Every effect running lands where `p` has it, with no fade: in, or gone.
+    /// For a chain nothing has been heard through yet, which would otherwise
+    /// cross from dry to wet in the open.
+    pub fn settle(&mut self, p: &ChainParams) {
+        for &n in self.run.as_slice() {
+            let n = n as usize;
+            let named = if p.order.contains(n) { 1.0 } else { 0.0 };
+            self.named[n] = named;
+            self.inst[n].presence.set(named);
+            self.inst[n].on.set(p.inst[n].on);
+        }
+    }
+
     /// The chain has gone quiet: swap to the new order. Effects that were
     /// leaving keep going, after the new order, so their fades finish; being
     /// silent, the swap itself is not heard.

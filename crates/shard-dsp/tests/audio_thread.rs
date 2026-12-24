@@ -1857,6 +1857,19 @@ fn strips_never_touch_the_allocator() {
         for _ in 0..50 {
             run(&mut e);
         }
+        // Play a block or three after Stop, while the channels are still
+        // taking turns to start their effects.
+        for stopped in 1..4 {
+            e.set_playing(false);
+            for _ in 0..stopped {
+                run(&mut e);
+                std::hint::black_box(e.strips_starting());
+            }
+            e.set_playing(true);
+            for _ in 0..20 {
+                run(&mut e);
+            }
+        }
     });
     let empty = ParamBank::new();
     let mut out_b = vec![0.0f32; 512];

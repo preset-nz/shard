@@ -12,7 +12,7 @@
 //! from the Dark Time over MIDI, which arrives in this process.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::Manager;
@@ -24,7 +24,7 @@ use shard_dsp::params::{ParamDef, Taper, Unit, PARAMS};
 use shard_dsp::rt::{self, BlockTimer};
 use shard_dsp::{
     Alone, Engine, Generator, Globals, GrainLog, GrainSpawn, Mix, ModSet, ParamBank, Schedule,
-    KITS, VOICES,
+    CHANNELS, KITS, VOICES,
 };
 
 mod agent;
@@ -78,6 +78,8 @@ mod section_tests;
 #[cfg(test)]
 mod sketch;
 mod source;
+#[cfg(test)]
+mod strips_tests;
 mod tracker;
 #[cfg(test)]
 mod tracks_tests;
@@ -111,6 +113,8 @@ pub struct Audio {
     /// The arrangement's values: its chain over the tracks and the limiter.
     /// Read by the audio thread once a block.
     arrangement: Arc<ParamBank>,
+    /// The selected track's effect rows, as the session writes them.
+    track: Arc<ParamBank>,
     /// Every voice's feed, from the session to the audio thread.
     voices: Arc<Voices>,
     /// Every parameter as the voice playing the current patch last heard it,
@@ -417,6 +421,35 @@ fn get_heard(state: tauri::State<'_, Audio>) -> Vec<f32> {
 #[tauri::command]
 fn set_param(state: tauri::State<'_, Audio>, id: String, value: f32) -> Result<(), String> {
     state.session.set_param(&id, value)
+}
+
+/// A track's effect rows, as `param_defs` gives the patch's: the chain's
+/// rows, ids under `track.`, meaning the selected track's.
+#[tauri::command]
+fn track_defs() -> Vec<ParamInfo> {
+    static IDS: LazyLock<Vec<String>> = LazyLock::new(|| {
+        track_rows()
+            .map(|i| format!("{}{}", object_model::TRACK_PREFIX, PARAMS[i].id))
+            .collect()
+    });
+    let mut all = infos(&PARAMS[..]);
+    let mut at = 0..;
+    all.retain(|_| at.next().is_some_and(|i| PARAMS[i].id.starts_with("fx.")));
+    for (info, id) in all.iter_mut().zip(IDS.iter()) {
+        info.id = id;
+    }
+    all
+}
+
+/// Where a track's rows are in `PARAMS`.
+fn track_rows() -> impl Iterator<Item = usize> {
+    (0..PARAMS.len()).filter(|i| PARAMS[*i].id.starts_with("fx."))
+}
+
+/// The selected track's values, indexed as `track_defs`.
+#[tauri::command]
+fn get_track(state: tauri::State<'_, Audio>) -> Vec<f32> {
+    track_rows().map(|i| state.track.get(i)).collect()
 }
 
 #[tauri::command]
@@ -2453,6 +2486,8 @@ pub(crate) struct Held {
     /// Each voice's `VoiceFeed::placed` as last seen, and each kit's.
     placed: [u32; VOICES],
     kit_placed: [u32; KITS],
+    /// Each channel's `StripFeed::placed`, the voices' then the kits'.
+    strip_placed: [u32; CHANNELS],
     /// The lanes each kit gave back.
     lanes: [session::LaneSlots; KITS],
 }
@@ -2467,6 +2502,7 @@ impl Held {
             globals: None,
             placed: [0; VOICES],
             kit_placed: [0; KITS],
+            strip_placed: [0; CHANNELS],
             lanes: Default::default(),
         }
     }
@@ -2566,6 +2602,7 @@ pub(crate) fn hand_over(
         engine.set_voice_readings(i, player, grain);
         engine.set_voice_gain(i, feed.gain());
         engine.set_voice_duck(i, feed.duck.load());
+        hand_strip(engine, i, &feed.strip, &mut held.strip_placed[i]);
         // Mute and solo: a press lands on the next bar; a track arriving on
         // the voice brings its switches at once. Before the switch, so a
         // voice wakes with its gate where its track has it.
@@ -2628,6 +2665,8 @@ pub(crate) fn hand_over(
         engine.set_kit_gain(k, feed.gain());
         engine.set_kit_duck(k, feed.duck.load());
         engine.set_kit_key(k, feed.key());
+        let c = VOICES + k;
+        hand_strip(engine, c, &feed.strip, &mut held.strip_placed[c]);
         let placed = feed.placed.load(Ordering::Acquire);
         let mix = Mix::from_bits(feed.mix.load(Ordering::Acquire));
         if placed != held.kit_placed[k] {
@@ -2652,6 +2691,19 @@ pub(crate) fn hand_over(
         engine.seek(step);
     }
     engine.set_arrangement(arrangement, false);
+}
+
+/// Channel `c`'s effects, before its voice or kit is switched, so it wakes on
+/// them. A track that has just arrived is placed rather than set.
+fn hand_strip(engine: &mut Engine, c: usize, feed: &session::StripFeed, seen: &mut u32) {
+    let placed = feed.placed.load(Ordering::Acquire);
+    if placed != *seen {
+        *seen = placed;
+        engine.place_strip(c, &feed.bank);
+    } else {
+        engine.set_strip(c, &feed.bank);
+    }
+    engine.set_strip_active(c, feed.on.load(Ordering::Acquire));
 }
 
 /// One block of every voice into `out`, what the voice playing the current
@@ -2924,10 +2976,12 @@ fn build_audio() -> Result<Audio, String> {
     // lists it, so nothing sounds that the pool does not show (Georg,
     // 2026-09-15).
     let drone = Arc::new(source::startup_drone(sample_rate));
+    let track = Arc::new(ParamBank::new());
     let session = session::Session::new(
         session::Feeds {
             bank: Arc::clone(&bank),
             arrangement: Arc::clone(&arrangement),
+            track: Arc::clone(&track),
             voices: Arc::clone(&voices),
         },
         drone,
@@ -2938,6 +2992,7 @@ fn build_audio() -> Result<Audio, String> {
         session: Arc::new(session),
         bank,
         arrangement,
+        track,
         voices,
         heard,
         peak,
@@ -3058,6 +3113,8 @@ pub fn run() {
             node_categories,
             get_params,
             set_param,
+            track_defs,
+            get_track,
             arrangement_defs,
             get_arrangement,
             set_arrangement_param,
