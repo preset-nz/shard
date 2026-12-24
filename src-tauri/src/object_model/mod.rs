@@ -750,7 +750,10 @@ fn order_holds(
     belongs: impl Fn(&Node<'_>) -> bool,
 ) -> std::result::Result<(), String> {
     let listed = node.order(order);
-    if let Some(stray) = listed.iter().find(|n| !belongs(n)) {
+    // A kind this Shard doesn't know may be a later one's that does belong
+    // here. It is kept, so it mustn't get the owner's every edit refused.
+    let known = |n: &Node<'_>| n.node_type().is_some();
+    if let Some(stray) = listed.iter().find(|n| known(n) && !belongs(n)) {
         return Err(format!("{} can't be in {order}", stray.path()));
     }
     if let Some(missing) = node

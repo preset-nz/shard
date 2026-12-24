@@ -323,3 +323,51 @@ fn a_kind_this_shard_does_not_know_stays_and_stops_nothing() {
     assert!(tree.serialise().contains("insert-later"));
     assert_eq!(tree.at(DRUM_PATH).unwrap().order(CHAIN).len(), 3);
 }
+
+/// The same in a patch's chain and the arrangement's, whose effects have no
+/// prefix to be told by. A kind this Shard does know is still refused there.
+#[test]
+fn an_unknown_effect_in_any_chain_stops_no_edit() {
+    let mut doc = new_session();
+    let patch = patches(doc.tree())[0].id();
+    let arrangement = arrangement_node(doc.tree()).unwrap().id();
+    for owner in [patch, arrangement] {
+        add(&mut doc, owner, Fx::Drive);
+        add(&mut doc, owner, Fx::Reverb);
+    }
+    let text = doc
+        .tree()
+        .serialise()
+        .replace("\"type\": \"drive\"", "\"type\": \"later\"");
+    let (mut tree, _, issues) = load_tree(&text);
+    assert_eq!(issues, 2, "one in each chain");
+    for owner in [patch, arrangement] {
+        let before = tree.get(owner).unwrap().order(CHAIN).len();
+        let added = tree
+            .edit("Add", |tx| tx.add_effect(owner, Fx::Delay))
+            .unwrap()
+            .0;
+        let mut order: Vec<NodeId> = tree
+            .get(owner)
+            .unwrap()
+            .order(CHAIN)
+            .iter()
+            .map(|n| n.id())
+            .collect();
+        assert_eq!(order.len(), before + 1, "the unknown one keeps its place");
+        order.rotate_right(1);
+        tree.edit("Move", |tx| tx.set_order(owner, CHAIN, order))
+            .unwrap();
+        assert_eq!(tree.get(owner).unwrap().order(CHAIN)[0].id(), added);
+        assert!(tree
+            .get(owner)
+            .unwrap()
+            .order(CHAIN)
+            .iter()
+            .any(|n| n.type_name() == "later"));
+    }
+    let lfo = tree.edit("Add", |tx| tx.add_lfo(patch)).unwrap().0;
+    assert!(tree
+        .edit("Misplace", |tx| tx.set_order(patch, CHAIN, vec![lfo]))
+        .is_err());
+}
