@@ -233,12 +233,24 @@ fn each_name_lives_only_where_it_belongs() {
             .is_err(),
         "an effect outside the chain is refused"
     );
-    // No link yet: story f's.
+    // A link only from a global LFO, and only onto a number the effect has.
     let reverb = add(&mut doc, track, Fx::Reverb);
-    let (lfo, _) = doc.edit("Add LFO", |tx| tx.add_global_lfo()).unwrap();
-    assert!(doc
-        .edit("Link", |tx| tx.link(reverb, "reverb.mix", lfo, 0.0, 1.0))
-        .is_err());
+    let patch = id(&doc, "/patches/patch");
+    let arrangement = id(&doc, "/arrangements/arrangement");
+    let own = doc.edit("Add LFO", |tx| tx.add_lfo(patch)).unwrap().0;
+    let global = doc.edit("Add LFO", |tx| tx.add_global_lfo()).unwrap().0;
+    let master = add(&mut doc, arrangement, Fx::Reverb);
+    for (target, key, source) in [
+        (reverb, "reverb.mix", own),
+        (reverb, "reverb.on", global),
+        (reverb, "delay.mix", global),
+        (master, "reverb.mix", global),
+    ] {
+        let r = doc.edit("Link", |tx| tx.link(target, key, source, 0.0, 1.0));
+        assert!(r.is_err(), "{key}");
+    }
+    doc.edit("Link", |tx| tx.link(reverb, "reverb.mix", global, 0.0, 1.0))
+        .unwrap();
 }
 
 #[test]

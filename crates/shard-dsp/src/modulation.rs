@@ -25,7 +25,8 @@
 //! voice's set is swapped in when its own patch changes, so copies would
 //! drift apart. A voice's set names a global by id (`link_global`) and reads
 //! its value through `follow`, once a block, before anything reads a
-//! parameter. A global is not salted, so a smooth random one wanders the same
+//! parameter. A track's own effects follow them the same way (`strip.rs`).
+//! A global is not salted, so a smooth random one wanders the same
 //! way for every patch. Envelopes are never global: one fires on its patch's
 //! notes, and a global one would have none.
 //!
@@ -596,6 +597,11 @@ impl ModSet {
         };
         self.put_link(slot, Source::Global(i), lo, hi);
         Ok(())
+    }
+
+    /// Whether any row follows anything.
+    pub fn has_links(&self) -> bool {
+        self.links.iter().any(Option::is_some)
     }
 
     /// Once per block, after the engine has advanced its globals and before

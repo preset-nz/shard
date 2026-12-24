@@ -11,8 +11,15 @@
 //! The strip's life is the track's, not the voice's: a voice switched out to
 //! have its material swapped keeps its strip running. `set_active` says
 //! whether there is a track.
+//!
+//! **Its rows can follow global LFOs**, and nothing else: a track has no
+//! modulators of its own. The links are a `ModSet` with no LFOs in it, swapped
+//! in as a voice's is, and `follow` reads the values through it once a block,
+//! after the globals have moved. They are the track's too, so another track
+//! landing drops them (`place`) until its own are handed in.
 
 use crate::chain::{Chain, ChainParams, ChainSlots, FxParams, BYPASS_MS, DUCK_MS};
+use crate::modulation::{Globals, ModSet};
 use crate::params::{index_of, ParamBank, PARAMS};
 use crate::smooth::Ramp;
 
@@ -22,15 +29,13 @@ pub(crate) fn slots() -> ChainSlots {
     ChainSlots::resolve(|id| index_of(id).unwrap_or_else(|| panic!("missing row: {id}")))
 }
 
-/// One block's values from `bank`. Every row as the hand set it: no LFO moves
-/// a strip yet.
-fn read(slots: &ChainSlots, bank: &ParamBank) -> ChainParams {
-    debug_assert_eq!(bank.defs().len(), PARAMS.len(), "a patch-shaped bank");
-    ChainParams::read(slots, |s| bank.get(s), |s| bank.get(s))
-}
-
 pub(crate) struct Strip {
     chain: Chain,
+    /// The track's values as the hand set them, indexed as `PARAMS`, and its
+    /// links to global LFOs, which count only while `linked`.
+    hand: Box<[f32]>,
+    mods: ModSet,
+    linked: bool,
     /// The values it runs on.
     now: ChainParams,
     /// Another track's values, waiting for the old one's sound to fade out.
@@ -85,6 +90,9 @@ impl Strip {
         fade.set_time(DUCK_MS, sample_rate);
         Self {
             chain: Chain::new(sample_rate, &PARAMS, s, salt),
+            hand: PARAMS.iter().map(|p| p.default).collect(),
+            mods: ModSet::empty(),
+            linked: false,
             now: ChainParams::read(s, |i| PARAMS[i].default, |i| PARAMS[i].default),
             next: None,
             active: false,
@@ -128,10 +136,60 @@ impl Strip {
     /// The track's values, once a block. While another track's are waiting,
     /// these are its.
     pub fn set(&mut self, s: &ChainSlots, bank: &ParamBank) {
-        let p = read(s, bank);
+        self.take(bank);
+        self.resolve(s);
+    }
+
+    /// `bank`'s values as the hand's.
+    fn take(&mut self, bank: &ParamBank) {
+        debug_assert_eq!(bank.defs().len(), PARAMS.len(), "a patch-shaped bank");
+        for (slot, v) in self.hand.iter_mut().enumerate() {
+            *v = bank.get(slot);
+        }
+    }
+
+    /// The hand's values, bent by the links.
+    fn read(&self, s: &ChainSlots) -> ChainParams {
+        ChainParams::read(s, |i| self.heard(i, self.hand[i]), |i| self.hand[i])
+    }
+
+    /// What the strip plays for row `slot` when the hand has it at `base`.
+    #[inline]
+    pub fn heard(&self, slot: usize, base: f32) -> f32 {
+        if self.linked {
+            self.mods.apply(slot, base)
+        } else {
+            base
+        }
+    }
+
+    /// The values to run on, read again: those of the track waiting, if one
+    /// is, and the leaving one's stay where they were.
+    fn resolve(&mut self, s: &ChainSlots) {
+        let p = self.read(s);
         match &mut self.next {
             Some(next) => *next = p,
             None => self.now = p,
+        }
+    }
+
+    /// Swap in the track's links and hand back the old set, to be dropped
+    /// anywhere but here. After `place`, which drops the last track's.
+    pub fn set_modulation(&mut self, s: &ChainSlots, mut next: ModSet) -> ModSet {
+        next.inherit(&self.mods);
+        self.linked = next.has_links();
+        let old = std::mem::replace(&mut self.mods, next);
+        self.resolve(s);
+        old
+    }
+
+    /// Once a block, after the global LFOs have moved and before
+    /// `begin_block`: the linked rows where the globals now have them.
+    #[inline]
+    pub fn follow(&mut self, s: &ChainSlots, globals: &Globals) {
+        if self.linked {
+            self.mods.follow(globals);
+            self.resolve(s);
         }
     }
 
@@ -140,7 +198,9 @@ impl Strip {
     /// channel playing dry when the new track brings effects. `playing` is
     /// whether anything can be heard to fade.
     pub fn place(&mut self, s: &ChainSlots, bank: &ParamBank, playing: bool) {
-        let p = read(s, bank);
+        self.linked = false;
+        self.take(bank);
+        let p = self.read(s);
         if playing && (self.sounding() || !p.order.is_empty()) {
             self.next = Some(p);
             self.fade.set_time(DUCK_MS, self.sample_rate);

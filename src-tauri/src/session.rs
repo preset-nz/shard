@@ -108,7 +108,7 @@ use crate::clips::{
 };
 use crate::mapping::MapRef;
 use crate::materials::{self, Pool, Wires, DRONE_NAME};
-use crate::modulation::{self, Modulation, Refused};
+use crate::modulation::{self, Links, Modulation, Refused};
 use crate::notes::{self, NoteEdit};
 use crate::object_model::{
     self as om, arrangement_node, home, instance_of, locate, patch_node, to_value, Home, Plan,
@@ -145,6 +145,11 @@ pub struct StripFeed {
     /// Counts the tracks that have arrived on the channel: when it moves, the
     /// strip fades what the last one left and forgets it.
     pub placed: AtomicU32,
+    /// The track's links to the global LFOs waiting for the audio thread,
+    /// with the `placed` count of the track they are for, so one track's
+    /// never move another's effects. And the set it gave back.
+    pub mod_swap: Mutex<Option<(u32, ModSet)>>,
+    pub mod_retired: Mutex<Option<ModSet>>,
 }
 
 impl StripFeed {
@@ -153,6 +158,8 @@ impl StripFeed {
             bank: ParamBank::new(),
             on: AtomicBool::new(false),
             placed: AtomicU32::new(0),
+            mod_swap: Mutex::new(None),
+            mod_retired: Mutex::new(None),
         }
     }
 }
@@ -329,6 +336,9 @@ pub struct Voices {
     /// The voice playing the current patch, whose heard values, playhead and
     /// grains the patch view shows, or `NO_VOICE`.
     pub shown: AtomicUsize,
+    /// The channel of the selected track, whose effects' heard values its
+    /// card shows, or `NO_VOICE`.
+    pub shown_strip: AtomicUsize,
     /// The global LFOs waiting for the audio thread, and the set it gave
     /// back. One pair for the engine, not one per voice.
     pub globals_swap: Mutex<Option<Globals>>,
@@ -347,6 +357,7 @@ impl Voices {
             seek: AtomicU64::new(NO_STEP),
             alone: AtomicU8::new(Alone::Song.bits()),
             shown: AtomicUsize::new(NO_VOICE),
+            shown_strip: AtomicUsize::new(NO_VOICE),
             globals_swap: Mutex::new(None),
             globals_retired: Mutex::new(None),
         }
@@ -405,6 +416,10 @@ impl Voices {
             drop(lock(&k.schedule_swap));
             drop(lock(&k.schedule_retired));
         }
+        for s in self.strips() {
+            drop(lock(&s.mod_swap));
+            drop(lock(&s.mod_retired));
+        }
         drop(lock(&self.globals_swap));
         drop(lock(&self.globals_retired));
     }
@@ -422,7 +437,23 @@ impl Voices {
             drop(std::mem::take(&mut *lock(&k.lane_retired)));
             drop(lock(&k.schedule_retired).take());
         }
+        for s in self.strips() {
+            drop(lock(&s.mod_retired).take());
+        }
         drop(lock(&self.globals_retired).take());
+    }
+
+    /// Every channel's strip feed, the voices' then the kits'.
+    pub fn strips(&self) -> impl Iterator<Item = &StripFeed> {
+        self.voice
+            .iter()
+            .map(|f| &f.strip)
+            .chain(self.kits.iter().map(|f| &f.strip))
+    }
+
+    /// The selected track's channel, if it is heard.
+    pub fn shown_strip(&self) -> Option<usize> {
+        Some(self.shown_strip.load(Ordering::Acquire)).filter(|c| *c < CHANNELS)
     }
 
     /// The voice the patch view follows, if one plays the current patch.
@@ -623,12 +654,13 @@ struct Sent {
     strips: [StripSent; CHANNELS],
 }
 
-/// The track whose effects a channel's strip was last handed, and their
-/// values. Both stay when the track goes: its strip rings out with them.
+/// The track whose effects a channel's strip was last handed, their values
+/// and their links. All stay when the track goes: its strip rings out with them.
 #[derive(Default)]
 struct StripSent {
     track: Option<NodeId>,
     values: Vec<f32>,
+    links: Links,
 }
 
 /// What a load could not take as written. Surfaced rather than logged, because
@@ -1142,24 +1174,42 @@ impl Session {
             }
         }
         let voices = &self.feeds.voices;
-        let strips = voices
-            .voice
+        let shown = on
             .iter()
-            .map(|f| &f.strip)
-            .chain(voices.kits.iter().map(|f| &f.strip));
-        for ((feed, was), place) in strips.zip(&mut sent.strips).zip(on) {
+            .position(|p| p.is_some() && *p == sent.selected_track);
+        for ((feed, was), place) in voices.strips().zip(&mut sent.strips).zip(on) {
             // A new or opened document's nodes are not the last one's.
             if all {
                 *was = StripSent::default();
             }
-            let track = place.and_then(|p| Some((*sent.tracks.get(p)?, plan.track_values.get(p)?)));
-            let Some((node, values)) = track else {
+            let track = place.and_then(|p| {
+                Some((
+                    *sent.tracks.get(p)?,
+                    plan.track_values.get(p)?,
+                    plan.track_links.get(p)?,
+                ))
+            });
+            let Some((node, values, links)) = track else {
                 feed.on.store(false, Ordering::Release);
                 continue;
             };
+            let arrives = all || was.track != Some(node);
+            // A new track's links before it, marked as its own: the engine
+            // drops the last track's as it lands and takes these with it.
+            if arrives || was.links != *links {
+                let placed = feed.placed.load(Ordering::Acquire);
+                let set = Modulation {
+                    links: links.clone(),
+                    ..Default::default()
+                }
+                .build(&plan.globals)
+                .0;
+                *lock(&feed.mod_swap) = Some((placed.wrapping_add(u32::from(arrives)), set));
+                was.links.clone_from(links);
+            }
             // Before the values, so the engine never takes another track's as
             // this one's edit.
-            if all || was.track != Some(node) {
+            if arrives {
                 feed.placed.fetch_add(1, Ordering::AcqRel);
                 was.track = Some(node);
                 was.values.clear();
@@ -1170,6 +1220,9 @@ impl Session {
             }
             feed.on.store(true, Ordering::Release);
         }
+        voices
+            .shown_strip
+            .store(shown.unwrap_or(NO_VOICE), Ordering::Release);
         match sent.selected_track.and_then(|t| plan.track_values.get(t)) {
             Some(values) => om::write_values(values, &self.feeds.track),
             None => {
@@ -2387,6 +2440,19 @@ impl Session {
         (sent.plan.modulation.clone(), sent.plan.refused())
     }
 
+    /// The selected track's links to the global LFOs, under `track.` ids.
+    pub fn track_links(&self) -> Links {
+        let sent = lock(&self.sent);
+        let links = sent
+            .selected_track
+            .and_then(|t| sent.plan.track_links.get(t));
+        links
+            .into_iter()
+            .flatten()
+            .map(|(id, link)| (format!("{}{id}", om::TRACK_PREFIX), *link))
+            .collect()
+    }
+
     /// The global LFOs, in their order.
     pub fn globals(&self) -> Vec<modulation::LfoRecord> {
         lock(&self.sent).plan.globals.clone()
@@ -2580,21 +2646,40 @@ impl Session {
         }
     }
 
-    /// The patch parameter `id` follows modulator `source`, from `lo` to `hi`
-    /// of its range, replacing whatever it followed.
-    pub fn link_param(&self, id: &str, source: u64, lo: f32, hi: f32) -> Result<(), String> {
+    /// The node and key a link onto parameter `id` lands on: the current
+    /// patch's, or the selected track's for a `track.` id.
+    fn link_home(&self, id: &str) -> Result<(Home, String), String> {
         if id.starts_with(arrangement::PREFIX) {
             return Err(format!(
                 "{id} is the arrangement's and can't follow a modulator"
             ));
         }
-        let (target, key) = self
-            .read(|d| home(d.tree(), self.current(), None, id))
-            .ok_or_else(|| format!("there is no parameter called {id}"))?;
+        let track = self.selected_track();
+        self.read(|d| home(d.tree(), self.current(), track, id))
+            .ok_or_else(|| format!("there is no parameter called {id}"))
+    }
+
+    /// Parameter `id`, the current patch's or the selected track's, follows
+    /// modulator `source`, from `lo` to `hi` of its range, replacing whatever
+    /// it followed. A track's follows only a global LFO.
+    pub fn link_param(&self, id: &str, source: u64, lo: f32, hi: f32) -> Result<(), String> {
+        let (target, key) = self.link_home(id)?;
         let source = self
             .read(|d| d.projection().node_of(source))
             .ok_or_else(|| format!("there is no LFO or envelope {source} to link to"))?;
-        self.edit("Link a parameter", Some(&format!("link:{id}")), |tx| {
+        let on_track = id.starts_with(om::TRACK_PREFIX);
+        if on_track && !self.is_global(source) {
+            let (patch, name) = self.read(|d| modulator_words(d.tree(), source));
+            return Err(format!(
+                "{name} belongs to {patch}, and a track's effects can follow only a global LFO"
+            ));
+        }
+        // A drag's one step, named by the node as `set_param`'s is.
+        let step = match &target {
+            Home::Node(n) if on_track => format!("link:{n:?}:{id}"),
+            _ => format!("link:{id}"),
+        };
+        self.edit("Link a parameter", Some(&step), |tx| {
             let target = target.node(tx)?;
             unlink(tx, target, &key)?;
             tx.link(target, &key, source, lo.clamp(0.0, 1.0), hi.clamp(0.0, 1.0))
@@ -2602,28 +2687,32 @@ impl Session {
         Ok(())
     }
 
-    /// The patch parameter `id` follows a new LFO (`kind` "lfo") or
-    /// envelope ("envelope"), added to the current patch for it, or a new
-    /// global LFO ("global-lfo"): one undo step, from the link menu.
+    /// Parameter `id` follows a new LFO (`kind` "lfo") or envelope
+    /// ("envelope"), added to the current patch for it, or a new global LFO
+    /// ("global-lfo"), the only one a track's can: one undo step, from the
+    /// link menu.
     pub fn link_new(&self, id: &str, kind: &str, lo: f32, hi: f32) -> Result<(), String> {
-        if id.starts_with(arrangement::PREFIX) {
+        let (target, key) = self.link_home(id)?;
+        type Add = fn(&mut Edit<'_>, NodeId) -> rhizome_core::Result<NodeId>;
+        let (label, own): (_, Option<Add>) = match kind {
+            "lfo" => ("Link to a new LFO", Some(new_lfo)),
+            "envelope" => ("Link to a new envelope", Some(new_envelope)),
+            "global-lfo" => ("Link to a new global LFO", None),
+            _ => return Err(format!("there is no kind of modulator called {kind}")),
+        };
+        if own.is_some() && id.starts_with(om::TRACK_PREFIX) {
             return Err(format!(
-                "{id} is the arrangement's and can't follow a modulator"
+                "a new {kind} would belong to a patch, and a track's effects can follow only a global LFO"
             ));
         }
-        let (target, key) = self
-            .read(|d| home(d.tree(), self.current(), None, id))
-            .ok_or_else(|| format!("there is no parameter called {id}"))?;
-        let (label, add): (_, fn(&mut Edit<'_>, NodeId) -> rhizome_core::Result<NodeId>) =
-            match kind {
-                "lfo" => ("Link to a new LFO", new_lfo),
-                "envelope" => ("Link to a new envelope", new_envelope),
-                "global-lfo" => ("Link to a new global LFO", |tx, _| new_global_lfo(tx)),
-                _ => return Err(format!("there is no kind of modulator called {kind}")),
-            };
-        let patch = self.owner("patch")?;
+        let own = own
+            .map(|add| Ok::<_, String>((add, self.owner("patch")?)))
+            .transpose()?;
         self.edit(label, None, |tx| {
-            let source = add(tx, patch)?;
+            let source = match own {
+                Some((add, patch)) => add(tx, patch)?,
+                None => new_global_lfo(tx)?,
+            };
             let target = target.node(tx)?;
             unlink(tx, target, &key)?;
             tx.link(target, &key, source, lo.clamp(0.0, 1.0), hi.clamp(0.0, 1.0))
@@ -3860,7 +3949,34 @@ fn count(tx: &Edit<'_>, patch: NodeId, kind: &str) -> usize {
     })
 }
 
-/// Takes every link off `key` on `target`.
+/// The patch modulator `node` lives in and its own name, quoted, for a
+/// refusal.
+fn modulator_words(tree: &rhizome_core::Tree, node: NodeId) -> (String, String) {
+    let found = tree.get(node);
+    let label = found.as_ref().and_then(|n| {
+        let key = if n.type_name() == om::LFO {
+            "lfo.label"
+        } else {
+            "mod-env.label"
+        };
+        match n.value(key) {
+            Some(Value::Text(s)) => Some(s),
+            _ => None,
+        }
+    });
+    let patch = found.as_ref().and_then(|n| n.parent()).map(|p| p.id());
+    (
+        patch.map_or_else(
+            || "a patch".into(),
+            |p| format!("the patch \u{201c}{}\u{201d}", display_name(tree, p)),
+        ),
+        format!(
+            "\u{201c}{}\u{201d}",
+            label.unwrap_or_else(|| "This modulator".into())
+        ),
+    )
+}
+
 /// A new LFO in `patch`, named "LFO n".
 fn new_lfo(tx: &mut Edit<'_>, patch: NodeId) -> rhizome_core::Result<NodeId> {
     let lfo = tx.add_lfo(patch)?;
@@ -3892,6 +4008,7 @@ fn new_envelope(tx: &mut Edit<'_>, patch: NodeId) -> rhizome_core::Result<NodeId
     Ok(env)
 }
 
+/// Takes every link off `key` on `target`.
 fn unlink(tx: &mut Edit<'_>, target: NodeId, key: &str) -> rhizome_core::Result<()> {
     let sources: Vec<NodeId> = tx
         .at(target)

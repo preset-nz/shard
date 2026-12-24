@@ -32,7 +32,8 @@
 //!   one through its reference `<kind>.source`.
 //! - `/globals/<lfo>`: the global LFOs (roadmap row 43), listed in the
 //!   category's order `modulators`. Any patch's parameter may link one, and
-//!   every patch that does follows the same LFO. A category of its own, so a
+//!   every patch that does follows the same LFO; so may a track's effect,
+//!   which follows nothing else. A category of its own, so a
 //!   file saved before it opens unchanged: rhizome makes a category a file
 //!   lacks. Only LFOs live here; a mod envelope fires on its patch's notes.
 //!
@@ -632,15 +633,13 @@ pub fn is_global(node: &Node<'_>) -> bool {
 /// Links onto a node: each onto a continuous parameter (a set of choices
 /// can't follow a modulator, as `LinkError::Stepped` says, and a modulator's
 /// own settings are not parameters), at most one per value, and only from a
-/// modulator of the node's own patch or a global LFO. The arrangement's
-/// nodes follow nothing yet, globals included.
+/// modulator of the node's own patch or a global LFO. A track's effects
+/// follow only a global LFO, since a track has no modulators; the
+/// arrangement's own nodes follow nothing yet, globals included.
 fn links_hold(node: &Node<'_>) -> std::result::Result<(), String> {
     let bindings = node.bindings();
     if bindings.is_empty() {
         return Ok(());
-    }
-    if is_insert(node) {
-        return Err("a track's effects can't follow a modulator yet".into());
     }
     if is_modulator(node) {
         return Err(format!("a {} can't follow a modulator", node.type_name()));
@@ -658,8 +657,7 @@ fn links_hold(node: &Node<'_>) -> std::result::Result<(), String> {
             return Err("a link is onto a value, not a slot".into());
         };
         let parameter = PARAMS.iter().any(|p| p.id == key)
-            || Fx::from_name(node.type_name())
-                .is_some_and(|k| k.rows().iter().any(|r| r.id == key));
+            || effect_kind(node.type_name()).is_some_and(|k| k.rows().iter().any(|r| r.id == key));
         if !parameter {
             return Err(format!("{key} is not a parameter a modulator can move"));
         }
@@ -673,6 +671,14 @@ fn links_hold(node: &Node<'_>) -> std::result::Result<(), String> {
             return Err(format!("{key} already follows a modulator"));
         }
         seen.push(key);
+        if is_insert(node) {
+            if !is_global(&b.source) {
+                return Err(format!(
+                    "{key} is on a track's effect, which can follow only a global LFO"
+                ));
+            }
+            continue;
+        }
         let own = patch.is_some() && b.source.parent().map(|p| p.id()) == patch;
         let global = patch.is_some() && is_global(&b.source);
         if !own && !global {

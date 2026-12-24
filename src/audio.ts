@@ -171,6 +171,8 @@ export const TRACK_PREFIX = 'track.';
 export const isTrack = (id: string) => id.startsWith(TRACK_PREFIX);
 export const trackDefs = () => invoke<ParamInfo[]>('track_defs');
 export const getTrack = () => invoke<number[]>('get_track');
+/** The same as its effects last heard them, global LFOs included. */
+export const getTrackHeard = () => invoke<number[]>('get_track_heard');
 
 /** Set a value in whichever table owns it, by its id. A track's rows go with the patch's. */
 export const setParam = (id: string, value: number) =>
@@ -577,12 +579,12 @@ export interface ModulationView {
   lfos: LfoRecord[];
   envelopes: EnvelopeRecord[];
   /**
-   * The global LFOs, beside the patches: any patch's link may follow one,
-   * and every patch that does moves with it. Their ids share the patch's
+   * The global LFOs, beside the patches: any patch's link, or a track's
+   * effect, may follow one, and all that do move together. Their ids share the patch's
    * modulators' space.
    */
   globals: LfoRecord[];
-  /** By parameter id. */
+  /** By parameter id: the patch's, and the selected track's under `track.`. */
   links: Record<string, LinkRecord>;
   refused: Refused[];
 }

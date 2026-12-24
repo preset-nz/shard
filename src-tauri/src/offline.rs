@@ -25,6 +25,8 @@ pub struct Offline {
     pub(crate) voices: Arc<Voices>,
     /// What the voice playing the current patch heard, as `render` writes it.
     pub(crate) heard: ParamBank,
+    /// And what the selected track's effects did.
+    pub(crate) track_heard: ParamBank,
 }
 
 impl Offline {
@@ -50,6 +52,7 @@ impl Offline {
             track,
             voices,
             heard: ParamBank::new(),
+            track_heard: ParamBank::new(),
         }
     }
 
@@ -118,7 +121,7 @@ impl Offline {
     /// `lib.rs` makes them, then what `meters` frees collected.
     pub(crate) fn block(&self, e: &mut Engine, out: &mut [f32], held: &mut crate::Held) {
         crate::hand_over(e, &self.voices, &self.arrangement, held);
-        crate::render(e, &self.voices, &self.heard, out);
+        crate::render(e, &self.voices, &self.heard, &self.track_heard, out);
         self.voices.collect_retired();
     }
 

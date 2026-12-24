@@ -27,3 +27,9 @@ A binding from it carries:
 <!-- generated:end -->
 
 ## Using it
+
+Right-click a control and pick an LFO to make the control follow it.
+
+An LFO inside a patch moves that patch's controls. A global LFO sits beside the patches, under **Global**. Controls in any patch can follow it, and so can the effects on any [track](track.md), drums included. Everything that follows it moves in time together.
+
+A control's own setting is kept while it follows an LFO. Remove the LFO and the control goes back to it.

@@ -113,8 +113,8 @@ sample; at rest the dip is exactly 1.0, keep it so.
 
 **Global LFOs** (roadmap row 43) are `lfo` nodes in their own category,
 `/globals`, listed in its order `modulators`: beside the patches, not in one.
-Any patch's row may link one (`links_hold`); the arrangement's rows follow
-nothing yet, and there is no global envelope. The engine holds one `Globals`
+Any patch's row may link one, and any track's effect (`links_hold`); the
+arrangement's rows follow nothing yet, and there is no global envelope. The engine holds one `Globals`
 set, advanced once a block and handed over through `Voices::globals_swap`;
 each voice's `ModSet` reads it by id (`Source::Global`, `ModSet::follow`),
 unsalted, so every patch on a global moves with it. A file saved before
@@ -145,6 +145,9 @@ Their rows are `track.fx.…`, the selected track's (`object_model::home`), and
 `Plan::track_values` holds each track's. They have no page, menu entry or
 presets of their own. The session hands each channel its track's chain
 (`Session::hand_strips`, `lib.rs::hand_strip`), in alone mode none.
+They follow global LFOs only: a strip has its own `ModSet`, tagged with the
+channel's `placed` count so a track's links never land on another track.
+Name a link by the track's node, since `track.` ids are the same on every track.
 In the window they are on the selected track's card in the inspector
 (`TrackEffects.tsx`); `chainLevel.ts` says which chain the Effect menu and
 Backspace act on.
