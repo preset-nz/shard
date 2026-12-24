@@ -38,8 +38,8 @@ export function shapeLabel(name: string): string {
  * `compact` folds it to its name, rate and shape, for the Linked block under a
  * node; the name opens the full editor.
  *
- * A global LFO (`global`) is edited the same way. Every patch that links it
- * follows the edit; `linked` counts only the current patch's links.
+ * A global LFO (`global`) is edited the same way. Every patch and track that
+ * links it follows the edit; `linked` counts only the current patch's links.
  */
 export function LfoEditor({
   lfo,
@@ -183,7 +183,7 @@ export function LfoEditor({
         {linked === 0
           ? `Nothing ${global ? 'in this patch ' : ''}follows it yet. Right-click a parameter to link it.`
           : `${linked} parameter${linked === 1 ? '' : 's'} ${global ? 'in this patch ' : ''}follow${linked === 1 ? 's' : ''} it.`}
-        {global && ' Every patch that links it moves with it.'}
+        {global && ' Every patch and track that links it moves with it.'}
       </p>
     </section>
   );

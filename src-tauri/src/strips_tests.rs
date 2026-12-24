@@ -14,7 +14,7 @@ const HALF: usize = 94;
 
 /// A new session with two melody tracks on one patch and its drums track:
 /// places 0, 1 (the drums) and 2, on voice 0, kit 0 and voice 1.
-fn two_on_one_patch() -> Rig {
+pub(crate) fn two_on_one_patch() -> Rig {
     let r = rig();
     r.session.add_track(false).unwrap();
     let first = r.session.tracker().tracks[0].patch.unwrap();
@@ -40,7 +40,7 @@ fn sound(r: &Rig) {
 
 /// Gives track `t` an effect at full Mix, leaving it selected. Answers the
 /// id of its `row`.
-fn add(r: &Rig, t: usize, kind: &str, row: &str) -> String {
+pub(crate) fn add(r: &Rig, t: usize, kind: &str, row: &str) -> String {
     r.session.select_track(t).unwrap();
     let n = r.session.fx_add("track", kind).unwrap();
     let id = |row: &str| format!("track.{}", fx::row_id(n, &format!("{kind}.{row}")));
@@ -49,15 +49,15 @@ fn add(r: &Rig, t: usize, kind: &str, row: &str) -> String {
 }
 
 /// The session in an engine of its own, block by block.
-struct Live<'r> {
+pub(crate) struct Live<'r> {
     r: &'r Rig,
-    e: Engine,
+    pub(crate) e: Engine,
     held: crate::Held,
     out: [f32; BLOCK * 2],
 }
 
 impl<'r> Live<'r> {
-    fn new(r: &'r Rig, tap: Tap) -> Self {
+    pub(crate) fn new(r: &'r Rig, tap: Tap) -> Self {
         let mut e = Engine::new(SR, 128);
         e.set_tap(Some(tap));
         Self {
@@ -69,7 +69,7 @@ impl<'r> Live<'r> {
     }
 
     /// `blocks` blocks: what was tapped.
-    fn run(&mut self, blocks: usize) -> Vec<f32> {
+    pub(crate) fn run(&mut self, blocks: usize) -> Vec<f32> {
         let mut all = Vec::with_capacity(blocks * BLOCK * 2);
         for _ in 0..blocks {
             self.r.block(&mut self.e, &mut self.out, &mut self.held);
@@ -79,7 +79,7 @@ impl<'r> Live<'r> {
     }
 
     /// Stopped until every strip has started, then playing.
-    fn play(&mut self) {
+    pub(crate) fn play(&mut self) {
         self.run(1);
         while self.e.strips_starting() {
             self.run(1);
@@ -89,17 +89,17 @@ impl<'r> Live<'r> {
 }
 
 /// `blocks` of one channel, from stopped.
-fn tapped(r: &Rig, tap: Tap, blocks: usize) -> Vec<f32> {
+pub(crate) fn tapped(r: &Rig, tap: Tap, blocks: usize) -> Vec<f32> {
     let mut live = Live::new(r, tap);
     live.play();
     live.run(blocks)
 }
 
-fn peak(x: &[f32]) -> f32 {
+pub(crate) fn peak(x: &[f32]) -> f32 {
     x.iter().fold(0.0, |m, s| m.max(s.abs()))
 }
 
-fn bits(x: &[f32]) -> Vec<u32> {
+pub(crate) fn bits(x: &[f32]) -> Vec<u32> {
     x.iter().map(|s| s.to_bits()).collect()
 }
 

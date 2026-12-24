@@ -655,6 +655,20 @@ impl Engine {
         self.strips[c].place(&self.strip_slots, bank, self.playing);
     }
 
+    /// Swap in channel `c`'s links to the global LFOs and hand back the old
+    /// set, as `set_voice_modulation` does. `place_strip` drops the links of
+    /// the track that left, so a new track's come after it.
+    pub fn set_strip_modulation(&mut self, c: usize, next: ModSet) -> ModSet {
+        self.strips[c].set_modulation(&self.strip_slots, next)
+    }
+
+    /// `publish_voice_heard` for channel `c`'s strip, which reads `bank`.
+    pub fn publish_strip_heard(&self, c: usize, bank: &ParamBank, heard: &ParamBank) {
+        for slot in 0..crate::params::PARAMS.len() {
+            heard.set(slot, self.strips[c].heard(slot, bank.get(slot)));
+        }
+    }
+
     /// Whether channel `c`'s strip is being run: it has effects, and a track
     /// or a tail.
     pub fn strip_running(&self, c: usize) -> bool {
@@ -1172,8 +1186,11 @@ impl Engine {
             }
         }
         let frames = out.len() / 2;
-        // The global LFOs move once, before any voice reads them.
+        // The global LFOs move once, before any voice or strip reads them.
         self.globals.advance(frames, self.sample_rate);
+        for s in self.strips.iter_mut() {
+            s.follow(&self.strip_slots, &self.globals);
+        }
         // The voices that play this block. One that goes idle does so at
         // the end of a block, so this holds for every frame of it.
         let mut live = [0usize; VOICES];

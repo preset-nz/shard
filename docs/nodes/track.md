@@ -35,6 +35,8 @@ Select the track. At the foot of its card, under **Effects**, press **+** and pi
 - With a row selected, the **Effect** menu has **Move Earlier** (Opt+Up), **Move Later** (Opt+Down) and **Remove Effect**. Effects run from the first to the last.
 - A track takes up to sixteen, and two of each kind.
 
+A control on a track's effect can follow a global [LFO](lfo.md). Right-click it and pick one, or **New global LFO**. Two tracks that follow the same LFO move together. The LFOs and envelopes inside a patch can't reach a track's effects.
+
 The track's effects come after the patch and before ducking, mute, solo and the fader. So muting a track silences its reverb too, and a ducked track takes its echoes down with it.
 
 Stop cuts a track's tails off. When the loop goes round, they ring on into the start. A take recorded from a track includes its effects. In the Patch view the patch plays on its own, without any track's effects.

@@ -6,7 +6,7 @@
 use std::sync::atomic::Ordering;
 
 use shard_dsp::rt::no_alloc;
-use shard_dsp::{Engine, VOICES};
+use shard_dsp::{fx, Engine, VOICES};
 
 use crate::patch_tests::worst_jump;
 use crate::session::AUDITION;
@@ -478,6 +478,23 @@ fn the_callbacks_hand_offs_stay_off_the_allocator_with_every_track() {
     while r.session.tracker().drums().count() < shard_dsp::KITS {
         r.session.add_track(true).unwrap();
     }
+    // An effect on each, for a global LFO to move (epic 65).
+    let count = r.session.track_count();
+    for t in 0..count {
+        r.session.select_track(t).unwrap();
+        r.session.fx_add("track", "chorus").unwrap();
+    }
+    let mix = format!(
+        "track.{}",
+        fx::row_id(
+            fx::POOL
+                .iter()
+                .position(|p| *p == (fx::Kind::Chorus, 0))
+                .unwrap(),
+            "chorus.mix"
+        )
+    );
+    let track_heard = shard_dsp::ParamBank::new();
     let drone = r.session.pool().materials[0].id;
     let mut e = Engine::new(48_000.0, 128);
     e.set_voice_active(0, false);
@@ -508,6 +525,12 @@ fn the_callbacks_hand_offs_stay_off_the_allocator_with_every_track() {
                 .session
                 .link_new("fm.index", "global-lfo", 0.0, 0.3)
                 .unwrap(),
+            // A track's effect on it too, another track's each time.
+            23 => {
+                r.session.select_track(block / 50 * 3 % count).unwrap();
+                let g = r.session.globals()[0].id;
+                r.session.link_param(&mix, g, 0.1, 0.9).unwrap();
+            }
             24 => {
                 let mut g = r.session.globals()[0].clone();
                 g.rate = 1.0 + (block % 7) as f32;
@@ -546,7 +569,7 @@ fn the_callbacks_hand_offs_stay_off_the_allocator_with_every_track() {
         }
         let ((), caught) = no_alloc(|| {
             crate::hand_over(&mut e, &r.voices, &r.arrangement, &mut held);
-            crate::render(&mut e, &r.voices, &r.heard, &mut out);
+            crate::render(&mut e, &r.voices, &r.heard, &track_heard, &mut out);
         });
         assert_eq!(
             caught, 0,

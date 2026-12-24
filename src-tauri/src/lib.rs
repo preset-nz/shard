@@ -79,6 +79,8 @@ mod section_tests;
 mod sketch;
 mod source;
 #[cfg(test)]
+mod strip_links_tests;
+#[cfg(test)]
 mod strips_tests;
 mod tracker;
 #[cfg(test)]
@@ -121,6 +123,8 @@ pub struct Audio {
     /// LFOs included. Written by the audio thread once a block; the bank
     /// above stays the hand's.
     heard: Arc<ParamBank>,
+    /// The same for the selected track's effects, indexed as `PARAMS`.
+    track_heard: Arc<ParamBank>,
     /// Peak since the UI last asked, as f32 bits. Written by the audio thread.
     peak: Arc<AtomicU32>,
     /// The lowest limiter gain since the UI last asked, as f32 bits.
@@ -260,6 +264,7 @@ pub struct ModulationView {
     /// The global LFOs, which any patch's link may follow. Their ids share
     /// the patch's modulators' space, so a link's `source` is one or the other.
     pub globals: Vec<modulation::LfoRecord>,
+    /// The patch's links, and the selected track's under their `track.` ids.
     pub links: modulation::Links,
     pub refused: Vec<modulation::Refused>,
 }
@@ -267,6 +272,7 @@ pub struct ModulationView {
 impl ModulationView {
     fn of(
         doc: &modulation::Modulation,
+        track: modulation::Links,
         globals: Vec<modulation::LfoRecord>,
         refused: Vec<modulation::Refused>,
     ) -> Self {
@@ -274,7 +280,7 @@ impl ModulationView {
             lfos: doc.lfos.clone(),
             envelopes: doc.envelopes.clone(),
             globals,
-            links: doc.links.clone(),
+            links: doc.links.clone().into_iter().chain(track).collect(),
             refused,
         }
     }
@@ -450,6 +456,19 @@ fn track_rows() -> impl Iterator<Item = usize> {
 #[tauri::command]
 fn get_track(state: tauri::State<'_, Audio>) -> Vec<f32> {
     track_rows().map(|i| state.track.get(i)).collect()
+}
+
+/// The selected track's values as its effects last heard them, indexed as
+/// `track_defs`. Differs from `get_track` only where a row follows a global
+/// LFO; the same as it while the track isn't heard.
+#[tauri::command]
+fn get_track_heard(state: tauri::State<'_, Audio>) -> Vec<f32> {
+    let from = if state.voices.shown_strip().is_some() {
+        &state.track_heard
+    } else {
+        &state.track
+    };
+    track_rows().map(|i| from.get(i)).collect()
 }
 
 #[tauri::command]
@@ -780,7 +799,12 @@ fn modulation(state: tauri::State<'_, Audio>) -> ModulationView {
 
 fn modulation_view(state: &Audio) -> ModulationView {
     let (doc, refused) = state.session.modulation();
-    ModulationView::of(&doc, state.session.globals(), refused)
+    ModulationView::of(
+        &doc,
+        state.session.track_links(),
+        state.session.globals(),
+        refused,
+    )
 }
 
 /// Add an LFO. It is last in the answer's `lfos`.
@@ -2477,6 +2501,8 @@ impl Audio {
 pub(crate) struct Held {
     retiring: [SourceSlots; VOICES],
     mods: [Option<ModSet>; VOICES],
+    /// The links each channel's strip gave back, the voices' then the kits'.
+    strip_mods: [Option<ModSet>; CHANNELS],
     /// The schedules the engine gave back, by voice.
     schedules: [Option<Schedule>; VOICES],
     /// And the ones each kit gave back.
@@ -2497,6 +2523,7 @@ impl Held {
         Self {
             retiring: std::array::from_fn(|_| [None, None]),
             mods: std::array::from_fn(|_| None),
+            strip_mods: std::array::from_fn(|_| None),
             schedules: std::array::from_fn(|_| None),
             kit_schedules: std::array::from_fn(|_| None),
             globals: None,
@@ -2602,7 +2629,13 @@ pub(crate) fn hand_over(
         engine.set_voice_readings(i, player, grain);
         engine.set_voice_gain(i, feed.gain());
         engine.set_voice_duck(i, feed.duck.load());
-        hand_strip(engine, i, &feed.strip, &mut held.strip_placed[i]);
+        hand_strip(
+            engine,
+            i,
+            &feed.strip,
+            &mut held.strip_placed[i],
+            &mut held.strip_mods[i],
+        );
         // Mute and solo: a press lands on the next bar; a track arriving on
         // the voice brings its switches at once. Before the switch, so a
         // voice wakes with its gate where its track has it.
@@ -2666,7 +2699,13 @@ pub(crate) fn hand_over(
         engine.set_kit_duck(k, feed.duck.load());
         engine.set_kit_key(k, feed.key());
         let c = VOICES + k;
-        hand_strip(engine, c, &feed.strip, &mut held.strip_placed[c]);
+        hand_strip(
+            engine,
+            c,
+            &feed.strip,
+            &mut held.strip_placed[c],
+            &mut held.strip_mods[c],
+        );
         let placed = feed.placed.load(Ordering::Acquire);
         let mix = Mix::from_bits(feed.mix.load(Ordering::Acquire));
         if placed != held.kit_placed[k] {
@@ -2694,8 +2733,15 @@ pub(crate) fn hand_over(
 }
 
 /// Channel `c`'s effects, before its voice or kit is switched, so it wakes on
-/// them. A track that has just arrived is placed rather than set.
-fn hand_strip(engine: &mut Engine, c: usize, feed: &session::StripFeed, seen: &mut u32) {
+/// them. A track that has just arrived is placed rather than set, which drops
+/// the last one's links; its own come after it, and never before.
+fn hand_strip(
+    engine: &mut Engine,
+    c: usize,
+    feed: &session::StripFeed,
+    seen: &mut u32,
+    given_back: &mut Option<ModSet>,
+) {
     let placed = feed.placed.load(Ordering::Acquire);
     if placed != *seen {
         *seen = placed;
@@ -2703,12 +2749,32 @@ fn hand_strip(engine: &mut Engine, c: usize, feed: &session::StripFeed, seen: &m
     } else {
         engine.set_strip(c, &feed.bank);
     }
+    if let Some(old) = given_back.take() {
+        match feed.mod_retired.try_lock() {
+            Ok(mut slot) if slot.is_none() => *slot = Some(old),
+            _ => *given_back = Some(old),
+        }
+    }
+    if given_back.is_none() {
+        if let Ok(mut pending) = feed.mod_swap.try_lock() {
+            if let Some((_, set)) = pending.take_if(|(of, _)| *of == placed) {
+                *given_back = Some(engine.set_strip_modulation(c, set));
+            }
+        }
+    }
     engine.set_strip_active(c, feed.on.load(Ordering::Acquire));
 }
 
 /// One block of every voice into `out`, what the voice playing the current
-/// patch heard into `heard`, and every voice's applied mix.
-pub(crate) fn render(engine: &mut Engine, voices: &Voices, heard: &ParamBank, out: &mut [f32]) {
+/// patch heard into `heard`, what the selected track's effects did into
+/// `track_heard`, and every voice's applied mix.
+pub(crate) fn render(
+    engine: &mut Engine,
+    voices: &Voices,
+    heard: &ParamBank,
+    track_heard: &ParamBank,
+    out: &mut [f32],
+) {
     let banks: [&ParamBank; VOICES] = std::array::from_fn(|i| &voices.voice[i].bank);
     engine.process_voices(out, &banks);
     for (i, feed) in voices.voice.iter().enumerate() {
@@ -2722,12 +2788,18 @@ pub(crate) fn render(engine: &mut Engine, voices: &Voices, heard: &ParamBank, ou
     if let Some(i) = voices.shown() {
         engine.publish_voice_heard(i, &voices.voice[i].bank, heard);
     }
+    if let Some(c) = voices.shown_strip() {
+        if let Some(feed) = voices.strips().nth(c) {
+            engine.publish_strip_heard(c, &feed.bank, track_heard);
+        }
+    }
 }
 
 fn build_audio() -> Result<Audio, String> {
     let bank = Arc::new(ParamBank::new());
     let arrangement = Arc::new(ParamBank::for_table(arrangement::params()));
     let heard = Arc::new(ParamBank::new());
+    let track_heard = Arc::new(ParamBank::new());
     let voices = Arc::new(Voices::new());
     let peak = Arc::new(AtomicU32::new(0));
     let reduction = Arc::new(AtomicU32::new(1.0f32.to_bits()));
@@ -2752,6 +2824,7 @@ fn build_audio() -> Result<Audio, String> {
     drop(audition.lock());
 
     let audio_heard = Arc::clone(&heard);
+    let audio_track_heard = Arc::clone(&track_heard);
     let audio_voices = Arc::clone(&voices);
     let audio_peak = Arc::clone(&peak);
     let audio_reduction = Arc::clone(&reduction);
@@ -2855,6 +2928,7 @@ fn build_audio() -> Result<Audio, String> {
                                     &mut engine,
                                     &audio_voices,
                                     &audio_heard,
+                                    &audio_track_heard,
                                     &mut scratch[..needed],
                                 );
                                 audio_recorder.after_render(&engine, tap_applied, &mut arm);
@@ -2995,6 +3069,7 @@ fn build_audio() -> Result<Audio, String> {
         track,
         voices,
         heard,
+        track_heard,
         peak,
         reduction,
         grains,
@@ -3202,6 +3277,7 @@ pub fn run() {
             link_new,
             unlink_param,
             get_heard,
+            get_track_heard,
             lfo_limits,
             controllers,
             rename_control,
@@ -3418,8 +3494,13 @@ mod tests {
             )]
             .into(),
         };
-        let view = serde_json::to_value(ModulationView::of(&doc, Vec::new(), Vec::new()))
-            .expect("ModulationView is serialisable");
+        let view = serde_json::to_value(ModulationView::of(
+            &doc,
+            Default::default(),
+            Vec::new(),
+            Vec::new(),
+        ))
+        .expect("ModulationView is serialisable");
         for key in ["lfos", "envelopes", "globals", "links", "refused"] {
             assert!(view.get(key).is_some(), "ModulationView lost `{key}`");
         }

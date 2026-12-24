@@ -1769,6 +1769,7 @@ fn strips_never_touch_the_allocator() {
     let bank = ParamBank::new();
     bank.set_by_id("material.gain", 0.2);
     let strips: [ParamBank; CHANNELS] = std::array::from_fn(|_| ParamBank::new());
+    let heard = ParamBank::new();
     // Sixteen effects from a different place in the pool on each, so every
     // instance runs somewhere.
     let fill = |turn: usize| {
@@ -1871,6 +1872,55 @@ fn strips_never_touch_the_allocator() {
             }
         }
     });
+    // Links to the global LFOs: every float row's, swapped in, followed,
+    // dropped by a track landing and swapped out. The sets are built and
+    // freed out here.
+    let sets = |hi: f32| -> Vec<ModSet> {
+        let one = || {
+            let mut set = ModSet::empty();
+            for p in shard_dsp::params::PARAMS.iter() {
+                if p.id.starts_with("fx.") {
+                    let _ = set.link_global(p.id, 70, 0.1, hi);
+                }
+            }
+            assert!(set.has_links());
+            set
+        };
+        (0..CHANNELS).map(|_| one()).collect()
+    };
+    let mut old: Vec<Option<ModSet>> = (0..CHANNELS).map(|_| None).collect();
+    let mut swap = |e: &mut Engine, sets: Vec<ModSet>, place: bool| {
+        let mut sets: Vec<Option<ModSet>> = sets.into_iter().map(Some).collect();
+        quietly("swapping strips' links", &mut || {
+            for (c, set) in sets.iter_mut().enumerate() {
+                if place {
+                    e.place_strip(c, &strips[c]);
+                }
+                old[c] = set.take().map(|s| e.set_strip_modulation(c, s));
+            }
+            for _ in 0..20 {
+                run(e);
+                for (c, strip) in strips.iter().enumerate() {
+                    e.publish_strip_heard(c, strip, &heard);
+                }
+            }
+        });
+        old.iter_mut().for_each(|o| *o = None);
+    };
+    drop(e.set_globals(Globals::new(&[LfoSpec {
+        id: 70,
+        rate_hz: 3.0,
+        shape: Shape::Sine,
+        phase: 0.0,
+    }])));
+    swap(&mut e, sets(0.9), false);
+    swap(&mut e, sets(0.4), true);
+    swap(
+        &mut e,
+        (0..CHANNELS).map(|_| ModSet::empty()).collect(),
+        false,
+    );
+
     let empty = ParamBank::new();
     let mut out_b = vec![0.0f32; 512];
     quietly("emptying", &mut || {

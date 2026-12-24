@@ -15,7 +15,8 @@
 //!   document's;
 //! - the patch's values, indexed as `PARAMS`, and the arrangement's, indexed
 //!   as `arrangement::params()`, and each track's own effects
-//!   (`track_values`), indexed as `PARAMS`. An effect node plays a pool
+//!   (`track_values`), indexed as `PARAMS`, with their links to the global
+//!   LFOs (`track_links`). An effect node plays a pool
 //!   instance by its place in the chain: the k-th of a kind is copy k, so the
 //!   same tree always compiles to the same ids, which controller maps store;
 //! - the modulators and links as `Modulation` records, built into a `ModSet`
@@ -44,7 +45,7 @@ use super::notes as tree_notes;
 use super::*;
 use crate::materials::{MaterialRecord, Pool, Wires};
 use crate::modulation::{
-    build_globals, EnvelopeRecord, LfoRecord, LinkRecord, Modulation, Refused,
+    build_globals, EnvelopeRecord, LfoRecord, LinkRecord, Links, Modulation, Refused,
 };
 use crate::notes;
 use crate::tracker::{Clip, Duck, Kit, KitLane, Note, PatternPlan, Song, Track, Tracker};
@@ -62,6 +63,9 @@ pub struct Plan {
     /// values, indexed as `PARAMS`, of which only the `fx.*` rows say
     /// anything. A track without effects has an empty order.
     pub track_values: Vec<Vec<f32>>,
+    /// Each track's links onto those rows, by place: ids as in `PARAMS`, each
+    /// following a global LFO.
+    pub track_links: Vec<Links>,
     /// Each drums track's lane nodes, the *k*-th for kit *k*, in the order
     /// its `Kit::lanes` lists them: what the session gives each a slot by.
     pub kit_lanes: Vec<Vec<NodeId>>,
@@ -106,6 +110,7 @@ impl Default for Plan {
             current: None,
             track_patches: Vec::new(),
             track_values: Vec::new(),
+            track_links: Vec::new(),
             kit_lanes: Vec::new(),
             patch: PARAMS.iter().map(|p| p.default).collect(),
             generators: Vec::new(),
@@ -404,15 +409,17 @@ pub fn compile(tree: &Tree, plan: &mut Plan) {
     for (t, patch) in plan.tracker.tracks.iter_mut().zip(&plan.track_patches) {
         t.patch = patch.map(|p| ids.of(p));
     }
-    plan.track_values = tracks(tree)
+    (plan.track_values, plan.track_links) = tracks(tree)
         .into_iter()
         .map(|t| {
+            let chain = Chain::of(Some(t));
             let mut values = Vec::with_capacity(PARAMS.len());
             // No section: the filter and output of a track's bank are never run.
-            fill(&PARAMS, "", &Chain::of(Some(t)), |_| None, &mut values);
-            values
+            fill(&PARAMS, "", &chain, |_| None, &mut values);
+            let inserts = t.children().filter(is_insert);
+            (values, links(inserts, &chain, &mut ids))
         })
-        .collect();
+        .unzip();
     let drums: Vec<Node<'_>> = tracks(tree)
         .into_iter()
         .filter(|t| t.type_name() == DRUMS)
@@ -515,17 +522,28 @@ fn modulation(patch: Node<'_>, chain: &Chain<'_>, ids: &mut Ids<'_>) -> Modulati
             _ => {}
         }
     }
-    for target in std::iter::once(patch).chain(patch.children()) {
+    m.links = links(std::iter::once(patch).chain(patch.children()), chain, ids);
+    m
+}
+
+/// The links onto `targets`, by row. An effect `chain` doesn't play has none.
+fn links<'t>(
+    targets: impl Iterator<Item = Node<'t>>,
+    chain: &Chain<'_>,
+    ids: &mut Ids<'_>,
+) -> Links {
+    let mut links = Links::new();
+    for target in targets {
         let instance = chain.instance_of(target.id());
         for b in target.bindings() {
             let On::Value(key) = b.on else { continue };
             let param = match instance {
                 Some(n) => fx::row_id(n, key),
-                None if Fx::from_name(target.type_name()).is_some() => continue,
+                None if effect_kind(target.type_name()).is_some() => continue,
                 None => key.clone(),
             };
             let end = |k: &str| b.value(k).as_ref().and_then(as_f32).unwrap_or(0.0);
-            m.links.insert(
+            links.insert(
                 param,
                 LinkRecord {
                     source: ids.of(b.source.id()),
@@ -535,7 +553,7 @@ fn modulation(patch: Node<'_>, chain: &Chain<'_>, ids: &mut Ids<'_>) -> Modulati
             );
         }
     }
-    m
+    links
 }
 
 fn lfo_record(node: Node<'_>, ids: &mut Ids<'_>) -> LfoRecord {

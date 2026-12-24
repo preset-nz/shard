@@ -60,6 +60,7 @@ import {
   getParams,
   getTrack,
   getTracker,
+  getTrackHeard,
   globalsOf,
   grainLog,
   isTrack,
@@ -568,13 +569,14 @@ export default function App() {
     const tick = async () => {
       if (!alive) return;
       try {
-        const [m, v, fresh, h, mm, t, a, g] = await Promise.all([
+        const [m, v, fresh, h, mm, t, th, a, g] = await Promise.all([
           readMeters(),
           getParams(),
           grainLog(),
           getHeard(),
           readMappings(),
           getTrack(),
+          getTrackHeard(),
           getArrangement(),
           listGenerators(),
         ]);
@@ -602,9 +604,8 @@ export default function App() {
         }
         const tables = tablesRef.current;
         setValues(valuesById(tables, [v, t, a]));
-        // No LFO moves a track's or an arrangement's row yet, so it is heard
-        // as it is set.
-        setHeard(valuesById(tables, [h, t, a]));
+        // No LFO moves an arrangement's row yet, so it is heard as it is set.
+        setHeard(valuesById(tables, [h, th, a]));
       } catch {
         // A dropped poll is not worth surfacing; the next one will land.
       }
@@ -628,7 +629,10 @@ export default function App() {
       .filter(([k]) => !isTrack(k))
       .map(([k, v]) => `${k}=${v}`)
       .join(','),
-    JSON.stringify(mod),
+    JSON.stringify({
+      ...mod,
+      links: Object.entries(mod.links).filter(([k]) => !isTrack(k)),
+    }),
     JSON.stringify(pool.wires),
     pool.materials.map((m) => `${m.id}:${m.octave}:${m.trim_start}:${m.trim_end}`).join(','),
   ].join('|');
@@ -978,6 +982,18 @@ export default function App() {
     }
   }, []);
 
+  /** The same with nothing edited, so an error on show stays. */
+  const rereadMod = useCallback(
+    () => readModulation().then(setMod, (e) => setError(String(e))),
+    [],
+  );
+  // The links in `mod` include the selected track's, so they are read again
+  // when another is selected, or the tracks have changed under the selection.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: both are triggers; Rust knows the track
+  useEffect(() => {
+    void rereadMod();
+  }, [rereadMod, selectedTrack, tracker]);
+
   // The palette (`design/effect-palette.md`): effects are added, taken out and
   // moved on the patch's, the selected track's or the arrangement's chain.
   // Rust holds the order; the next poll draws it.
@@ -1000,11 +1016,14 @@ export default function App() {
   const removeEffect = useCallback(
     (node: NodeInfo) => {
       if (!node.fx) return;
-      fxRemove(node.layer, node.fx.n).catch((e) => setError(String(e)));
+      // A link's row can change with the chain, so read the links again.
+      fxRemove(node.layer, node.fx.n)
+        .then(rereadMod)
+        .catch((e) => setError(String(e)));
       const now = useSelection.getState().selection;
       if (now?.kind === 'node' && now.id === node.id) clear();
     },
-    [clear],
+    [clear, rereadMod],
   );
   const moveEffect = useCallback(
     (node: NodeInfo, by: number) => {
@@ -1013,6 +1032,7 @@ export default function App() {
       const track = selectedTrackRef.current;
       fxMove(node.layer, fx.n, by)
         .then((n) => {
+          void rereadMod();
           // Passing another of its kind swaps their copies (the k-th of a
           // kind plays copy k), so a selection on either follows its effect.
           if (n === null || n === fx.n) return;
@@ -1025,7 +1045,7 @@ export default function App() {
         })
         .catch((e) => setError(String(e)));
     },
-    [select],
+    [select, rereadMod],
   );
 
   // Undo and redo. Rust steps the document back; the values arrive with the
@@ -1948,9 +1968,10 @@ export default function App() {
   ]);
   useCommands(bindings);
 
-  // How many parameters follow each modulator, for the tree and the editors.
+  // How many of the patch's parameters follow each modulator, for the tree and the editors.
   const linkedCounts = new Map<number, number>();
-  for (const link of Object.values(mod.links)) {
+  for (const [id, link] of Object.entries(mod.links)) {
+    if (isTrack(id)) continue;
     linkedCounts.set(link.source, (linkedCounts.get(link.source) ?? 0) + 1);
   }
   // Every generator type and whether the patch holds it: Rust says, from the
@@ -2344,7 +2365,7 @@ export default function App() {
               <ModulatorTree
                 title="Global"
                 kinds={[{ kind: 'lfo', label: 'global LFO' }]}
-                empty="No global LFOs yet. Add one with +, and any patch can follow it."
+                empty="No global LFOs yet. Add one with +, and any patch or track effect can follow it."
                 modulators={globalsOf(mod)}
                 selected={selectedModulator}
                 linked={linkedCounts}
@@ -2368,7 +2389,7 @@ export default function App() {
                     const now = useSelection.getState().selection;
                     if (now?.kind === 'lfo' && now.id === m.id) clear();
                     setNote(
-                      `Removed ${m.name} and every link that followed it, in every patch. Undo brings them back.`,
+                      `Removed ${m.name} and every link that followed it, in every patch and on every track. Undo brings them back.`,
                     );
                     return view;
                   })
