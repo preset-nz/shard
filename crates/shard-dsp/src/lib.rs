@@ -63,6 +63,7 @@ pub mod shift;
 pub mod smooth;
 pub mod sources;
 pub mod steps;
+mod strip;
 mod voice;
 pub mod wear;
 
@@ -74,7 +75,7 @@ pub use drive::{Drive, DriveParams, DriveType};
 pub use duck::{Duck, DuckBank, Ducker, Key};
 pub use dust::{Dust, DustParams};
 pub use echo::{Echo, EchoParams};
-pub use engine::{Engine, Tap, KITS, TAP_FRAMES, VOICES};
+pub use engine::{Engine, Tap, CHANNELS, KITS, TAP_FRAMES, VOICES};
 pub use envelope::EnvParams;
 pub use filter::{Filter, FilterParams, FilterSlope, FilterType};
 pub use flanger::{Flanger, FlangerParams};
