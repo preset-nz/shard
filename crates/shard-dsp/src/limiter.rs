@@ -60,6 +60,14 @@ impl Limiter {
         self.need.len()
     }
 
+    /// Forgets what is queued and lets the gain go, as if nothing had played.
+    /// The meter keeps its reading.
+    pub fn clear(&mut self) {
+        self.delay.fill(0.0);
+        self.need.fill(1.0);
+        self.gain = 1.0;
+    }
+
     #[inline]
     pub fn process(&mut self, l: f32, r: f32, p: &LimiterParams) -> (f32, f32) {
         let n = self.need.len();
