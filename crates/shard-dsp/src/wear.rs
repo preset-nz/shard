@@ -59,10 +59,12 @@
 //! Dull is a low-pass gate. Two one-pole low-passes in a row (12 dB an
 //! octave) whose cutoff falls from 12 kHz towards 900 Hz as dull rises, and
 //! also follows the input's level: an envelope follower, 5 ms to rise and
-//! 120 ms to fall, reads the input before the delay. Quiet material sits at
-//! the dulled cutoff; a loud hit opens it three quarters of the way back up
-//! the range, so notes arrive bright and then close as they die away. At dull
-//! zero the cutoff stays at 12 kHz whatever the level.
+//! 120 ms to fall, reads the input before the delay, held back only by the
+//! snag's lag, so during a snag the gate still opens with the note that is
+//! heard. Quiet material sits at the dulled cutoff; a loud hit opens it three
+//! quarters of the way back up the range, so notes arrive bright and then
+//! close as they die away. At dull zero the cutoff stays at 12 kHz whatever
+//! the level.
 //!
 //! The wet signal is the delayed, dulled, dropped-out copy, and `mix`
 //! crossfades it with the dry like every other effect's. The delay is a fixed
@@ -581,6 +583,14 @@ impl Wear {
         ((c3 * t + c2) * t + c1) * t + x0
     }
 
+    /// The input `back` whole samples ago. Never between two: that averages
+    /// them, and the follower would read noise as quieter than it is.
+    #[inline]
+    fn past(&self, ch: usize, back: usize) -> f32 {
+        let n = self.frames;
+        self.line[((self.write + n - back) % n) * 2 + ch]
+    }
+
     /// Forgets all audio held in the delay line, the gate and the envelope,
     /// and ends any dropout or snag under way. The drift and the seed carry on.
     pub fn reset(&mut self) {
@@ -638,19 +648,22 @@ impl Wear {
                 self.read_ms = (self.read_ms.0.min(ms), self.read_ms.1.max(ms));
             }
             let delayed = self.tap(ch, ms * ms_to_samples);
+            let heard = self.past(ch, (snag_ms * ms_to_samples) as usize).abs();
 
             let side = &mut self.sides[ch];
             let (gain, dulling) = side.dropout(dropouts, self.sample_rate);
 
             // The follower reads the input, before the delay, so the gate
-            // opens as the note arrives rather than 14 ms after.
-            let x = inputs[ch].abs();
-            let k = if x > side.env {
+            // opens as the note arrives rather than 14 ms after. A snag's lag
+            // it does wait out, or the gate would be closing again by the time
+            // the note is heard. Not wow or flutter: a few ms either way, and
+            // waiting for them would change the sound with Snag off.
+            let k = if heard > side.env {
                 self.attack
             } else {
                 self.release
             };
-            side.env += k * (x - side.env);
+            side.env += k * (heard - side.env);
             if side.env < 1e-12 {
                 side.env = 0.0;
             }
@@ -1122,6 +1135,53 @@ mod tests {
         }
     }
 
+    /// The gate's own contract with `wear_before.rs`: hits and silences, which
+    /// move the follower as a steady tone does not, in mono and with the sides
+    /// unlike each other.
+    #[test]
+    fn with_snag_off_the_gate_is_what_it_was() {
+        for sr in [44_100.0, 48_000.0, 96_000.0] {
+            for dull in [0.1, 0.4, 1.0] {
+                for mono in [true, false] {
+                    let now = WearParams {
+                        dull,
+                        snag: 0.0,
+                        mix: 1.0,
+                        ..WearParams::default()
+                    };
+                    let was = before::WearParams {
+                        wow: now.wow,
+                        flutter: now.flutter,
+                        unstable: now.unstable,
+                        dropouts: now.dropouts,
+                        dull,
+                        mix: now.mix,
+                    };
+                    let mut a = Wear::new(sr);
+                    let mut b = before::Wear::new(sr);
+                    let (mut one, mut two) = (1u32, 2u32);
+                    for i in 0..(3.0 * sr) as usize {
+                        // 30 ms of noise every 200 ms, the right's half a
+                        // hit later.
+                        let t = i as f32 / sr;
+                        let hit = |at: f32| if at % 0.2 < 0.03 { 0.6 } else { 0.0 };
+                        let l = noise(&mut one) * hit(t);
+                        let r = if mono {
+                            l
+                        } else {
+                            noise(&mut two) * hit(t + 0.1)
+                        };
+                        assert_eq!(
+                            a.process(l, r, &now),
+                            b.process(l, r, &was),
+                            "sample {i} at {sr}, dull {dull}, mono {mono}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_faster_wow_bends_no_further() {
         let mut bends = Vec::new();
@@ -1345,6 +1405,92 @@ mod tests {
                 assert!(hi > CENTRE_MS + 50.0, "no snag got there: {hi}");
             }
         }
+    }
+
+    /// A 20 ms burst, mono, landing 350 ms in, with or without a snag under
+    /// way. Gives how many ms after the burst each side's gate started to
+    /// open and the burst was first heard.
+    fn burst_onsets(snagged: bool) -> [(f32, f32); 2] {
+        let p = WearParams { dull: 1.0, ..off() };
+        let mut w = Wear::new(SR);
+        // Past the glide down from the defaults, so the only delay is the
+        // fixed one and the snag's.
+        w.wow.reset(0.0);
+        w.flutter.reset(0.0);
+        w.unstable.reset(0.0);
+        w.mix.reset(1.0);
+        if snagged {
+            // A long, deep one: about 45 ms behind when the burst lands.
+            let (sag, fast) = (0.15, -0.15);
+            w.snag.now = Some(Catch {
+                stretches: [
+                    (0.0, sag, 0.1),
+                    (sag, sag, 0.4),
+                    (sag, fast, SNAG_SLIP_S),
+                    (fast, fast, 0.4),
+                    (fast, 0.0, SNAG_SETTLE_S),
+                ],
+                age: 0,
+            });
+        }
+        let at = (0.35 * SR) as usize;
+        let len = (0.02 * SR) as usize;
+        let mut gate = [None; 2];
+        let mut heard = [None; 2];
+        for i in 0..at + (0.2 * SR) as usize {
+            let x = if (at..at + len).contains(&i) {
+                0.5 * (TAU * 1000.0 * (i - at) as f32 / SR).cos()
+            } else {
+                0.0
+            };
+            let (a, b) = w.process(x, x, &p);
+            for (ch, y) in [a, b].into_iter().enumerate() {
+                let ms = (i as f32 - at as f32) * 1000.0 / SR;
+                if gate[ch].is_none() && w.sides[ch].env > 1e-3 {
+                    gate[ch] = Some(ms);
+                }
+                if heard[ch].is_none() && y.abs() > 1e-3 {
+                    heard[ch] = Some(ms);
+                }
+            }
+        }
+        [0, 1].map(|ch| (gate[ch].expect("shut"), heard[ch].expect("silent")))
+    }
+
+    #[test]
+    fn during_a_snag_the_gate_opens_with_the_note_that_is_heard() {
+        for (plain, snagged) in burst_onsets(false).into_iter().zip(burst_onsets(true)) {
+            let lead = plain.1 - plain.0;
+            let snag_lead = snagged.1 - snagged.0;
+            let lag = snagged.1 - plain.1;
+            println!("lag {lag:.1} ms, gate leads by {lead:.1} ms, snagged {snag_lead:.1} ms");
+            assert!(lag > 20.0, "the burst missed the snag: {lag}");
+            assert!(
+                // A tape running slow stretches the fixed delay a little.
+                (snag_lead - lead).abs() < 4.0,
+                "the gate led the snagged note by {snag_lead} ms, not {lead}"
+            );
+        }
+    }
+
+    #[test]
+    fn during_a_snag_each_gate_hears_its_own_side() {
+        let p = WearParams {
+            snag: 1.0,
+            dull: 1.0,
+            ..off()
+        };
+        let mut w = Wear::new(SR);
+        while w.snag.now.is_none() {
+            w.process(0.0, 0.0, &p);
+        }
+        let mut lagged = 0;
+        for i in 0..(SR as usize / 2) {
+            w.process(music(i, SR), 0.0, &p);
+            assert_eq!(w.sides[1].env, 0.0, "the right heard the left at {i}");
+            lagged += usize::from(w.snag.now.is_some());
+        }
+        assert!(lagged > 0 && w.sides[0].env > 0.0);
     }
 
     #[test]
