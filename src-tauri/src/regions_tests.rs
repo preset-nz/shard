@@ -220,7 +220,7 @@ fn extract_writes_the_exact_slice_and_adds_one_material() {
     assert_eq!(pool.materials.len(), pool_before + 1);
     assert_eq!(pool.wires, wires_before);
     assert_eq!(a.session.history_labels().0.len(), steps + 1);
-    assert_eq!(a.session.undo().unwrap().as_deref(), Some("Extract"));
+    assert_eq!(a.session.undo().unwrap().as_deref(), Some("Extract Region"));
     assert_eq!(a.session.pool().materials.len(), pool_before);
     assert!(Path::new(&path).exists(), "the file stays");
 

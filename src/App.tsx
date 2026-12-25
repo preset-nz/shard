@@ -1414,7 +1414,7 @@ export default function App() {
       setError(String(e));
     }
   };
-  // A track's *Ducked by* picker: one undo step, "Set Ducked by".
+  // A track's *Ducked by* picker: one undo step, "Set Ducked By".
   const pickDuckedBy = async (track: number, key: number | null) => {
     try {
       showTracker(await setTrackDuck(track, key));

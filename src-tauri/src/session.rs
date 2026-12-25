@@ -790,6 +790,19 @@ fn name_of(id: &str) -> &'static str {
         .map_or("value", |p| p.name)
 }
 
+/// A row's or effect's name in an undo label's title case: "Low cut" is
+/// "Low Cut", "Ping-pong" is "Ping-Pong".
+pub(crate) fn title_case(name: &str) -> String {
+    let mut start = true;
+    name.chars()
+        .map(|c| {
+            let c = if start { c.to_ascii_uppercase() } else { c };
+            start = c == ' ' || c == '-';
+            c
+        })
+        .collect()
+}
+
 /// A generator's name as the patch view shows it, for an undo label: "Add
 /// Granular". The plain sample is "Sample" there, not its switch's
 /// "Material".
@@ -1409,7 +1422,7 @@ impl Session {
         if home.reads_already(&key, &want) {
             return Ok(());
         }
-        let label = format!("Set {}", name_of(id));
+        let label = format!("Set {}", title_case(name_of(id)));
         // Every track's ids read the same, so a drag's one step is named by
         // the node it lands on.
         let step = match &home {
@@ -1479,7 +1492,7 @@ impl Session {
     /// there was nothing to reset.
     pub fn reset_sound(&self) -> Result<bool, String> {
         let patch = self.owner("patch")?;
-        let (_, changed) = self.edit("Reset the sound", None, |tx| {
+        let (_, changed) = self.edit("Reset Sound", None, |tx| {
             let mut writes = Vec::new();
             let mut effects = Vec::new();
             if let Some(p) = tx.at(patch) {
@@ -1542,7 +1555,7 @@ impl Session {
         let kind =
             Fx::from_name(kind).ok_or_else(|| format!("there is no effect called {kind}"))?;
         let owner = self.owner(layer)?;
-        let (node, _) = self.edit(&format!("Add {}", kind.label()), None, |tx| {
+        let (node, _) = self.edit(&format!("Add {}", title_case(kind.label())), None, |tx| {
             tx.add_effect(owner, kind)
         })?;
         self.read(|d| instance_of(d.tree(), node))
@@ -1553,7 +1566,9 @@ impl Session {
     /// settings.
     pub fn fx_remove(&self, layer: &str, n: usize) -> Result<(), String> {
         let node = self.effect_at(layer, n)?;
-        let label = fx::POOL.get(n).map_or("effect", |(k, _)| k.label());
+        let label = fx::POOL
+            .get(n)
+            .map_or_else(|| "Effect".into(), |(k, _)| title_case(k.label()));
         self.edit(&format!("Remove {label}"), None, |tx| tx.remove(node))?;
         Ok(())
     }
@@ -1578,7 +1593,9 @@ impl Session {
             return Ok(None);
         }
         order.swap(at, to as usize);
-        let label = fx::POOL.get(n).map_or("effect", |(k, _)| k.label());
+        let label = fx::POOL
+            .get(n)
+            .map_or_else(|| "Effect".into(), |(k, _)| title_case(k.label()));
         let (_, changed) = self.edit(&format!("Move {label}"), None, |tx| {
             tx.set_order(owner, om::CHAIN, order)
         })?;
@@ -1895,9 +1912,9 @@ impl Session {
     /// one step. Never adds or removes a track, and never changes what one
     /// plays or who ducks it. A drag on one track's fader is "Set Gain", on
     /// its Depth or Release "Set Depth" or "Set Release", its Key only
-    /// switch "Set Key only", and on a drums track's Tune or Decay "Set
-    /// Tune" or "Set Decay", its switch "Set Drums"; anything else "Edit the
-    /// steps", coalesced per track and pattern, so edits to two tracks or two
+    /// switch "Set Key Only", and on a drums track's Tune or Decay "Set
+    /// Tune" or "Set Decay", its switch "Set Drums"; anything else "Edit
+    /// Steps", coalesced per track and pattern, so edits to two tracks or two
     /// patterns are two steps.
     ///
     /// Steps and hits sent for a pattern the track no longer shows (another
@@ -1974,20 +1991,20 @@ impl Session {
                 match one_setting(a, b) {
                     Some((label, field)) => (label, format!("{field}:{i}")),
                     None => (
-                        "Edit the steps",
+                        "Edit Steps",
                         format!("tracker:{i}:{}", a.pattern.unwrap_or(0)),
                     ),
                 }
             }
             _ => (
-                "Edit the steps",
+                "Edit Steps",
                 changed.iter().fold("tracker".to_string(), |key, &i| {
                     format!("{key}:{}", now.tracks[i].pattern.unwrap_or(0))
                 }),
             ),
         };
         // A switch is a click, not a drag: each one its own step.
-        let coalesce = (label != "Set Key only").then_some(key.as_str());
+        let coalesce = (label != "Set Key Only").then_some(key.as_str());
         self.write_tracker(label, coalesce, next)
     }
 
@@ -2232,7 +2249,7 @@ impl Session {
         if want == now {
             return Ok(false);
         }
-        let (_, changed) = self.edit("Set Ducked by", None, |tx| match want {
+        let (_, changed) = self.edit("Set Ducked By", None, |tx| match want {
             Some(k) => tx.set_ref(t, by, Ref::here(k)),
             None => tx.clear_ref(t, by),
         })?;
@@ -2482,7 +2499,7 @@ impl Session {
 
     pub fn add_envelope(&self) -> Result<(), String> {
         let patch = self.owner("patch")?;
-        self.edit("Add envelope", None, |tx| {
+        self.edit("Add Envelope", None, |tx| {
             new_envelope(tx, patch).map(|_| ())
         })?;
         Ok(())
@@ -2490,7 +2507,7 @@ impl Session {
 
     /// A global LFO, named "Global LFO n", at the end of the globals.
     pub fn add_global_lfo(&self) -> Result<(), String> {
-        self.edit("Add global LFO", None, |tx| new_global_lfo(tx).map(|_| ()))?;
+        self.edit("Add Global LFO", None, |tx| new_global_lfo(tx).map(|_| ()))?;
         Ok(())
     }
 
@@ -2499,7 +2516,7 @@ impl Session {
     pub fn remove_lfo(&self, id: u64) -> Result<(), String> {
         let node = self.modulator(id, om::LFO)?;
         let label = if self.is_global(node) {
-            "Remove global LFO"
+            "Remove Global LFO"
         } else {
             "Remove LFO"
         };
@@ -2509,7 +2526,7 @@ impl Session {
 
     pub fn remove_envelope(&self, id: u64) -> Result<(), String> {
         let node = self.modulator(id, om::MOD_ENV)?;
-        self.edit("Remove envelope", None, |tx| tx.remove(node))?;
+        self.edit("Remove Envelope", None, |tx| tx.remove(node))?;
         Ok(())
     }
 
@@ -2525,7 +2542,7 @@ impl Session {
         let name = modulation::valid_name(&lfo.name, "an LFO")?;
         let key = format!("lfo:{}", lfo.id);
         let label = if self.is_global(node) {
-            "Change global LFO"
+            "Change Global LFO"
         } else {
             "Change LFO"
         };
@@ -2554,7 +2571,7 @@ impl Session {
         let node = self.modulator(env.id, om::MOD_ENV)?;
         let writes = envelope_writes(&env)?;
         let key = format!("envelope:{}", env.id);
-        self.edit("Change envelope", coalesce.then_some(key.as_str()), |tx| {
+        self.edit("Change Envelope", coalesce.then_some(key.as_str()), |tx| {
             write_envelope(tx, node, &writes)
         })?;
         Ok(())
@@ -2574,7 +2591,7 @@ impl Session {
         if let Some(old) = slot.take() {
             let _ = doc.end(old.id);
         }
-        let g = doc.begin("Change envelope").map_err(err)?;
+        let g = doc.begin("Change Envelope").map_err(err)?;
         *slot = Some(Open {
             id: g,
             envelope: id,
@@ -2679,7 +2696,7 @@ impl Session {
             Home::Node(n) if on_track => format!("link:{n:?}:{id}"),
             _ => format!("link:{id}"),
         };
-        self.edit("Link a parameter", Some(&step), |tx| {
+        self.edit("Link Parameter", Some(&step), |tx| {
             let target = target.node(tx)?;
             unlink(tx, target, &key)?;
             tx.link(target, &key, source, lo.clamp(0.0, 1.0), hi.clamp(0.0, 1.0))
@@ -2695,9 +2712,9 @@ impl Session {
         let (target, key) = self.link_home(id)?;
         type Add = fn(&mut Edit<'_>, NodeId) -> rhizome_core::Result<NodeId>;
         let (label, own): (_, Option<Add>) = match kind {
-            "lfo" => ("Link to a new LFO", Some(new_lfo)),
-            "envelope" => ("Link to a new envelope", Some(new_envelope)),
-            "global-lfo" => ("Link to a new global LFO", None),
+            "lfo" => ("Link to New LFO", Some(new_lfo)),
+            "envelope" => ("Link to New Envelope", Some(new_envelope)),
+            "global-lfo" => ("Link to New Global LFO", None),
             _ => return Err(format!("there is no kind of modulator called {kind}")),
         };
         if own.is_some() && id.starts_with(om::TRACK_PREFIX) {
@@ -2725,7 +2742,7 @@ impl Session {
         let Some((target, key)) = self.read(|d| locate(d.tree(), self.current(), track, id)) else {
             return Ok(());
         };
-        self.edit("Unlink a parameter", None, |tx| unlink(tx, target, &key))?;
+        self.edit("Unlink Parameter", None, |tx| unlink(tx, target, &key))?;
         Ok(())
     }
 
@@ -2908,7 +2925,7 @@ impl Session {
         self.add_sample(&name, path)
     }
 
-    /// Adds a finished take (epic 44) to the pool as one step, "Add Take".
+    /// Adds a finished take (epic 44) to the pool as one step, "Record Take".
     /// Unlike a file added by hand, nothing is wired to it: a take is
     /// material to load deliberately.
     pub fn add_take(&self, path: &str) -> Result<(), String> {
@@ -2917,7 +2934,7 @@ impl Session {
         let name = lock(&self.decoded)
             .get(&key)
             .map_or_else(|| path.to_string(), |l| l.name.clone());
-        self.insert_sample(&name, path, "Add Take", false)
+        self.insert_sample(&name, path, "Record Take", false)
     }
 
     /// Adds the built-in drone back, after it was removed.
@@ -2927,9 +2944,9 @@ impl Session {
 
     fn add_sample(&self, name: &str, path: &str) -> Result<(), String> {
         let label = if path.is_empty() {
-            "Add the drone"
+            "Add Drone"
         } else {
-            "Add material"
+            "Import"
         };
         self.insert_sample(name, path, label, true)
     }
@@ -2982,7 +2999,7 @@ impl Session {
     /// Removes a material. A generator that read it goes silent.
     pub fn remove_material(&self, id: u64) -> Result<(), String> {
         let node = self.sample(id)?;
-        self.edit("Remove material", None, |tx| tx.remove(node))?;
+        self.edit("Remove Material", None, |tx| tx.remove(node))?;
         Ok(())
     }
 
@@ -3003,7 +3020,7 @@ impl Session {
         };
         let patch = self.owner("patch")?;
         let key = format!("{generator}.source");
-        self.edit("Wire material", None, |tx| {
+        self.edit("Wire Material", None, |tx| {
             let g = tx
                 .at(patch)
                 .and_then(|p| p.child(generator))
@@ -3040,7 +3057,7 @@ impl Session {
             Some(r) => serde_json::json!(r.min(127)),
             None => serde_json::Value::Null,
         };
-        self.edit("Change material", Some(&format!("material:{id}")), |tx| {
+        self.edit("Change Material", Some(&format!("material:{id}")), |tx| {
             tx.put(node, "sample.octave", Value::Int(octave))?;
             tx.put(
                 node,
@@ -3168,7 +3185,7 @@ impl Session {
     }
 
     /// Writes region `index` of a material to a new WAV in `dir` and adds it
-    /// to the pool, wired to nothing, as one undo step, "Extract". Undo takes
+    /// to the pool, wired to nothing, as one undo step, "Extract Region". Undo takes
     /// it out of the pool; the file stays. Returns the new file's path.
     pub fn extract_region_to(
         &self,
@@ -3199,7 +3216,7 @@ impl Session {
             let name = lock(&self.decoded)
                 .get(&key)
                 .map_or_else(|| path.clone(), |l| l.name.clone());
-            self.insert_sample(&name, &path, "Extract", false)
+            self.insert_sample(&name, &path, "Extract Region", false)
         })();
         if let Err(e) = added {
             let _ = std::fs::remove_file(&path);
@@ -3227,7 +3244,7 @@ impl Session {
             serde_json::Value::Null,
             |m| serde_json::json!({ "id": m.id, "name": m.name }),
         );
-        self.edit("Choose controller map", None, |tx| {
+        self.edit("Choose Controller Map", None, |tx| {
             tx.put(patch, "patch.map", Value::Shaped(value))
         })?;
         Ok(())
@@ -3842,7 +3859,7 @@ fn one_setting(a: &Track, b: &Track) -> Option<(&'static str, &'static str)> {
         ) {
             (true, false, false) => Some(("Set Depth", "depth")),
             (false, true, false) => Some(("Set Release", "release")),
-            (false, false, true) => Some(("Set Key only", "key-only")),
+            (false, false, true) => Some(("Set Key Only", "key-only")),
             _ => None,
         };
     }

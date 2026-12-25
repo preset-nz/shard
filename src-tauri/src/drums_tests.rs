@@ -147,11 +147,11 @@ fn a_drums_tracks_settings_are_one_step_each() {
     assert!(r.kit_grid(0).1.on);
     t.tracks[1].drums.as_mut().unwrap().lanes[0].hits[3] = 127;
     r.session.set_tracker(t).unwrap();
-    assert_eq!(r.session.history().0.as_deref(), Some("Edit the steps"));
+    assert_eq!(r.session.history().0.as_deref(), Some("Edit Steps"));
     let labels: Vec<String> = r.session.history_labels().0;
     assert_eq!(
         labels[labels.len() - 4..],
-        ["Set Tune", "Set Gain", "Set Drums", "Edit the steps"],
+        ["Set Tune", "Set Gain", "Set Drums", "Edit Steps"],
         "a drag is one step"
     );
 }
@@ -452,7 +452,7 @@ fn a_hit_is_one_undo_step() {
     r.session.set_tracker(t).unwrap();
     assert_eq!(r.session.history_labels().0.len(), steps + 1);
     assert_eq!(r.kit_grid(0).0.hits[3][5], 90);
-    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Edit the steps"));
+    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Edit Steps"));
     assert_eq!(r.session.tracker(), before);
     assert_eq!(r.kit_grid(0).0.hits[3][5], 0);
 }

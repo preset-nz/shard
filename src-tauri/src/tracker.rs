@@ -1003,12 +1003,16 @@ impl Tracker {
     /// What the edit is called in Undo.
     pub fn label_of(edit: &Edit) -> &'static str {
         match edit {
-            Edit::ClearBar { .. } => "Clear a bar",
-            Edit::PasteBar { .. } => "Paste a bar",
-            Edit::RepeatBar { .. } => "Repeat a bar",
-            Edit::Duplicate => "Duplicate the pattern",
-            Edit::Rotate { .. } => "Rotate the steps",
-            Edit::Transpose { .. } => "Transpose the steps",
+            Edit::ClearBar { .. } => "Clear Bar",
+            Edit::PasteBar { .. } => "Paste Bar",
+            Edit::RepeatBar { .. } => "Repeat Bar",
+            Edit::Duplicate => "Double Pattern",
+            Edit::Rotate { by } if *by < 0 => "Rotate Earlier",
+            Edit::Rotate { .. } => "Rotate Later",
+            Edit::Transpose { semis: 12, .. } => "Transpose Up an Octave",
+            Edit::Transpose { semis: -12, .. } => "Transpose Down an Octave",
+            Edit::Transpose { semis, .. } if *semis < 0 => "Transpose Down",
+            Edit::Transpose { .. } => "Transpose Up",
         }
     }
 

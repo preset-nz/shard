@@ -31,7 +31,7 @@ fn ducked_by_is_one_undo_step_and_reaches_the_engine() {
     assert_eq!(by(&r), vec![None, None], "a new session ducks nothing");
     assert!(r.session.set_track_duck(0, Some(1)).unwrap());
     assert_eq!(by(&r), vec![Some(1), None]);
-    assert_eq!(r.session.history().0.as_deref(), Some("Set Ducked by"));
+    assert_eq!(r.session.history().0.as_deref(), Some("Set Ducked By"));
     assert_eq!(voice_key(&r, 0), Some(Key::Kit(0)));
     assert!(
         !r.session.set_track_duck(0, Some(1)).unwrap(),
@@ -117,7 +117,7 @@ fn depth_release_and_key_only_are_edits_each_with_its_name() {
     );
     assert_eq!(
         change(&|d| d.key_only = true).as_deref(),
-        Some("Set Key only")
+        Some("Set Key Only")
     );
     // A switch is a click: two are two steps, and one undo takes back one.
     let steps = r.session.history_labels().0.len();

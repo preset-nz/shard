@@ -53,9 +53,9 @@ const one = (v: number | readonly number[]) => (Array.isArray(v) ? v[0] : (v as 
  * fader, each drag one step ("Set Tune", "Set Decay").
  *
  * Every track has its sidechain (roadmap row 41): *Ducked by*, the track
- * whose steps dip its volume ("Set Ducked by"), and once ducked, Depth and
+ * whose steps dip its volume ("Set Ducked By"), and once ducked, Depth and
  * Release ("Set Depth", "Set Release"). Its K switch is Key only ("Set Key
- * only"): the track is silent but its steps still duck whatever it keys.
+ * Only"): the track is silent but its steps still duck whatever it keys.
  *
  * `effects` is the foot of the card in the inspector, the track's own chain
  * (`TrackEffects`). Clicks in it, and in the menus it opens, are its own.

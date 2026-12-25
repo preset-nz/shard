@@ -293,7 +293,7 @@ export const setTrackPatch = (track: number, id: number) =>
   invoke<void>('set_track_patch', { track, id });
 /**
  * Which track ducks track `track`, by its place, or none (roadmap row 41):
- * one step of Undo, "Set Ducked by". A track can't be ducked by itself.
+ * one step of Undo, "Set Ducked By". A track can't be ducked by itself.
  * Answers with the tracker as it now is.
  */
 export const setTrackDuck = (track: number, key: number | null) =>
