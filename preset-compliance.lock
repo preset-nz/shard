@@ -27,7 +27,7 @@ sha256 = "f3a33563a6f00ac348fee5597eb34274d3b9f469dfa19d3184da0913ad78a9d1"
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "f09a730f4eb3d92c7581ce6bfe37dc8a90aee145e17e2eb6f1da00846cc0851a"
+sha256 = "d48306052c096d75fa36911f725f6a588bf314c2442deaaca2957e429bf72f61"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
@@ -4252,7 +4252,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@preset.nz/agent-kit"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4268,7 +4268,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@preset.nz/facets"
-version = "0.3.2"
+version = "0.3.4"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
