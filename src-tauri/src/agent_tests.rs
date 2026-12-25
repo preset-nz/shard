@@ -850,6 +850,40 @@ fn a_model_that_cant_be_chosen_stops_the_reply_before_it_starts() {
 }
 
 #[test]
+fn a_lost_connection_says_what_to_do() {
+    struct Gone;
+    impl Model for Gone {
+        fn turn(
+            &mut self,
+            _: &Json,
+            _: Instant,
+            _: &AtomicBool,
+            _: &mut dyn FnMut(Delta),
+        ) -> Result<Turn, Failure> {
+            Err(Failure::Unreachable(
+                "couldn't reach the model at here".into(),
+            ))
+        }
+    }
+    let r = rig();
+    let mut events = Vec::new();
+    respond(
+        &r.session,
+        &mut Gone,
+        &Settings::default(),
+        "a beat",
+        false,
+        &AtomicBool::new(false),
+        &mut |e| events.push(e),
+    );
+    assert!(events.contains(&Event::Error {
+        message: "couldn't reach the model at here. Check that the model server is running, \
+                  then ask again."
+            .into()
+    }));
+}
+
+#[test]
 fn bad_arguments_and_unknown_tools_go_back_to_the_model_as_refusals() {
     let r = rig();
     let mut model = Script::new(vec![

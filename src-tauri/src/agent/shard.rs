@@ -14,11 +14,12 @@
 //! failed applies nothing.
 
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use rhizome_pom::{Document, Error as PomError, MemoryStore, Outcome};
 use serde_json::{json, Value as Json};
 
-use super::client::{Model, Settings};
+use super::client::{Chosen, Delta, Failure, Model, Settings, Turn};
 use super::run::{self, Ask, End, Event, Limits};
 use super::tools::{Access, Tool, Toolbox, Tools};
 use crate::music;
@@ -642,6 +643,33 @@ pub fn user_message(prompt: &str, song: &Json) -> String {
     format!("{prompt}\n\nThe song now:\n{song}")
 }
 
+/// Adds what to do to a lost connection: the kit's words are the transport's
+/// only, and `run::reply` hands on nothing but the text.
+struct Advised<'a>(&'a mut dyn Model);
+
+impl Model for Advised<'_> {
+    fn resolve(&mut self, configured: &str) -> Result<Chosen, String> {
+        self.0.resolve(configured)
+    }
+
+    fn turn(
+        &mut self,
+        body: &Json,
+        deadline: Instant,
+        cancel: &AtomicBool,
+        on: &mut dyn FnMut(Delta),
+    ) -> Result<Turn, Failure> {
+        self.0
+            .turn(body, deadline, cancel, on)
+            .map_err(|e| match e {
+                Failure::Unreachable(m) => Failure::Unreachable(format!(
+                    "{m}. Check that the model server is running, then ask again."
+                )),
+                other => other,
+            })
+    }
+}
+
 /// One whole reply: `start`, the loop, the writes applied as one undo step,
 /// `done`. Stopped, by the user or by a limit, what was written so far is
 /// applied: each write is a whole track, and one undo takes it all back.
@@ -714,7 +742,7 @@ pub fn respond_with(
             Limits::quick()
         },
     };
-    let end = run::reply(model, &mut draft, &ask, cancel, emit);
+    let end = run::reply(&mut Advised(model), &mut draft, &ask, cancel, emit);
     let keep = match end {
         End::Finished => true,
         End::Stopped(reason) => {

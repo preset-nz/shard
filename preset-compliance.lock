@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "5fdda3338e615fe387a7851ef1e992623f8d46d95aafad2534a9f8b2a3ba6ca2"
+sha256 = "9fc28a68d6fff156703e2851a8982ba0f61e5fdd7ecb16859b5fb81be25e3082"
 
 [[inputs]]
 path = "Cargo.toml"
@@ -27,11 +27,11 @@ sha256 = "f3a33563a6f00ac348fee5597eb34274d3b9f469dfa19d3184da0913ad78a9d1"
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "6d5a02845bb5dab30aa498687918e11f0f11d5f62979e5304e909fb90caf7282"
+sha256 = "f09a730f4eb3d92c7581ce6bfe37dc8a90aee145e17e2eb6f1da00846cc0851a"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "654ba2fe0854a2290cd0352a4828c114a152188a0e875b1314cf0b63417917b6"
+sha256 = "dd42eec59b7dc40eb042b88847767f6c1bbf324508696fc6f7ab5ce2a32d83ad"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2268,7 +2268,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "preset-agent-kit"
-version = "0.2.1"
+version = "0.3.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4245,6 +4245,14 @@ scope = "dev"
 ecosystem = "pnpm"
 name = "@phosphor-icons/react"
 version = "2.1.10"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@preset.nz/agent-kit"
+version = "0.3.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"

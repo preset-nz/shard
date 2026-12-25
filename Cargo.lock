@@ -2877,10 +2877,11 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "preset-agent-kit"
-version = "0.2.1"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dd7af96e1f91c6321ad62b07716c90a8df03ea55b0a8b3e9e0c62f9cef5e8ae"
+checksum = "675973c50e30a28ce468ae4cb593094c4b07a4420b3b44dd45621465a743c36b"
 dependencies = [
+ "base64 0.23.1",
  "serde",
  "serde_json",
  "ureq",
