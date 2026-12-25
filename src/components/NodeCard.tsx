@@ -113,7 +113,7 @@ export function NodeHeader({
   const sw = switchIdOf(defs, node);
   const summary = node.summary || undefined;
   return (
-    <div className={`flex items-center gap-2 ${className}`} title={summary}>
+    <div className={`flex flex-wrap items-center gap-2 ${className}`} title={summary}>
       {onSelect ? (
         <button
           type="button"

@@ -110,10 +110,10 @@ export function TrackFader({
   effects?: React.ReactNode;
 }) {
   const row = (label: string, slider: React.ReactNode, shown: string) => (
-    <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span className="w-10">{label}</span>
       {slider}
-      <span className="w-10 text-right font-mono text-[11px] tabular-nums">{shown}</span>
+      <span className="ml-auto w-10 text-right font-mono text-[11px] tabular-nums">{shown}</span>
     </div>
   );
   return (
@@ -135,59 +135,69 @@ export function TrackFader({
         selected ? 'border-primary bg-primary/5' : 'border-border'
       }`}
     >
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         <button
           type="button"
           // The card's own click handler takes it from here, a key's too.
           onMouseDown={(e) => e.preventDefault()}
           title={kit ? "Show this track's drums" : "Show this track's steps"}
-          className="flex min-w-0 flex-1 items-baseline gap-1.5 text-left"
+          className="flex min-w-12 flex-1 items-baseline gap-1.5 text-left"
         >
-          <span className="text-xs font-medium text-foreground">{name}</span>
+          {/* A word wider than the button breaks, rather than run under the switches. */}
+          <span
+            className={`wrap-break-word text-xs font-medium text-foreground ${
+              detail ? 'max-w-[calc(100%-0.375rem)]' : 'max-w-full'
+            }`}
+          >
+            {name}
+          </span>
           {detail && <span className="truncate text-[11px] text-muted-foreground">{detail}</span>}
         </button>
-        {kit && onKit && (
-          <NodeSwitch label={name} on={kit.on} onSwitch={(on) => onKit({ ...kit, on })} />
-        )}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={duck.key_only}
-          aria-label={`${name} key only`}
-          title={
-            duck.key_only
-              ? `${name} is Key only: silent, its steps still duck the tracks it keys`
-              : `Key only: silence ${name} but keep its steps ducking the tracks it keys`
-          }
-          // Keep focus off the button, so Space still starts playback.
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onDuck({ ...duck, key_only: !duck.key_only })}
-          className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm text-[9px] font-semibold leading-none ${
-            duck.key_only
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground hover:bg-accent hover:text-foreground'
-          }`}
-        >
-          K
-        </button>
-        <MixSwitch
-          letter="M"
-          verb="Mute"
-          name={name}
-          on={mix?.mute ?? false}
-          heard={mix?.heard_mute ?? false}
-          chord="⌃M"
-          onToggle={onMute}
-        />
-        <MixSwitch
-          letter="S"
-          verb="Solo"
-          name={name}
-          on={mix?.solo ?? false}
-          heard={mix?.heard_solo ?? false}
-          chord="⌃S"
-          onToggle={onSolo}
-        />
+        {/* One group, so a narrow card puts them all under the name. */}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          {kit && onKit && (
+            <NodeSwitch label={name} on={kit.on} onSwitch={(on) => onKit({ ...kit, on })} />
+          )}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={duck.key_only}
+            aria-label={`${name} key only`}
+            title={
+              duck.key_only
+                ? `${name} is Key only: silent, its steps still duck the tracks it keys`
+                : `Key only: silence ${name} but keep its steps ducking the tracks it keys`
+            }
+            // Keep focus off the button, so Space still starts playback.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onDuck({ ...duck, key_only: !duck.key_only })}
+            className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm text-[9px] font-semibold leading-none ${
+              duck.key_only
+                ? 'bg-primary text-primary-foreground'
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+            }`}
+          >
+            K
+          </button>
+          <MixSwitch
+            letter="M"
+            verb="Mute"
+            name={name}
+            on={mix?.mute ?? false}
+            heard={mix?.heard_mute ?? false}
+            chord="⌃M"
+            onToggle={onMute}
+          />
+          <MixSwitch
+            letter="S"
+            verb="Solo"
+            name={name}
+            on={mix?.solo ?? false}
+            heard={mix?.heard_solo ?? false}
+            chord="⌃S"
+            onToggle={onSolo}
+          />
+        </div>
       </div>
       {row(
         'Gain',
@@ -198,7 +208,7 @@ export function TrackFader({
           value={[gain]}
           onValueChange={(v) => onGain(one(v))}
           aria-label={`${name} gain`}
-          className="flex-1"
+          className="min-w-12 flex-1"
         />,
         `${Math.round(gain * 100)}%`,
       )}
@@ -213,7 +223,7 @@ export function TrackFader({
             value={[kit.tune]}
             onValueChange={(v) => onKit({ ...kit, tune: one(v) })}
             aria-label={`${name} tune`}
-            className="flex-1"
+            className="min-w-12 flex-1"
           />,
           `${kit.tune > 0 ? '+' : ''}${kit.tune.toFixed(1)} st`,
         )}
@@ -228,11 +238,11 @@ export function TrackFader({
             value={[decayToSlider(kit.decay)]}
             onValueChange={(v) => onKit({ ...kit, decay: sliderToDecay(one(v)) })}
             aria-label={`${name} decay`}
-            className="flex-1"
+            className="min-w-12 flex-1"
           />,
           `${Math.round(kit.decay * 100)}%`,
         )}
-      <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="w-16 shrink-0">Clips</span>
         <ToggleGroup
           aria-label={`${name} clips show`}
@@ -242,7 +252,8 @@ export function TrackFader({
           value={[preview ? 'preview' : 'label']}
           // A click on the one already pressed leaves it so.
           onValueChange={([v]) => v && onPreview(v === 'preview')}
-          className="flex-1"
+          // Its own line when it does not fit beside the label.
+          className="flex-auto flex-wrap"
         >
           {(['label', 'preview'] as const).map((v) => (
             <ToggleGroupItem
@@ -257,7 +268,7 @@ export function TrackFader({
           ))}
         </ToggleGroup>
       </div>
-      <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="w-16 shrink-0">Ducked by</span>
         <Select
           items={{
@@ -274,7 +285,7 @@ export function TrackFader({
             size="sm"
             aria-label={`${name} ducked by`}
             title="The track whose steps dip this one's volume"
-            className="h-5 flex-1 px-1.5 text-[11px]"
+            className="h-5 min-w-15 flex-1 px-1.5 text-[11px]"
           >
             <SelectValue />
           </SelectTrigger>
@@ -300,7 +311,7 @@ export function TrackFader({
             value={[duck.depth]}
             onValueChange={(v) => onDuck({ ...duck, depth: one(v) })}
             aria-label={`${name} duck depth`}
-            className="flex-1"
+            className="min-w-12 flex-1"
           />,
           depthShown(duck.depth),
         )}
@@ -314,7 +325,7 @@ export function TrackFader({
             value={[releaseToSlider(duck.release)]}
             onValueChange={(v) => onDuck({ ...duck, release: sliderToRelease(one(v)) })}
             aria-label={`${name} duck release`}
-            className="flex-1"
+            className="min-w-12 flex-1"
           />,
           `${Math.round(duck.release)} ms`,
         )}
