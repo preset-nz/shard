@@ -218,7 +218,7 @@ fn a_pattern_edit_is_one_undo_and_one_that_changes_nothing_is_none() {
         .unwrap();
     assert!(!r.session.tracker().tracks[0].steps[0].on);
     assert_eq!(r.voice_steps(0).pattern & 0xFFFF, 0, "the engine hears it");
-    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Clear a bar"));
+    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Clear Bar"));
     assert_eq!(r.session.tracker(), before);
     assert_eq!(r.voice_steps(0).pattern & 0xFFFF, 0x1111);
 
@@ -316,11 +316,11 @@ fn a_link_to_a_new_modulator_is_one_undo_step() {
 
     assert_eq!(
         r.session.undo().unwrap().as_deref(),
-        Some("Link to a new envelope")
+        Some("Link to New Envelope")
     );
     assert_eq!(
         r.session.undo().unwrap().as_deref(),
-        Some("Link to a new LFO")
+        Some("Link to New LFO")
     );
     let m = r.session.modulation().0;
     assert!(m.lfos.is_empty() && m.links.is_empty());
@@ -370,10 +370,7 @@ fn resetting_the_sound_restores_defaults_in_one_undoable_step() {
     assert_eq!(r.arrangement.get_by_id("arrangement.amp.gain"), Some(0.25));
     assert_eq!(r.session.tracker().tempo, 90.0);
 
-    assert_eq!(
-        r.session.undo().unwrap().as_deref(),
-        Some("Reset the sound")
-    );
+    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Reset Sound"));
     assert_eq!(get(&r, "grain.size"), 123.0);
     assert!(fx::order_of(&r.bank).contains(n), "the chain is back");
     assert_eq!(get(&r, &fx::row_id(n, "delay.time")), 777.0);
@@ -748,11 +745,11 @@ fn a_drag_is_one_undo_step_and_undo_restores_the_curve_and_the_engine() {
     assert_ne!(dragged.curve, was.curve);
     let (undo, _) = r.session.history_labels();
     assert_eq!(undo.len(), steps_before + 1, "one step for the whole drag");
-    assert_eq!(undo.last().map(String::as_str), Some("Change envelope"));
+    assert_eq!(undo.last().map(String::as_str), Some("Change Envelope"));
 
     assert_eq!(
         r.session.undo().unwrap().as_deref(),
-        Some("Change envelope")
+        Some("Change Envelope")
     );
     assert_eq!(first_envelope(&r), was, "undo restores the curve");
     assert_eq!(engine_level(&r, &mut held), level_was, "and the engine");
@@ -1032,7 +1029,7 @@ fn an_envelope_the_tree_would_refuse_is_refused_with_its_reason() {
         eprintln!("{e}");
     }
     assert_eq!(first_envelope(&r), base);
-    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Add envelope"));
+    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Add Envelope"));
 }
 
 #[test]
@@ -1412,4 +1409,56 @@ fn a_session_saved_before_wear_had_speed_and_snag_opens_at_their_defaults() {
         assert_eq!(get(&r, &fx::row_id(n, "wear.snag")), 0.0);
     }
     assert!(!r.session.is_unsaved());
+}
+
+/// The labels made from a name or a pattern command follow the one style:
+/// title case, no "a" or "the". The fixed labels are not listed here.
+#[test]
+fn made_undo_labels_are_title_case() {
+    use crate::session::title_case;
+    use crate::tracker::Edit;
+
+    let rows = shard_dsp::params::PARAMS
+        .iter()
+        .chain(arrangement::params())
+        .map(|p| title_case(p.name));
+    let effects = fx::Kind::ALL.iter().map(|k| title_case(k.label()));
+    let commands = [
+        Edit::ClearBar { bar: 0 },
+        Edit::PasteBar {
+            bar: 0,
+            steps: Vec::new(),
+        },
+        Edit::RepeatBar { from: 0 },
+        Edit::Duplicate,
+        Edit::Rotate { by: -1 },
+        Edit::Rotate { by: 1 },
+        Edit::Transpose {
+            semis: 1,
+            bar: None,
+        },
+        Edit::Transpose {
+            semis: -1,
+            bar: None,
+        },
+        Edit::Transpose {
+            semis: 12,
+            bar: None,
+        },
+        Edit::Transpose {
+            semis: -12,
+            bar: None,
+        },
+    ]
+    .map(|e| Tracker::label_of(&e).to_string());
+    for label in rows.chain(effects).chain(commands) {
+        for word in label.split([' ', '-']) {
+            // "an" is the menu's own, "Transpose Up an Octave".
+            assert!(
+                word == "an" || word.starts_with(|c: char| !c.is_lowercase()),
+                "{label}"
+            );
+            assert!(!["a", "A", "the", "The"].contains(&word), "{label}");
+        }
+    }
 }

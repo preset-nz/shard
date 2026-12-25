@@ -1513,7 +1513,7 @@ fn record_start(
 }
 
 /// Ends the take, finishes the WAV and adds it to the materials as one undo
-/// step, "Add Take". Stopping an armed take no sound ever started writes
+/// step, "Record Take". Stopping an armed take no sound ever started writes
 /// nothing and answers `None`.
 #[tauri::command]
 fn record_stop(state: tauri::State<'_, Audio>) -> Result<Option<recorder::TakeInfo>, String> {
@@ -1650,7 +1650,7 @@ fn set_track_patch(
 }
 
 /// Sets which track ducks track `track`, by its place, or none: one step of
-/// Undo, "Set Ducked by" (roadmap row 41). A track can't be ducked by
+/// Undo, "Set Ducked By" (roadmap row 41). A track can't be ducked by
 /// itself.
 #[tauri::command]
 fn set_track_duck(
@@ -1952,7 +1952,7 @@ pub struct Extracted {
 }
 
 /// Write region `index` of a material to a new WAV in Materials and add it to
-/// the pool, wired to nothing. One undo step, "Extract".
+/// the pool, wired to nothing. One undo step, "Extract Region".
 #[tauri::command(async)]
 fn extract_region(
     app: tauri::AppHandle,

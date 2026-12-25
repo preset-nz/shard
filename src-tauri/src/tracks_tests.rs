@@ -89,7 +89,7 @@ fn each_voice_follows_its_own_tracks_steps_and_fader() {
     t.tracks[1].steps[3].pitch = 7;
     t.tracks[1].length = 8;
     r.session.set_tracker(t.clone()).unwrap();
-    assert_eq!(r.session.history().0.as_deref(), Some("Edit the steps"));
+    assert_eq!(r.session.history().0.as_deref(), Some("Edit Steps"));
     let steps = r.voice_steps(1);
     assert!(steps.on);
     assert_eq!(
@@ -108,7 +108,7 @@ fn each_voice_follows_its_own_tracks_steps_and_fader() {
     assert_eq!(r.voice(0).gain(), 1.0);
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Set Gain"));
     assert_eq!(r.voice(1).gain(), 1.0, "the whole drag was one step");
-    assert_eq!(r.session.history().0.as_deref(), Some("Edit the steps"));
+    assert_eq!(r.session.history().0.as_deref(), Some("Edit Steps"));
 }
 
 #[test]

@@ -48,12 +48,12 @@ fn a_global_lfo_adds_and_removes_in_one_step_each_and_is_not_a_patchs() {
     assert_eq!(r.session.globals().len(), 1);
     assert_eq!(
         r.session.undo().unwrap().as_deref(),
-        Some("Remove global LFO")
+        Some("Remove Global LFO")
     );
     assert_eq!(r.session.globals()[0].name, "Global LFO 1", "back, first");
-    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Add global LFO"));
+    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Add Global LFO"));
     assert_eq!(r.session.undo().unwrap().as_deref(), Some("Add LFO"));
-    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Add global LFO"));
+    assert_eq!(r.session.undo().unwrap().as_deref(), Some("Add Global LFO"));
     assert!(r.session.globals().is_empty());
 }
 
@@ -72,7 +72,7 @@ fn editing_a_global_lfo_hands_the_engine_one_new_set_and_no_patch_set() {
         r.voice(0).mod_swap.lock().unwrap().take().is_none(),
         "no patch changed"
     );
-    assert_eq!(r.session.history().0.as_deref(), Some("Change global LFO"));
+    assert_eq!(r.session.history().0.as_deref(), Some("Change Global LFO"));
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn a_link_to_a_new_global_lfo_is_one_undo_step() {
     assert!(r.session.modulation().1.is_empty(), "nothing refused");
     assert_eq!(
         r.session.undo().unwrap().as_deref(),
-        Some("Link to a new global LFO")
+        Some("Link to New Global LFO")
     );
     assert!(r.session.globals().is_empty());
     assert!(r.session.modulation().0.links.is_empty());
@@ -127,7 +127,7 @@ fn removing_a_global_drops_its_links_in_every_patch_and_undo_brings_them_back() 
 
     assert_eq!(
         r.session.undo().unwrap().as_deref(),
-        Some("Remove global LFO")
+        Some("Remove Global LFO")
     );
     // Back as it was. A node that returns gets a new runtime id.
     let g = only_global(&r);
@@ -181,7 +181,7 @@ fn only_a_patch_follows_a_global_and_only_an_lfo_is_global() {
         tx.link(arr_filter, "filter.cutoff", global, 0.0, 1.0)
     });
     assert!(refused.is_err(), "the arrangement followed a global");
-    assert!(r.session.undo().unwrap().as_deref() == Some("Add global LFO"));
+    assert!(r.session.undo().unwrap().as_deref() == Some("Add Global LFO"));
 
     // A link from patch A to patch B's own LFO is still refused.
     let a = r.session.current_patch().unwrap();
