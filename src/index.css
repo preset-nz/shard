@@ -8,5 +8,6 @@
    hoisted link there carries no version. */
 @source "../node_modules/.pnpm/node_modules/streamdown/dist/*.js";
 @source "../node_modules/@preset.nz/facets/src";
+@source "../node_modules/@preset.nz/agent-kit/src-ts";
 /* The family's look: tokens, palettes and fonts (Geist, JetBrains Mono). */
 @import "@preset.nz/ux-kit/index.css";

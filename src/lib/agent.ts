@@ -8,6 +8,7 @@
  * The chat is this panel's, for this run of the app only: it is never saved
  * in the document.
  */
+import type { AgentApi } from '@preset.nz/agent-kit';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
@@ -53,18 +54,6 @@ export type AgentEvent =
   | { kind: 'phase'; phase: AgentPhase; model?: string; seconds?: number }
   | { kind: 'done'; applied: boolean; label: string };
 
-/**
- * Where the model is: an OpenAI-compatible server and a model it serves.
- * `model` empty (or `auto`) asks whatever is loaded. LM Studio refuses a model
- * named but not loaded; oMLX loads it and the reply says so.
- */
-export interface AgentSettings {
-  baseUrl: string;
-  model: string;
-  /** Only for a server that asks for one (oMLX). Kept in agent.json; never logged or saved with a session. */
-  apiKey: string;
-}
-
 export const AGENT_EVENT = 'agent://event';
 
 /**
@@ -94,10 +83,6 @@ export function copyText(text: string): Promise<void> {
   return invoke('copy_text', { text });
 }
 
-export function agentSettings(): Promise<AgentSettings> {
-  return invoke('agent_settings');
-}
-
 /**
  * Labs: is the agent switched on? Rust holds the switch and every agent
  * command refuses while it is off; the webview only reads it. Off by default.
@@ -111,36 +96,13 @@ export function setAgentEnabled(enabled: boolean): Promise<boolean> {
   return invoke('set_agent_enabled', { enabled });
 }
 
-/** A model the server offers. `loaded` is known only from LM Studio. */
-export interface ModelEntry {
-  id: string;
-  loaded: boolean | null;
-}
-
-/**
- * The chat models the server at `baseUrl` offers (sending `apiKey` when it isn't empty), for the Settings dropdown.
- * Rejects when nothing answers there; empty when the server doesn't list them.
- */
-export function agentModels(baseUrl: string, apiKey: string): Promise<ModelEntry[]> {
-  return invoke('agent_models', { baseUrl, apiKey });
-}
-
-/** A model server the kit knows. `address` is host and port, for display. */
-export interface KnownServer {
-  name: string;
-  baseUrl: string;
-  address: string;
-}
-
-/** The servers the Settings dropdown offers, from the kit's list in Rust. */
-export function agentServers(): Promise<KnownServer[]> {
-  return invoke('agent_servers');
-}
-
-/** Saves where the model is; an empty address goes back to the kit's default (oMLX). */
-export function setAgentSettings(settings: AgentSettings): Promise<AgentSettings> {
-  return invoke('set_agent_settings', { settings });
-}
+/** The commands behind the Settings fields for where the model is. */
+export const agentApi: AgentApi = {
+  servers: () => invoke('agent_servers'),
+  models: (baseUrl, apiKey) => invoke('agent_models', { baseUrl, apiKey }),
+  settings: () => invoke('agent_settings'),
+  setSettings: (settings) => invoke('set_agent_settings', { settings }),
+};
 
 /** Calls `on` for every agent event until the returned function is called. */
 export function onAgentEvent(on: (e: AgentEvent) => void): Promise<UnlistenFn> {

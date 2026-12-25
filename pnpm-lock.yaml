@@ -212,6 +212,9 @@ importers:
 
   .:
     dependencies:
+      '@preset.nz/agent-kit':
+        specifier: ^0.3.1
+        version: 0.3.1(@preset.nz/ux-kit@0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@preset.nz/app-kit':
         specifier: ^0.1.9
         version: 0.1.9(@preset.nz/ux-kit@0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@tauri-apps/api@2.13.0)(react@19.3.1)
@@ -445,6 +448,12 @@ packages:
     peerDependencies:
       react: '>= 16.8'
       react-dom: '>= 16.8'
+
+  '@preset.nz/agent-kit@0.3.1':
+    resolution: {integrity: sha512-TwN3v/3kudhpELm1nXRNbIkdQa9t/LUHJzD6kq2CHPl5IkZf5uinfQh4PEZk0CtLMBuSbXFaNB4+VcTnfegOsg==}
+    peerDependencies:
+      '@preset.nz/ux-kit': ^0.1.5
+      react: ^19
 
   '@preset.nz/app-kit@0.1.9':
     resolution: {integrity: sha512-m0+5fZH7GHMjfBHVwRSXR1wPl+OQp+q/eVi1qRtsTW7M5N6FLMA0rFgamu+Ibud9NarnaS5/kFvWC/lUlD09tg==}
@@ -1791,6 +1800,11 @@ snapshots:
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
+
+  '@preset.nz/agent-kit@0.3.1(@preset.nz/ux-kit@0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      '@preset.nz/ux-kit': 0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react: 19.3.1
 
   '@preset.nz/app-kit@0.1.9(@preset.nz/ux-kit@0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@tauri-apps/api@2.13.0)(react@19.3.1)':
     dependencies:
