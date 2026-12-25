@@ -140,13 +140,14 @@ fn main() {
     for source in args {
         let (name, path) = source.split_once('=').expect("name=source.wav");
         let (frames, sr) = load(path);
-        let looped: Vec<(f32, f32)> = (0..(SECONDS * sr) as usize)
+        // The dry take starts after the preroll too, so all takes are in step.
+        let skip = (PREROLL * sr) as usize;
+        let looped: Vec<(f32, f32)> = (skip..skip + (SECONDS * sr) as usize)
             .map(|i| frames[i % frames.len()])
             .collect();
         write(&format!("{dir}/{name}-0-dry.wav"), &looped, sr);
         for (label, p) in &settings {
             let mut w = Wear::new(sr);
-            let skip = (PREROLL * sr) as usize;
             let out: Vec<_> = (0..skip + looped.len())
                 .map(|i| {
                     let (l, r) = frames[i % frames.len()];
