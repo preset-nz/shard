@@ -86,7 +86,7 @@ def finder(name, quoted):
             r"""(["'`])""" + "[-_ ]?".join(map(re.escape, parts)) + r"\1", re.IGNORECASE
         )
         variant = re.compile(
-            "::" + "".join(p[:1].upper() + p[1:] for p in parts) + r"\b"
+            r"\b[A-Z]\w*::" + "".join(p[:1].upper() + p[1:] for p in parts) + r"\b"
         )
         return lambda file: any(p.search(file["text"]) for p in (alone, variant))
     forms = {
