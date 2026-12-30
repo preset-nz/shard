@@ -90,6 +90,7 @@ docs-check:
 
 [group('quality')]
 check:
+    just leaks
     ./node_modules/.bin/tsc --noEmit
     ./node_modules/.bin/biome check .
     ./node_modules/.bin/vitest run
@@ -100,6 +101,12 @@ check:
     cargo test --workspace
     just docs-check
     just licences
+
+# A capability is named only in its own file or folder; the leaks from before
+# are listed in capability-leaks.toml, and that list only shrinks.
+[group('quality')]
+leaks *args:
+    python3 scripts/capability-leaks.py {{args}}
 
 # Licence check against the committed lock (preset-compliance.toml). Reads files
 # only, no network. Re-resolve with `preset-compliance licences scan` after
