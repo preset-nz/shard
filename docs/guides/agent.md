@@ -14,6 +14,13 @@ Type what you want, the way you'd brief someone: a style, a key, a tempo, a feel
 
 > a dark industrial beat and a driving bass line in D minor, 125 bpm
 
+<figure class="app-video">
+<video controls preload="none" playsinline poster="https://proforma.preset.nz/shard/video/agent-demo-20261015-poster.jpg" width="1920" height="1200">
+<source src="https://proforma.preset.nz/shard/video/agent-demo-20261015.mp4" type="video/mp4" />
+</video>
+<figcaption>Qwen3.6 35B answers this prompt. The wait plays at 6×.</figcaption>
+</figure>
+
 The reply streams into the panel, and the tracks appear in the session when it finishes.
 
 ![The agent panel after a reply: the tool it called, its answer and the undo step it made](img/agent-reply.webp)
