@@ -1,0 +1,131 @@
+# What `just leaks` checks: a capability (a node type, an effect, a layer kind)
+# is named only in its own file or folder and in the app's interface (`wiring`).
+# How it works: the top of scripts/capability-leaks.py.
+#
+# `quoted` is for everyday words, which count only as a string or a Rust variant.
+# [exempt] holds the leaks there were when the check came. It only shrinks.
+
+# These make the pictures and sounds of the docs, one entry per kind.
+skip = ["scripts/**"]
+
+# A new kind of anything starts here, and is checked from its first file.
+[[kind]]
+name = "capabilities"
+home = ["capabilities/{id}.rs", "capabilities/{id}/**"]
+from_files = true
+
+[[kind]]
+name = "effects"
+declared = { file = "crates/shard-dsp/src/fx.rs", pattern = 'Kind::\w+ => "(\w+)"' }
+home = ["crates/shard-dsp/src/{id}*.rs"]
+# What a new effect is added to today: its rows, its module and its place in the chain.
+wiring = ["crates/shard-dsp/src/fx_rows.rs", "crates/shard-dsp/src/lib.rs", "crates/shard-dsp/src/chain.rs"]
+quoted = ["bands", "delay", "drive", "echo", "peaks", "radio", "repeat", "ring", "rise", "wear"]
+
+[[kind]]
+name = "generators and modulators"
+names = ["granular", "lfo", "mod-env"]
+home = ["crates/shard-dsp/src/{id}.rs"]
+wiring = ["crates/shard-dsp/src/lib.rs"]
+
+[exempt]
+"bands" = [
+    "crates/shard-dsp/src/strip.rs",
+    "src-tauri/src/object_model/mod.rs",
+]
+"chorus" = [
+    ".claude/skills/pattern-to-shard/pattern_to_shard.py",
+    "src-tauri/src/object_model/mod.rs",
+]
+"crush" = [
+    "src-tauri/src/object_model/mod.rs",
+]
+"delay" = [
+    "crates/shard-dsp/src/strip.rs",
+    "src-tauri/src/object_model/mod.rs",
+    "src-tauri/src/sketch.rs",
+]
+"drive" = [
+    "crates/shard-dsp/src/params.rs",
+    "src-tauri/src/object_model/commands.rs",
+    "src-tauri/src/object_model/mod.rs",
+    "src-tauri/src/sketch.rs",
+]
+"echo" = [
+    "crates/shard-dsp/src/strip.rs",
+    "src-tauri/src/object_model/mod.rs",
+]
+"flanger" = [
+    "src-tauri/src/object_model/mod.rs",
+    "src-tauri/src/sketch.rs",
+]
+"freqshift" = [
+    "src-tauri/src/object_model/mod.rs",
+]
+"granular" = [
+    "crates/shard-dsp/src/params.rs",
+    "crates/shard-dsp/src/voice.rs",
+    "src/App.tsx",
+    "src/components/MaterialEditor.tsx",
+    "src/components/MaterialTree.tsx",
+]
+"lfo" = [
+    "crates/shard-dsp/src/chorus.rs",
+    "crates/shard-dsp/src/flanger.rs",
+    "crates/shard-dsp/src/fx_rows.rs",
+    "crates/shard-dsp/src/modulation.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/modulation.rs",
+    "src-tauri/src/object_model/commands.rs",
+    "src-tauri/src/object_model/compile.rs",
+    "src-tauri/src/object_model/mod.rs",
+    "src-tauri/src/session.rs",
+    "src/App.tsx",
+    "src/audio.ts",
+    "src/components/Inspector.tsx",
+    "src/components/LfoEditor.tsx",
+    "src/components/ModulatorTree.tsx",
+    "src/components/NodePresets.tsx",
+    "src/components/ParamRow.tsx",
+    "src/stores/selection.ts",
+]
+"mod-env" = [
+    "src-tauri/src/object_model/commands.rs",
+    "src-tauri/src/object_model/compile.rs",
+    "src-tauri/src/object_model/mod.rs",
+    "src-tauri/src/session.rs",
+]
+"overtone" = [
+    "src-tauri/src/object_model/mod.rs",
+]
+"peaks" = [
+    "src-tauri/src/object_model/mod.rs",
+]
+"radio" = [
+    "src-tauri/src/object_model/mod.rs",
+]
+"repeat" = [
+    "src-tauri/src/object_model/mod.rs",
+    "src/App.tsx",
+    "src/components/StepStrip.tsx",
+]
+"reverb" = [
+    "crates/shard-dsp/src/strip.rs",
+    "src-tauri/src/e2e.rs",
+    "src-tauri/src/object_model/mod.rs",
+    "src-tauri/src/sketch.rs",
+]
+"ring" = [
+    "crates/shard-play/src/main.rs",
+    "src-tauri/src/object_model/mod.rs",
+]
+"rise" = [
+    "crates/shard-dsp/src/strip.rs",
+    "src-tauri/src/object_model/mod.rs",
+]
+"shaper" = [
+    "src-tauri/src/object_model/mod.rs",
+]
+"wear" = [
+    "src-tauri/src/object_model/mod.rs",
+]
