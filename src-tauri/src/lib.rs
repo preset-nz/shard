@@ -3092,6 +3092,14 @@ fn build_audio() -> Result<Audio, String> {
     })
 }
 
+/// Where the Open and Save panels start for a document with no file yet: the family projects
+/// folder (guidance design/work-projects.md, 2026-12-26). It is not created here; without it,
+/// macOS picks the folder.
+fn projects_folder(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    let folder = app.path().document_dir().ok()?.join("preset.nz/Projects");
+    folder.is_dir().then_some(folder)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let audio = match build_audio() {
@@ -3146,6 +3154,7 @@ pub fn run() {
             let installed = preset_app_kit::AppKit::<tauri::Wry>::new(menu::APP_NAME)
                 .menu_config(menu::MENU_CONFIG)
                 .file_type("Shard session", "shard")
+                .documents_folder(projects_folder)
                 .commands(menu::commands(preset_app_kit::Platform::current()))
                 .install::<Audio>(app.handle());
             match installed {
